@@ -1096,6 +1096,12 @@ extension PhysicalDisplayToggleService {
                 MainActor.assumeIsolated { self?.screensAsleep = true }
             })
         }
+        // Started while the screens sleep (an update or a relaunch at night), Crisp gets no
+        // sleep notification and would rescue a display the user disconnected. Every online
+        // display reports asleep then, so start as if the notification had come.
+        let online = onlineDisplayIDs()
+        screensAsleep = !online.isEmpty && online.allSatisfy { CGDisplayIsAsleep($0) != 0 }
+        if screensAsleep { Self.log.notice("started with the screens asleep: the restore waits for the wake") }
     }
 
     private func noteWake() {
