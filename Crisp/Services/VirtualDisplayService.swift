@@ -58,7 +58,7 @@ final class VirtualDisplayService: ObservableObject, @unchecked Sendable {
         }
     }
 
-    static let refreshRateOptions: [Double] = [50, 60, 75, 120, 144]
+    static let refreshRateOptions = CrispControlModel.virtualRefreshRates
 
     /// "3840 × 2160 · 60 Hz", the line under a virtual display's name.
     static func summary(_ config: VirtualDisplayConfig) -> String {
@@ -82,6 +82,10 @@ final class VirtualDisplayService: ObservableObject, @unchecked Sendable {
     static let crispVirtualVendorID = CrispVirtualDisplayIdentity.vendorID
 
     // MARK: - Queries
+
+    func displayID(of configID: UUID) -> CGDirectDisplayID? {
+        activeDisplayObjects[configID]?.displayID
+    }
 
     func isActive(_ configID: UUID) -> Bool {
         activeConfigIDs.contains(configID)

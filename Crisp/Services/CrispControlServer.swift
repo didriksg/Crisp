@@ -126,7 +126,8 @@ final class CrispControlServer {
 
     private nonisolated static func changesConnection(_ request: Data) -> Bool {
         switch (try? JSONDecoder().decode(CrispControlRequest.self, from: request))?.command {
-        case .connectDisplay, .disconnectDisplay, .toggleDisplay, .setInput, .setVirtualDisplay: return true
+        case .connectDisplay, .disconnectDisplay, .toggleDisplay, .setInput, .setVirtualDisplay,
+             .createVirtualDisplay, .reconfigureVirtualDisplay, .removeVirtualDisplay: return true
         default: return false
         }
     }
@@ -280,6 +281,7 @@ final class CrispControlServer {
     /// The panel's Activate and Deactivate: the same create and destroy, nothing more.
     /// A result without a virtual display change is answered as it stands.
     private func virtualDisplayReply(to result: CrispControlResult) async -> Data {
+        if let edit = result.virtualDisplayEdit { return await virtualDisplayEditReply(edit) }
         guard let change = result.virtualDisplayChange else { return CrispControlModel.encode(result.response) }
         let service = VirtualDisplayService.shared
         guard let config = service.configs.first(where: { $0.id.uuidString == change.id }) else {
@@ -295,10 +297,44 @@ final class CrispControlServer {
         return CrispControlModel.encode(.success(virtualDisplay: Self.listed(config)))
     }
 
+    /// The editor's +, its changes and -, through the same service calls (#297).
+    private func virtualDisplayEditReply(_ edit: CrispControlVirtualDisplayEdit) async -> Data {
+        let service = VirtualDisplayService.shared
+        var config: VirtualDisplayService.VirtualDisplayConfig
+        switch edit.action {
+        case .create:
+            config = .init(name: edit.name ?? String(localized: "Virtual Display"), width: edit.width, height: edit.height)
+        case .reconfigure(let id), .remove(let id):
+            guard let saved = service.configs.first(where: { $0.id.uuidString == id }) else {
+                return CrispControlModel.encode(.failure("virtual display not found"))
+            }
+            config = saved
+        }
+        if case .remove = edit.action {
+            service.removeConfig(id: config.id)
+            return CrispControlModel.encode(.success())
+        }
+        config.name = edit.name ?? config.name
+        config.width = edit.width
+        config.height = edit.height
+        config.refreshRate = edit.refreshRate
+        config.startsHiDPI = edit.hiDPI
+        if case .create = edit.action {
+            guard await service.addAndCreate(config) else {
+                return CrispControlModel.encode(.failure("virtual display could not be created"))
+            }
+        } else if !(await service.updateConfig(config)) {
+            return CrispControlModel.encode(.failure("virtual display could not be changed"))
+        }
+        return CrispControlModel.encode(.success(virtualDisplay: Self.listed(config)))
+    }
+
     private static func listed(_ config: VirtualDisplayService.VirtualDisplayConfig) -> CrispControlVirtualDisplay {
-        CrispControlVirtualDisplay(
+        let service = VirtualDisplayService.shared
+        return CrispControlVirtualDisplay(
             id: config.id.uuidString, name: config.name, width: config.width, height: config.height,
-            hiDPI: config.hiDPI, active: VirtualDisplayService.shared.isActive(config.id)
+            hiDPI: config.startsHiDPI == true, active: service.isActive(config.id),
+            refreshRate: config.refreshRate, displayID: service.displayID(of: config.id)
         )
     }
 
