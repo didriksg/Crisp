@@ -18,7 +18,19 @@ struct OSDSegmentedBannerView: View {
     /// The empty segments' lift: 28 levels added over any backdrop.
     private static let emptyLift = 28.0 / 255
 
+    /// Drawn at the capsule's final size and scaled with it, as the system's
+    /// content shrinks with its capsule on the exit; laid out again at each
+    /// size instead, the fixed bar slides into the capsule's right end.
     var body: some View {
+        GeometryReader { geometry in
+            row
+                .frame(width: OSDBannerView.size.width, height: OSDBannerView.size.height)
+                .scaleEffect(geometry.size.width / OSDBannerView.size.width)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 0) {
             glyph
                 .frame(width: Self.barLeading, alignment: .leading)
