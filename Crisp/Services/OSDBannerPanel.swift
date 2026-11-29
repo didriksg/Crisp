@@ -117,7 +117,7 @@ final class OSDBannerPanel: NSPanel {
                 setFrame(Self.hidden(frame, inset: OSDBannerService.entryInset), display: false)
                 if let glass {
                     CATransaction.begin(); CATransaction.setDisableActions(true)
-                    glass.rim.opacity = Float(OSDBannerService.glassRimStart)
+                    for rim in glass.rims { rim.opacity = Float(OSDBannerService.glassRimStart) }
                     CATransaction.commit()
                 }
             }
@@ -264,11 +264,15 @@ final class OSDBannerPanel: NSPanel {
             // The rim runs its own ramp on top of the window's fade: a rise
             // from reveal()'s reset value on a cold entry, or a catch-up from
             // wherever it is when a press lands mid-exit.
-            Self.ramp(glass.rim, "opacity", to: 1.0,
-                      duration: service.glassRimInDuration, curve: service.glassRimInCurve)
+            for rim in glass.rims {
+                Self.ramp(rim, "opacity", to: 1.0,
+                          duration: service.glassRimInDuration, curve: service.glassRimInCurve)
+            }
         } else {
-            Self.ramp(glass.rim, "opacity", to: 0.0,
-                      duration: service.glassRimOutDuration, curve: service.glassOutCurve)
+            for rim in glass.rims {
+                Self.ramp(rim, "opacity", to: 0.0,
+                          duration: service.glassRimOutDuration, curve: service.glassOutCurve)
+            }
         }
         openGlass(shown)
     }
@@ -443,7 +447,8 @@ final class OSDBevelView: NSView {
     private let edgeRing = CALayer()
     private let edges = CAGradientLayer()
     private let innerMask = CALayer()
-    private let inner = CAGradientLayer()
+    /// The inner glow, which the entry ramps on 27.2 only (see OSDGlass.rims).
+    let inner = CAGradientLayer()
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -503,6 +508,28 @@ final class OSDBevelView: NSView {
         rings.frame = CGRect(origin: .zero, size: bounds.size)
         inner.frame = CGRect(origin: .zero, size: bounds.size)
         innerMask.frame = CGRect(origin: .zero, size: bounds.size)
+        if OSDBannerService.drawsSegmentedCapsule {
+            edgeRing.cornerRadius = bounds.height / 2
+            innerMask.cornerRadius = bounds.height / 2
+        }
         CATransaction.commit()
+    }
+}
+
+/// 27.2's capsule keeps round ends through the grow and the shrink: a fixed
+/// radius of half the final height draws pointed ends on the shorter frames.
+@available(macOS 26.0, *)
+final class OSDCapsuleGlassView: NSGlassEffectView {
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        cornerRadius = newSize.height / 2
+    }
+}
+
+/// The same for the capsule without the system glass (Reduce Transparency).
+final class OSDCapsuleClipView: NSView {
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layer?.cornerRadius = newSize.height / 2
     }
 }

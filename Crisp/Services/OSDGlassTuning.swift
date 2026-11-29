@@ -11,12 +11,20 @@ extension OSDBannerService {
     static let glassWindowInDuration: TimeInterval = 0.02
     static let glassInDuration: TimeInterval = 0.62
     static let glassInCurve = CAMediaTimingFunction(controlPoints: 0.3, 0.12, 0.3, 1)
-    static let glassContentInDuration: TimeInterval = 0.72
-    static let glassContentInCurve = CAMediaTimingFunction(controlPoints: 0.3, 0, 0.3, 1)
+    // 27.2 brings the glyph and bar in sooner and the rim later than 27.0's
+    // label and rim, see docs/osd-notes.md (macOS 27.2 timing).
+    static var glassContentInDuration: TimeInterval { drawsSegmentedCapsule ? 0.475 : 0.72 }
+    static var glassContentInCurve: CAMediaTimingFunction {
+        drawsSegmentedCapsule ? CAMediaTimingFunction(controlPoints: 0.5, 0.05, 0.2, 1)
+                              : CAMediaTimingFunction(controlPoints: 0.3, 0, 0.3, 1)
+    }
     static let glassGrowInDuration: TimeInterval = 0.48
     static let glassGrowInCurve = CAMediaTimingFunction(controlPoints: 0, 0.55, 0.25, 1)
-    static let glassRimInDuration: TimeInterval = 0.55
-    static let glassRimInCurve = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
+    static var glassRimInDuration: TimeInterval { drawsSegmentedCapsule ? 0.475 : 0.55 }
+    static var glassRimInCurve: CAMediaTimingFunction {
+        drawsSegmentedCapsule ? CAMediaTimingFunction(controlPoints: 0.5, 0, 0.4, 1)
+                              : CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
+    }
     static let glassRimStart = 0.0
     static let glassHighlight = (open: 0.4, closed: 0.0)
     static let glassSettleInDuration: TimeInterval = 0.7

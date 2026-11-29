@@ -96,6 +96,7 @@ targets:
       - path: Crisp/Models/ArrangementSnap.swift
       - path: Crisp/Models/DebugReport.swift
       - path: Crisp/Models/KeepAwakeDuration.swift
+      - path: Crisp/Models/OSDSegmentedLevel.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.crisp.tests

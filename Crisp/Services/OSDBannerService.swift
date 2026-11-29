@@ -19,9 +19,13 @@ final class OSDBannerService {
     /// inset from the trailing screen edge, below the menu bar, corner
     /// radius. macOS 27 moves the trailing inset in from 10 to 17.
     /// Measured: see docs/osd-notes.md (Capsule geometry).
-    static var trailingInset: CGFloat { drawsMacOS27Capsule ? 17 : 10 }
+    /// 27.2's is only bounded: its volume capsule, centred on the Sound item,
+    /// sat 9.5 from the edge, so 9.5 or less. Measured: see docs/osd-notes.md
+    /// (macOS 27.2 capsule shape and content).
+    static var trailingInset: CGFloat { drawsSegmentedCapsule ? 9.5 : drawsMacOS27Capsule ? 17 : 10 }
     static let topInset: CGFloat = 10
-    static let cornerRadius: CGFloat = 20
+    /// 27.2's capsule is a full capsule, ends of half its height.
+    static var cornerRadius: CGFloat { drawsSegmentedCapsule ? OSDBannerView.size.height / 2 : 20 }
     /// The capsule's tone: one grey mixed to match the system HUD's line over
     /// a flat backdrop; slightly lighter on macOS 27.
     /// Measured: see docs/osd-notes.md (Capsule tone).
@@ -61,6 +65,12 @@ final class OSDBannerService {
     /// True from macOS 27 on, where the system redrew the capsule: softer
     /// backdrop, and a rim that follows the edge instead of a flat white ring.
     static let drawsMacOS27Capsule = SystemLook.isMacOS27OrLater
+    /// macOS 27.2's content and shape: one glyph, a bar of 16 segments, no
+    /// label and no close badge, in a taller full capsule.
+    static let drawsSegmentedCapsule = SystemLook.isMacOS27Point2OrLater
+    /// How long a level change on a banner already up takes to slide the fill.
+    /// Measured: see docs/osd-notes.md (macOS 27.2 timing).
+    static let segmentedFillSlide: TimeInterval = 0.13
     /// One point, as on 26.
     static let rimWidth: CGFloat = 1.15
     static let rimInset: CGFloat = 0
@@ -131,8 +141,24 @@ final class OSDBannerService {
             panels[displayID] = panel
         }
         panel.model.title = screen.localizedName
-        panel.model.image = image
-        panel.model.level = max(0, min(1, level / 100))
+        let newLevel = max(0, min(1, level / 100))
+        if Self.drawsSegmentedCapsule {
+            let wasUp = panel.alphaValue > 0 && !panel.exiting
+            let old = panel.model.image.segmentedKind, oldLevel = panel.model.level
+            let new = image.segmentedKind
+            panel.model.image = image
+            if OSDSegmentedLevel.slides(wasUp: wasUp, from: old, to: new) {
+                withAnimation(.easeInOut(duration: Self.segmentedFillSlide)) { panel.model.level = newLevel }
+            } else {
+                panel.model.level = newLevel
+            }
+            if OSDSegmentedLevel.bounces(wasUp: wasUp, from: old, oldLevel, to: new, newLevel) {
+                panel.model.bounce += 1
+            }
+        } else {
+            panel.model.image = image
+            panel.model.level = newLevel
+        }
         // Re-wired on every show: the display is the panel's own, but what it
         // is showing is not (brightness one press, volume the next).
         panel.model.slide = { [weak self] fraction in self?.onSlide?(displayID, image, fraction) }
@@ -269,7 +295,7 @@ final class OSDBannerService {
     /// there to ask for, which keeps the hand-made capsule.
     private static func makeGlassView(frame: NSRect) -> NSGlassEffectView? {
         guard NSGlassEffectView.instancesRespond(to: NSSelectorFromString("set_variant:")) else { return nil }
-        let glass = NSGlassEffectView(frame: frame)
+        let glass = drawsSegmentedCapsule ? OSDCapsuleGlassView(frame: frame) : NSGlassEffectView(frame: frame)
         glass.cornerRadius = cornerRadius
         glass.setValue(glassVariant, forKey: "_variant")
         glass.appearance = NSAppearance(named: .darkAqua)
@@ -493,7 +519,8 @@ final class OSDBannerService {
         // The capsule is what is behind the window, softened and toned down,
         // inside a layer masked to the capsule shape. The content sits above
         // it, so the label, glyphs and track keep their own tone.
-        let clip = NSView(frame: Self.capsuleRect(in: root))
+        let clip = Self.drawsSegmentedCapsule ? OSDCapsuleClipView(frame: Self.capsuleRect(in: root))
+                                              : NSView(frame: Self.capsuleRect(in: root))
         clip.wantsLayer = true
         clip.layer?.cornerRadius = Self.cornerRadius
         clip.layer?.cornerCurve = .continuous
@@ -541,28 +568,31 @@ final class OSDBannerService {
         // The close badge is drawn here and not in SwiftUI: it samples the
         // desktop the way the system's does, which no fill can, and it hangs
         // over the capsule's corner (see Self.windowMargin).
-        let badge = OSDBadgeView(frame: Self.badgeRect(in: root))
-        badge.alphaValue = 0
-        badge.onClick = { [weak p] in p?.dismiss() }
-        // Rebuilt rather than retuned when the appearance changes, since the
-        // filters are set when the layer is made and the badge is one layer.
-        badge.retone = { [weak badge, weak p] dark in
-            guard let badge else { return }
-            p?.badgeBackdrop?.removeFromSuperlayer()
-            p?.badgeBackdrop = nil
-            if Self.reduceTransparency {
-                badge.disc.backgroundColor = Self.reducedBadgeDisc(dark: dark).cgColor
-            } else if let sample = Self.makeBadgeBackdrop(frame: badge.bounds, dark: dark) {
-                badge.disc.backgroundColor = nil
-                badge.disc.addSublayer(sample)
-                p?.badgeBackdrop = sample
-            } else {
-                badge.disc.backgroundColor = NSColor.white.withAlphaComponent(0.65).cgColor
+        // 27.2's HUD has no close badge.
+        if !Self.drawsSegmentedCapsule {
+            let badge = OSDBadgeView(frame: Self.badgeRect(in: root))
+            badge.alphaValue = 0
+            badge.onClick = { [weak p] in p?.dismiss() }
+            // Rebuilt rather than retuned when the appearance changes, since the
+            // filters are set when the layer is made and the badge is one layer.
+            badge.retone = { [weak badge, weak p] dark in
+                guard let badge else { return }
+                p?.badgeBackdrop?.removeFromSuperlayer()
+                p?.badgeBackdrop = nil
+                if Self.reduceTransparency {
+                    badge.disc.backgroundColor = Self.reducedBadgeDisc(dark: dark).cgColor
+                } else if let sample = Self.makeBadgeBackdrop(frame: badge.bounds, dark: dark) {
+                    badge.disc.backgroundColor = nil
+                    badge.disc.addSublayer(sample)
+                    p?.badgeBackdrop = sample
+                } else {
+                    badge.disc.backgroundColor = NSColor.white.withAlphaComponent(0.65).cgColor
+                }
             }
+            badge.addGlyph()
+            root.addSubview(badge)
+            p.badge = badge
         }
-        badge.addGlyph()
-        root.addSubview(badge)
-        p.badge = badge
 
         // The rim: one point wide, drawn over the capsule and its content,
         // white blended over on macOS 26.
@@ -594,7 +624,10 @@ final class OSDBannerService {
            let rim = (bevel as? OSDBevelView)?.rings ?? bevel.layer {
             content.opacity = 0
             glassView.alphaValue = 0
-            p.glass = OSDGlass(view: glassView, faded: [content], rim: rim, bevel: bevel)
+            // 27.2's glow comes in late with the ring, see docs/osd-notes.md
+            // (macOS 27.2 timing); up from the first frame it reads as opaque.
+            let glow = Self.drawsSegmentedCapsule ? (bevel as? OSDBevelView)?.inner : nil
+            p.glass = OSDGlass(view: glassView, faded: [content], rims: [rim] + [glow].compactMap { $0 }, bevel: bevel)
         }
 
         p.contentView = root
@@ -611,8 +644,9 @@ struct OSDGlass {
     let view: NSGlassEffectView
     let faded: [CALayer]
     /// The rim's rings, which the entry ramps. Not the whole bevel view: its
-    /// glow stays up, see OSDBevelView.rings.
-    let rim: CALayer
+    /// glow stays up, see OSDBevelView.rings, except on 27.2 where the glow
+    /// is ramped too.
+    let rims: [CALayer]
     let bevel: NSView
 
     /// The layer carrying the view's glass filter, tuned as it is set. The
