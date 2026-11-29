@@ -295,7 +295,7 @@ final class OSDBannerService {
     /// there to ask for, which keeps the hand-made capsule.
     private static func makeGlassView(frame: NSRect) -> NSGlassEffectView? {
         guard NSGlassEffectView.instancesRespond(to: NSSelectorFromString("set_variant:")) else { return nil }
-        let glass = NSGlassEffectView(frame: frame)
+        let glass = drawsSegmentedCapsule ? OSDCapsuleGlassView(frame: frame) : NSGlassEffectView(frame: frame)
         glass.cornerRadius = cornerRadius
         glass.setValue(glassVariant, forKey: "_variant")
         glass.appearance = NSAppearance(named: .darkAqua)

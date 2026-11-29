@@ -503,6 +503,20 @@ final class OSDBevelView: NSView {
         rings.frame = CGRect(origin: .zero, size: bounds.size)
         inner.frame = CGRect(origin: .zero, size: bounds.size)
         innerMask.frame = CGRect(origin: .zero, size: bounds.size)
+        if OSDBannerService.drawsSegmentedCapsule {
+            edgeRing.cornerRadius = bounds.height / 2
+            innerMask.cornerRadius = bounds.height / 2
+        }
         CATransaction.commit()
+    }
+}
+
+/// 27.2's capsule keeps round ends through the grow and the shrink: a fixed
+/// radius of half the final height draws pointed ends on the shorter frames.
+@available(macOS 26.0, *)
+final class OSDCapsuleGlassView: NSGlassEffectView {
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        cornerRadius = newSize.height / 2
     }
 }
