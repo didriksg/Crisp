@@ -336,7 +336,7 @@ private struct VirtualDisplayEditor: View {
     /// Same bounds as before the move: 640...8192 by 480...8192.
     private var customSize: (width: Int, height: Int)? {
         guard let width = Int(customWidth), let height = Int(customHeight),
-              (640...8192).contains(width), (480...8192).contains(height) else { return nil }
+              CrispControlModel.virtualWidths.contains(width), CrispControlModel.virtualHeights.contains(height) else { return nil }
         return (width, height)
     }
 

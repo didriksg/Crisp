@@ -84,6 +84,9 @@ struct CrispControlRequest: Codable, Equatable {
         case setInput
         case listVirtualDisplays
         case setVirtualDisplay
+        case createVirtualDisplay
+        case reconfigureVirtualDisplay
+        case removeVirtualDisplay
         case getRotation
         case setRotation
     }
@@ -103,6 +106,11 @@ struct CrispControlRequest: Codable, Equatable {
     let input: String?
     /// `setRotation`: 0, 90, 180 or 270 degrees.
     let rotation: Int?
+    /// Virtual display create and reconfigure: what to set, nil keeps the saved value (create:
+    /// 60 Hz, HiDPI off, the default name). `hiDPI` is the editor's Start in HiDPI.
+    let name: String?
+    let width: Int?, height: Int?
+    let refreshRate: Double?, hiDPI: Bool?
     init(
         command: Command,
         display: UInt32? = nil,
@@ -112,7 +120,8 @@ struct CrispControlRequest: Codable, Equatable {
         setting: CrispControlImageSetting? = nil,
         value: Double? = nil,
         input: String? = nil,
-        rotation: Int? = nil
+        rotation: Int? = nil,
+        name: String? = nil, width: Int? = nil, height: Int? = nil, refreshRate: Double? = nil, hiDPI: Bool? = nil
     ) {
         self.command = command
         self.display = display
@@ -123,6 +132,11 @@ struct CrispControlRequest: Codable, Equatable {
         self.value = value
         self.input = input
         self.rotation = rotation
+        self.name = name
+        self.width = width
+        self.height = height
+        self.refreshRate = refreshRate
+        self.hiDPI = hiDPI
     }
 }
 /// A display's rotation in degrees: 0, 90, 180 or 270 (#258).
@@ -165,7 +179,8 @@ struct CrispControlPreset: Codable, Equatable {
     let displays: [String]
     let active: Bool
 }
-/// A saved virtual display as crispctl lists it; `active` is true while it is on.
+/// A saved virtual display as crispctl lists it; `active` is true while it is on, and
+/// `displayID` is its display id then. `hiDPI` is the editor's Start in HiDPI.
 struct CrispControlVirtualDisplay: Codable, Equatable {
     let id: String
     let name: String
@@ -173,6 +188,8 @@ struct CrispControlVirtualDisplay: Codable, Equatable {
     let height: Int
     let hiDPI: Bool
     let active: Bool
+    var refreshRate: Double = 60
+    var displayID: UInt32? = nil
 }
 /// One Image Adjustment slider or switch as crispctl names it.
 enum CrispControlImageSetting: String, CaseIterable, Codable {
@@ -326,6 +343,16 @@ struct CrispControlVirtualDisplayChange: Equatable {
     let id: String
     let enabled: Bool
 }
+/// A virtual display to create, reconfigure or remove (#297). The model has checked it and
+/// filled in every value, so the server only carries it out.
+struct CrispControlVirtualDisplayEdit: Equatable {
+    enum Action: Equatable { case create, reconfigure(id: String), remove(id: String) }
+    let action: Action
+    var name: String? = nil
+    var width = 0, height = 0
+    var refreshRate = 60.0
+    var hiDPI = false
+}
 /// A rotation to make. Only made when the request asks for another rotation.
 struct CrispControlRotationChange: Equatable {
     let displayID: UInt32
@@ -345,6 +372,7 @@ struct CrispControlResult {
     let inputListDisplayID: UInt32?
     let inputChange: CrispControlInputChange?
     let virtualDisplayChange: CrispControlVirtualDisplayChange?
+    let virtualDisplayEdit: CrispControlVirtualDisplayEdit?
     let rotationChange: CrispControlRotationChange?
 
     init(
@@ -358,6 +386,7 @@ struct CrispControlResult {
         inputListDisplayID: UInt32? = nil,
         inputChange: CrispControlInputChange? = nil,
         virtualDisplayChange: CrispControlVirtualDisplayChange? = nil,
+        virtualDisplayEdit: CrispControlVirtualDisplayEdit? = nil,
         rotationChange: CrispControlRotationChange? = nil
     ) {
         self.response = response
@@ -370,6 +399,7 @@ struct CrispControlResult {
         self.inputListDisplayID = inputListDisplayID
         self.inputChange = inputChange
         self.virtualDisplayChange = virtualDisplayChange
+        self.virtualDisplayEdit = virtualDisplayEdit
         self.rotationChange = rotationChange
     }
 }
@@ -464,6 +494,8 @@ enum CrispControlModel {
             return handleInput(request, displays: displays)
         case .listVirtualDisplays, .setVirtualDisplay:
             return handleVirtualDisplay(request, virtualDisplays: virtualDisplays)
+        case .createVirtualDisplay, .reconfigureVirtualDisplay, .removeVirtualDisplay:
+            return handleVirtualDisplayEdit(request, virtualDisplays: virtualDisplays)
         case .getRotation, .setRotation:
             return handleRotation(request, displays: displays, rotation: rotation)
         }
@@ -609,6 +641,52 @@ enum CrispControlModel {
             return .init(.success(), nil, nil, nil, virtualDisplayChange: .init(id: virtual.id, enabled: enabled))
         case .failure(let error): return .init(.failure(error.message), nil, nil, nil)
         }
+    }
+
+    /// The sizes and rates the editor in Advanced Settings > Virtual Displays offers.
+    static let virtualWidths = 640...8192
+    static let virtualHeights = 480...8192
+    static let virtualRefreshRates: [Double] = [50, 60, 75, 120, 144]
+
+    /// Create takes width and height; reconfigure keeps what the request leaves out;
+    /// remove is Delete in the editor.
+    private static func handleVirtualDisplayEdit(
+        _ request: CrispControlRequest, virtualDisplays: [CrispControlVirtualDisplay]
+    ) -> CrispControlResult {
+        let fail = { (message: String) in CrispControlResult(.failure(message), nil, nil, nil) }
+        if request.command == .createVirtualDisplay {
+            guard let width = request.width, let height = request.height else { return fail("width and height are required") }
+            return checked(.init(action: .create, name: request.name, width: width, height: height,
+                                 refreshRate: request.refreshRate ?? 60, hiDPI: request.hiDPI ?? false))
+        }
+        guard let selector = request.selector, !selector.isEmpty else { return fail("virtual display is required") }
+        let virtual: CrispControlVirtualDisplay
+        switch resolve(selector, in: virtualDisplays, id: \.id, name: \.name, noun: "virtual display") {
+        case .success(let match): virtual = match
+        case .failure(let error): return fail(error.message)
+        }
+        if request.command == .removeVirtualDisplay {
+            return .init(.success(), nil, nil, nil, virtualDisplayEdit: .init(action: .remove(id: virtual.id)))
+        }
+        let given: [Any?] = [request.name, request.width, request.height, request.refreshRate, request.hiDPI]
+        guard given.contains(where: { $0 != nil }) else {
+            return fail("nothing to change; give --width, --height, --refresh, --hidpi, --no-hidpi or --name")
+        }
+        return checked(.init(action: .reconfigure(id: virtual.id), name: request.name ?? virtual.name,
+                             width: request.width ?? virtual.width, height: request.height ?? virtual.height,
+                             refreshRate: request.refreshRate ?? virtual.refreshRate, hiDPI: request.hiDPI ?? virtual.hiDPI))
+    }
+
+    private static func checked(_ edit: CrispControlVirtualDisplayEdit) -> CrispControlResult {
+        let even = edit.width.isMultiple(of: 2) && edit.height.isMultiple(of: 2)
+        let problems = [
+            (!virtualWidths.contains(edit.width) || !virtualHeights.contains(edit.height), "size must be 640 to 8192 by 480 to 8192"),
+            (!virtualRefreshRates.contains(edit.refreshRate), "refresh rate must be 50, 60, 75, 120 or 144"),
+            (edit.hiDPI && !even, "HiDPI needs an even width and height"),
+            (edit.name?.trimmingCharacters(in: .whitespaces).isEmpty == true, "name must not be empty")
+        ]
+        if let problem = problems.first(where: { $0.0 })?.1 { return .init(.failure(problem), nil, nil, nil) }
+        return .init(.success(), nil, nil, nil, virtualDisplayEdit: edit)
     }
 
     struct SelectorError: Error { let message: String }
@@ -781,7 +859,7 @@ enum CrispControlCLIModel {
             case .hdr: return "Read and switch HDR on external displays."
             case .image: return "Read and set Image Adjustment: contrast, gamma, color temperature and the other sliders."
             case .preset: return "List and apply the presets saved in Crisp."
-            case .virtual: return "List the virtual displays saved in Crisp and turn them on or off."
+            case .virtual: return "Create, change and remove Crisp's virtual displays, and turn them on or off."
             }
         }
     }
@@ -894,8 +972,22 @@ enum CrispControlCLIModel {
             being applied.
             """),
         Entry(group: .virtual, usage: "virtual list", summary: "List virtual displays", detail: """
-            Each virtual display carries id, name, width, height, hiDPI and active, which is
-            true while it is on.
+            Each virtual display carries id, name, width, height, refreshRate, hiDPI (Start
+            in HiDPI) and active, which is true while it is on, and displayID while it is on.
+            """),
+        Entry(group: .virtual, usage: "virtual create <options>", summary: "Create a virtual display", detail: """
+            Options: --width and --height in pixels (required, 640 to 8192 by 480 to 8192),
+            --refresh 50|60|75|120|144 (60), --hidpi or --no-hidpi (start at half size, even
+            sizes only; off), --name <name>. The same as + in Advanced Settings > Virtual
+            Displays: saved and turned on. The reply carries its id and displayID.
+            """),
+        Entry(group: .virtual, usage: "virtual reconfigure <virtual> <options>", summary: "Change a virtual display", detail: """
+            The options of 'virtual create'; what you leave out stays. It keeps its identity,
+            so macOS keeps its arrangement. One that is on is created again at the new size.
+            """),
+        Entry(group: .virtual, usage: "virtual remove <virtual>", summary: "Delete a virtual display", detail: """
+            The same as - in Advanced Settings > Virtual Displays: the screen goes away and
+            its settings are deleted.
             """),
         Entry(group: .virtual, usage: "virtual on <virtual>", summary: "Turn a virtual display on", detail: """
             <virtual> is an id or a name from 'virtual list', matched as 'preset apply'
@@ -1007,7 +1099,9 @@ enum CrispControlCLIModel {
         // A resolution or arrangement change waits for the reconfiguration to land.
         case .applyPreset: return 30
         // Creation waits up to 10 s for the window server, then for the native mode.
-        case .setVirtualDisplay: return 15
+        case .setVirtualDisplay, .createVirtualDisplay, .removeVirtualDisplay: return 15
+        // The display on before is taken down first, then created again.
+        case .reconfigureVirtualDisplay: return 20
         // The window server takes up to 2 s, then the mode list is read again.
         case .setRotation: return 10
         default: return 2
@@ -1112,12 +1206,45 @@ enum CrispControlCLIModel {
     }
     private static func virtualRequest(_ arguments: [String]) -> CrispControlRequest? {
         if arguments == ["virtual", "list"] { return .init(command: .listVirtualDisplays) }
+        if arguments.count >= 2, arguments[0...1] == ["virtual", "create"] {
+            return virtualOptions(arguments.dropFirst(2), command: .createVirtualDisplay, selector: nil)
+        }
+        if arguments.count >= 3, arguments[0...1] == ["virtual", "reconfigure"], !arguments[2].isEmpty {
+            return virtualOptions(arguments.dropFirst(3), command: .reconfigureVirtualDisplay, selector: arguments[2])
+        }
+        if arguments.count == 3, arguments[0...1] == ["virtual", "remove"], !arguments[2].isEmpty {
+            return .init(command: .removeVirtualDisplay, selector: arguments[2])
+        }
         guard arguments.count == 3, arguments[0] == "virtual", !arguments[2].isEmpty else { return nil }
         switch arguments[1] {
         case "on": return .init(command: .setVirtualDisplay, selector: arguments[2], enabled: true)
         case "off": return .init(command: .setVirtualDisplay, selector: arguments[2], enabled: false)
         default: return nil
         }
+    }
+    /// The options of 'virtual create' and 'virtual reconfigure'; nil for one it does not know.
+    private static func virtualOptions(
+        _ words: ArraySlice<String>, command: CrispControlRequest.Command, selector: String?
+    ) -> CrispControlRequest? {
+        var name: String?, width: Int?, height: Int?, refreshRate: Double?, hiDPI: Bool?
+        var rest = words
+        while let flag = rest.popFirst() {
+            switch flag {
+            case "--hidpi": hiDPI = true; continue
+            case "--no-hidpi": hiDPI = false; continue
+            default: break
+            }
+            guard let value = rest.popFirst() else { return nil }
+            switch flag {
+            case "--width": guard let number = Int(value) else { return nil }; width = number
+            case "--height": guard let number = Int(value) else { return nil }; height = number
+            case "--refresh": guard let rate = Double(value), rate.isFinite else { return nil }; refreshRate = rate
+            case "--name": guard !value.isEmpty else { return nil }; name = value
+            default: return nil
+            }
+        }
+        return .init(command: command, selector: selector, name: name, width: width, height: height,
+                     refreshRate: refreshRate, hiDPI: hiDPI)
     }
     private static func imageRequest(_ arguments: [String]) -> CrispControlRequest? {
         guard arguments.first == "image", arguments.count >= 3, !arguments[2].isEmpty else { return nil }
@@ -1189,14 +1316,20 @@ enum CrispControlText {
             return table([["", "NAME", "CAPTURES", "ID"]]
                 + presets.map { [$0.active ? "*" : "", $0.name, $0.captures.joined(separator: ","), $0.id] })
         case .applyPreset: return (response.skippedDisplays ?? []).map { "skipped \(printable($0)): not connected" }.joined(separator: "\n")
-        case .listVirtualDisplays, .setVirtualDisplay: return virtualText(response)
+        case .listVirtualDisplays, .setVirtualDisplay, .createVirtualDisplay, .reconfigureVirtualDisplay, .removeVirtualDisplay:
+            return virtualText(response, for: command)
         case .setBrightness, .setBrightnessBoost, .setHDR, .setImage, .resetImage, .setRotation: return ""
         }
     }
 
-    /// A list prints a table; an on or off prints the state the display ended in.
-    private static func virtualText(_ response: CrispControlResponse) -> String {
-        if let virtual = response.virtualDisplay { return printable(virtual.name) + " " + onOff(virtual.active) }
+    /// A list prints a table; an on or off prints the state the display ended in; a create or
+    /// a change prints the display as the list does, so a person sees its id.
+    private static func virtualText(_ response: CrispControlResponse, for command: CrispControlRequest.Command) -> String {
+        if command == .removeVirtualDisplay { return "" }
+        if let virtual = response.virtualDisplay {
+            return command == .setVirtualDisplay ? printable(virtual.name) + " " + onOff(virtual.active)
+                : virtualText(.success(virtualDisplays: [virtual]), for: .listVirtualDisplays)
+        }
         guard let virtuals = response.virtualDisplays, !virtuals.isEmpty else { return "no virtual displays" }
         return table([["NAME", "RESOLUTION", "STATE", "ID"]] + virtuals.map {
             [$0.name, "\($0.width)x\($0.height)" + ($0.hiDPI ? " HiDPI" : ""), onOff($0.active), $0.id]
