@@ -624,7 +624,10 @@ final class OSDBannerService {
            let rim = (bevel as? OSDBevelView)?.rings ?? bevel.layer {
             content.opacity = 0
             glassView.alphaValue = 0
-            p.glass = OSDGlass(view: glassView, faded: [content], rim: rim, bevel: bevel)
+            // 27.2's glow comes in late with the ring, see docs/osd-notes.md
+            // (macOS 27.2 timing); up from the first frame it reads as opaque.
+            let glow = Self.drawsSegmentedCapsule ? (bevel as? OSDBevelView)?.inner : nil
+            p.glass = OSDGlass(view: glassView, faded: [content], rims: [rim] + [glow].compactMap { $0 }, bevel: bevel)
         }
 
         p.contentView = root
@@ -641,8 +644,9 @@ struct OSDGlass {
     let view: NSGlassEffectView
     let faded: [CALayer]
     /// The rim's rings, which the entry ramps. Not the whole bevel view: its
-    /// glow stays up, see OSDBevelView.rings.
-    let rim: CALayer
+    /// glow stays up, see OSDBevelView.rings, except on 27.2 where the glow
+    /// is ramped too.
+    let rims: [CALayer]
     let bevel: NSView
 
     /// The layer carrying the view's glass filter, tuned as it is set. The
