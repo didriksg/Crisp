@@ -93,6 +93,9 @@ struct AdvancedGeneralTab: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                CenteredToggle(title: "Smooth brightness changes",
+                               detail: Text("External displays fade to a new brightness. Off, the change is instant."),
+                               isOn: $settings.smoothBrightnessChanges)
             }
             Section("Volume") {
                 // Hiding the sliders does not disable the volume keys.

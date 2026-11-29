@@ -2459,6 +2459,22 @@
         }
       }
     },
+    "External displays fade to a new brightness. Off, the change is instant." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外接显示器渐变到新的亮度。关闭后立即变化。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外接顯示器漸變至新的亮度。關閉後會立即變更。"
+          }
+        }
+      }
+    },
     "External displays follow the built-in but keep the difference you set" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4558,6 +4574,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示音量滑桿"
+          }
+        }
+      }
+    },
+    "Smooth brightness changes" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "平滑调节亮度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "平滑調整亮度"
           }
         }
       }
