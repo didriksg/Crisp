@@ -68,6 +68,9 @@ final class OSDBannerService {
     /// macOS 27.2's content and shape: one glyph, a bar of 16 segments, no
     /// label and no close badge, in a taller full capsule.
     static let drawsSegmentedCapsule = SystemLook.isMacOS27Point2OrLater
+    /// How long a level change on a banner already up takes to slide the fill.
+    /// Measured: see docs/osd-notes.md (macOS 27.2 timing).
+    static let segmentedFillSlide: TimeInterval = 0.13
     /// One point, as on 26.
     static let rimWidth: CGFloat = 1.15
     static let rimInset: CGFloat = 0
@@ -138,8 +141,24 @@ final class OSDBannerService {
             panels[displayID] = panel
         }
         panel.model.title = screen.localizedName
-        panel.model.image = image
-        panel.model.level = max(0, min(1, level / 100))
+        let newLevel = max(0, min(1, level / 100))
+        if Self.drawsSegmentedCapsule {
+            let wasUp = panel.alphaValue > 0 && !panel.exiting
+            let old = panel.model.image.segmentedKind, oldLevel = panel.model.level
+            let new = image.segmentedKind
+            panel.model.image = image
+            if OSDSegmentedLevel.slides(wasUp: wasUp, from: old, to: new) {
+                withAnimation(.easeInOut(duration: Self.segmentedFillSlide)) { panel.model.level = newLevel }
+            } else {
+                panel.model.level = newLevel
+            }
+            if OSDSegmentedLevel.bounces(wasUp: wasUp, from: old, oldLevel, to: new, newLevel) {
+                panel.model.bounce += 1
+            }
+        } else {
+            panel.model.image = image
+            panel.model.level = newLevel
+        }
         // Re-wired on every show: the display is the panel's own, but what it
         // is showing is not (brightness one press, volume the next).
         panel.model.slide = { [weak self] fraction in self?.onSlide?(displayID, image, fraction) }

@@ -12,6 +12,8 @@ final class OSDBannerModel: ObservableObject {
     /// Whether the pointer is on the capsule. The system HUD grows a knob and
     /// a close badge then, and holds itself up until the pointer leaves.
     @Published var hovering = false
+    /// Counts the glyph's bounces on macOS 27.2, see OSDSegmentedLevel.bounces.
+    @Published var bounce = 0
     /// Takes a level the pointer set on the track, 0...1 of the same scale the
     /// banner shows. Set by OSDBannerService for the display in question.
     var slide: ((Double) -> Void)?

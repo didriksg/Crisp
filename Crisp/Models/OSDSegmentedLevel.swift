@@ -22,6 +22,25 @@ enum OSDSegmentedLevel {
         barLength * CGFloat(min(max(level, 0), 1))
     }
 
+    /// Whether a press bounces the glyph: it took the level to an end of its
+    /// range, or muted, on a banner already up for the same control. The
+    /// press that brings the banner in, and more presses at the end, do not.
+    /// Measured: see docs/osd-notes.md (macOS 27.2 glyph bounce at the ends).
+    static func bounces(wasUp: Bool, from old: Kind, _ oldLevel: Double, to new: Kind, _ newLevel: Double) -> Bool {
+        guard wasUp else { return false }
+        if new == .mute { return old == .volume }
+        guard old == new else { return false }
+        return (newLevel >= 1 && oldLevel < 1) || (newLevel <= 0 && oldLevel > 0)
+    }
+
+    /// Whether the fill slides to a new level instead of jumping there: only
+    /// on a banner already up for the same control, so a press from hidden
+    /// shows the level at once and a switch between controls never slides
+    /// from the other one's level.
+    static func slides(wasUp: Bool, from old: Kind, to new: Kind) -> Bool {
+        wasUp && old == new
+    }
+
     static func symbolName(_ kind: Kind, level: Double) -> String {
         switch kind {
         case .brightness:

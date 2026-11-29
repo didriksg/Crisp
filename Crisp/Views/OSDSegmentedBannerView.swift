@@ -30,18 +30,13 @@ struct OSDSegmentedBannerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    private var kind: OSDSegmentedLevel.Kind {
-        switch model.image {
-        case .volume: return .volume
-        case .mute: return .mute
-        case .brightness, .eject: return .brightness
-        }
-    }
+    private var kind: OSDSegmentedLevel.Kind { model.image.segmentedKind }
 
     @ViewBuilder private var glyph: some View {
         let image = Image(systemName: OSDSegmentedLevel.symbolName(kind, level: model.level))
             .font(.system(size: 25.5, weight: .medium))
             .foregroundStyle(.white)
+            .symbolEffect(.bounce, value: model.bounce)
         if kind == .brightness {
             image
                 .frame(width: 2 * (Self.sunCentre - Self.glyphLeading))
@@ -75,6 +70,16 @@ struct OSDSegmentedBannerView: View {
                     }
             }
             .frame(height: 4)
+        }
+    }
+}
+
+extension OSDImage {
+    var segmentedKind: OSDSegmentedLevel.Kind {
+        switch self {
+        case .volume: return .volume
+        case .mute: return .mute
+        case .brightness, .eject: return .brightness
         }
     }
 }

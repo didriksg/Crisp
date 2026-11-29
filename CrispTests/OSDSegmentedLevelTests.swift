@@ -20,6 +20,25 @@ final class OSDSegmentedLevelTests: XCTestCase {
         XCTAssertEqual(OSDSegmentedLevel.symbolName(.brightness, level: 5.5 / 16), "sun.max.fill")
     }
 
+    func testBounceOnlyWhenAnEndIsReachedOnABannerAlreadyUp() {
+        XCTAssertTrue(OSDSegmentedLevel.bounces(wasUp: true, from: .brightness, 15 / 16, to: .brightness, 1))
+        XCTAssertTrue(OSDSegmentedLevel.bounces(wasUp: true, from: .volume, 1 / 16, to: .volume, 0))
+        XCTAssertFalse(OSDSegmentedLevel.bounces(wasUp: false, from: .brightness, 15 / 16, to: .brightness, 1))
+        XCTAssertFalse(OSDSegmentedLevel.bounces(wasUp: true, from: .brightness, 1, to: .brightness, 1))
+        XCTAssertFalse(OSDSegmentedLevel.bounces(wasUp: true, from: .brightness, 0.5, to: .volume, 1))
+    }
+
+    func testMuteBouncesAndUnmuteDoesNot() {
+        XCTAssertTrue(OSDSegmentedLevel.bounces(wasUp: true, from: .volume, 0.8, to: .mute, 0.8))
+        XCTAssertFalse(OSDSegmentedLevel.bounces(wasUp: true, from: .mute, 0.8, to: .volume, 0.8))
+    }
+
+    func testFillSlidesOnlyOnABannerAlreadyUpForTheSameControl() {
+        XCTAssertTrue(OSDSegmentedLevel.slides(wasUp: true, from: .volume, to: .volume))
+        XCTAssertFalse(OSDSegmentedLevel.slides(wasUp: false, from: .volume, to: .volume))
+        XCTAssertFalse(OSDSegmentedLevel.slides(wasUp: true, from: .brightness, to: .volume))
+    }
+
     func testSpeakerWavesFollowTheLevel() {
         XCTAssertEqual(OSDSegmentedLevel.symbolName(.volume, level: 0), "speaker.slash.fill")
         XCTAssertEqual(OSDSegmentedLevel.symbolName(.volume, level: 3 / 16), "speaker.wave.1.fill")
