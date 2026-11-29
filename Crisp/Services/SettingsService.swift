@@ -63,6 +63,7 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         static let showCombinedBrightness = "crisp.showCombinedBrightness"
         static let combinedBuiltinFactor  = "crisp.combinedBuiltinBrightnessAdjustment"
         static let matchByLuminance       = "crisp.combinedMatchByLuminance"
+        static let smoothBrightness       = "crisp.smoothBrightnessChanges"
         static let showVolumeSliders      = "crisp.showVolumeSliders"
         static let showCombinedVolume     = "crisp.showCombinedVolume"
         static let showConnectionSwitches = "crisp.showConnectionSwitches"
@@ -109,6 +110,12 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
     /// every display gets the same percentage.
     @Published var matchBrightnessByLuminance: Bool = true {
         didSet { defaults.set(matchBrightnessByLuminance, forKey: Keys.matchByLuminance) }
+    }
+
+    /// External displays fade to a new brightness; off, a change lands in one write
+    /// (#272). Auto Brightness keeps its fade either way.
+    @Published var smoothBrightnessChanges: Bool = true {
+        didSet { defaults.set(smoothBrightnessChanges, forKey: Keys.smoothBrightness) }
     }
 
     /// Fine tuning on top of the absolute-luminance match. 1.0 means equal
@@ -331,6 +338,8 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
             ? defaults.bool(forKey: Keys.showCombinedBrightness) : true
         matchBrightnessByLuminance = defaults.object(forKey: Keys.matchByLuminance) != nil
             ? defaults.bool(forKey: Keys.matchByLuminance) : true
+        smoothBrightnessChanges = defaults.object(forKey: Keys.smoothBrightness) != nil
+            ? defaults.bool(forKey: Keys.smoothBrightness) : true
         if defaults.object(forKey: Keys.combinedBuiltinFactor) != nil {
             let storedFactor = defaults.double(forKey: Keys.combinedBuiltinFactor)
             combinedBuiltinBrightnessFactor = storedFactor.isFinite

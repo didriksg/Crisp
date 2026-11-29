@@ -828,7 +828,9 @@ final class BrightnessService: @unchecked Sendable {
 
         // Step at ~125Hz: NSSlider renders value changes discretely, so the
         // step rate is the knob's visible frame rate. Hardware paces itself.
-        let smoothSteps = max(8, Int(duration / 0.008))
+        // One step applies the target at once: the user turned smooth changes off (#272).
+        let instant = !isAutoAdjust && !display.isBuiltin && !SettingsService.shared.smoothBrightnessChanges
+        let smoothSteps = instant ? 1 : max(8, Int(duration / 0.008))
 
         if display.hasNativeBrightness {
             anim.animate(from: fromBrightness, to: clamped, steps: smoothSteps, duration: duration) { [weak self, weak display] value, _ in
