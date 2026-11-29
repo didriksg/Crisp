@@ -27,11 +27,21 @@ final class OSDBannerModel: ObservableObject {
 struct OSDBannerView: View {
     /// Visible capsule size, measured from the native HUD once it has settled
     /// (see OSDBannerService.cornerRadius).
-    static let size = CGSize(width: 292, height: 64)
+    static var size: CGSize {
+        OSDBannerService.drawsSegmentedCapsule ? CGSize(width: 308, height: 66) : CGSize(width: 292, height: 64)
+    }
 
     @ObservedObject var model: OSDBannerModel
 
     var body: some View {
+        if OSDBannerService.drawsSegmentedCapsule {
+            OSDSegmentedBannerView(model: model)
+        } else {
+            labelledBody
+        }
+    }
+
+    private var labelledBody: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(model.title)
                 // Fitted at 2x against the native label; glyphs below stay at 13.

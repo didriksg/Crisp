@@ -19,9 +19,13 @@ final class OSDBannerService {
     /// inset from the trailing screen edge, below the menu bar, corner
     /// radius. macOS 27 moves the trailing inset in from 10 to 17.
     /// Measured: see docs/osd-notes.md (Capsule geometry).
-    static var trailingInset: CGFloat { drawsMacOS27Capsule ? 17 : 10 }
+    /// 27.2's is only bounded: its volume capsule, centred on the Sound item,
+    /// sat 9.5 from the edge, so 9.5 or less. Measured: see docs/osd-notes.md
+    /// (macOS 27.2 capsule shape and content).
+    static var trailingInset: CGFloat { drawsSegmentedCapsule ? 9.5 : drawsMacOS27Capsule ? 17 : 10 }
     static let topInset: CGFloat = 10
-    static let cornerRadius: CGFloat = 20
+    /// 27.2's capsule is a full capsule, ends of half its height.
+    static var cornerRadius: CGFloat { drawsSegmentedCapsule ? OSDBannerView.size.height / 2 : 20 }
     /// The capsule's tone: one grey mixed to match the system HUD's line over
     /// a flat backdrop; slightly lighter on macOS 27.
     /// Measured: see docs/osd-notes.md (Capsule tone).
@@ -61,6 +65,9 @@ final class OSDBannerService {
     /// True from macOS 27 on, where the system redrew the capsule: softer
     /// backdrop, and a rim that follows the edge instead of a flat white ring.
     static let drawsMacOS27Capsule = SystemLook.isMacOS27OrLater
+    /// macOS 27.2's content and shape: one glyph, a bar of 16 segments, no
+    /// label and no close badge, in a taller full capsule.
+    static let drawsSegmentedCapsule = SystemLook.isMacOS27Point2OrLater
     /// One point, as on 26.
     static let rimWidth: CGFloat = 1.15
     static let rimInset: CGFloat = 0
@@ -541,28 +548,31 @@ final class OSDBannerService {
         // The close badge is drawn here and not in SwiftUI: it samples the
         // desktop the way the system's does, which no fill can, and it hangs
         // over the capsule's corner (see Self.windowMargin).
-        let badge = OSDBadgeView(frame: Self.badgeRect(in: root))
-        badge.alphaValue = 0
-        badge.onClick = { [weak p] in p?.dismiss() }
-        // Rebuilt rather than retuned when the appearance changes, since the
-        // filters are set when the layer is made and the badge is one layer.
-        badge.retone = { [weak badge, weak p] dark in
-            guard let badge else { return }
-            p?.badgeBackdrop?.removeFromSuperlayer()
-            p?.badgeBackdrop = nil
-            if Self.reduceTransparency {
-                badge.disc.backgroundColor = Self.reducedBadgeDisc(dark: dark).cgColor
-            } else if let sample = Self.makeBadgeBackdrop(frame: badge.bounds, dark: dark) {
-                badge.disc.backgroundColor = nil
-                badge.disc.addSublayer(sample)
-                p?.badgeBackdrop = sample
-            } else {
-                badge.disc.backgroundColor = NSColor.white.withAlphaComponent(0.65).cgColor
+        // 27.2's HUD has no close badge.
+        if !Self.drawsSegmentedCapsule {
+            let badge = OSDBadgeView(frame: Self.badgeRect(in: root))
+            badge.alphaValue = 0
+            badge.onClick = { [weak p] in p?.dismiss() }
+            // Rebuilt rather than retuned when the appearance changes, since the
+            // filters are set when the layer is made and the badge is one layer.
+            badge.retone = { [weak badge, weak p] dark in
+                guard let badge else { return }
+                p?.badgeBackdrop?.removeFromSuperlayer()
+                p?.badgeBackdrop = nil
+                if Self.reduceTransparency {
+                    badge.disc.backgroundColor = Self.reducedBadgeDisc(dark: dark).cgColor
+                } else if let sample = Self.makeBadgeBackdrop(frame: badge.bounds, dark: dark) {
+                    badge.disc.backgroundColor = nil
+                    badge.disc.addSublayer(sample)
+                    p?.badgeBackdrop = sample
+                } else {
+                    badge.disc.backgroundColor = NSColor.white.withAlphaComponent(0.65).cgColor
+                }
             }
+            badge.addGlyph()
+            root.addSubview(badge)
+            p.badge = badge
         }
-        badge.addGlyph()
-        root.addSubview(badge)
-        p.badge = badge
 
         // The rim: one point wide, drawn over the capsule and its content,
         // white blended over on macOS 26.
