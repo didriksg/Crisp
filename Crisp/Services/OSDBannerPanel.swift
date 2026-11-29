@@ -520,3 +520,11 @@ final class OSDCapsuleGlassView: NSGlassEffectView {
         cornerRadius = newSize.height / 2
     }
 }
+
+/// The same for the capsule without the system glass (Reduce Transparency).
+final class OSDCapsuleClipView: NSView {
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layer?.cornerRadius = newSize.height / 2
+    }
+}

@@ -519,7 +519,8 @@ final class OSDBannerService {
         // The capsule is what is behind the window, softened and toned down,
         // inside a layer masked to the capsule shape. The content sits above
         // it, so the label, glyphs and track keep their own tone.
-        let clip = NSView(frame: Self.capsuleRect(in: root))
+        let clip = Self.drawsSegmentedCapsule ? OSDCapsuleClipView(frame: Self.capsuleRect(in: root))
+                                              : NSView(frame: Self.capsuleRect(in: root))
         clip.wantsLayer = true
         clip.layer?.cornerRadius = Self.cornerRadius
         clip.layer?.cornerCurve = .continuous
