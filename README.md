@@ -41,18 +41,18 @@ Installed from `didriksg/tap` earlier? `brew upgrade` moves you to the main cask
 
 - **Sharp, Retina-quality scaling on any display**: HiDPI resolutions that make external monitors crisp instead of blurry or tiny, set up automatically for 1440p and larger, always at the panel's full refresh rate (no more 1080p stuck at 50Hz on a 144Hz monitor)
 - **Smooth scaling**: set how large everything looks in small steps, far beyond the few sizes macOS offers
-- **Brightness everywhere**: the real backlight of external monitors over DDC, software dimming where that isn't supported and below the hardware minimum, and brightness keys that follow the pointer, all displays, or a chosen few, or shortcuts of your own
+- **Brightness everywhere**: the real backlight of external monitors over DDC, software dimming where that isn't supported and below the hardware minimum (or over the whole range, for a monitor that ignores DDC brightness), and brightness keys that follow the pointer, all displays, or a chosen few, or shortcuts of your own
 - **Extra Brightness**: push XDR MacBook panels and HDR monitors past 100% into their HDR headroom; one toggle per display, then the slider and keys reach further. It draws more power, and HDR video can look overblown while it's on
-- **Volume**: monitor speaker volume over DDC, with a slider per display and the volume keys mapped to the monitor when it's your audio output
-- **Presets**: save resolution, brightness, arrangement, image adjustment, HDR and which displays are on under a name and icon, and apply them with one click, from Shortcuts, or from crispctl
+- **Volume**: monitor speaker volume over DDC, with a slider per display or one for all of them, the volume keys mapped to the monitor that plays the sound (also with two identical monitors on Apple Silicon), and your own volume up/down/mute shortcuts
+- **Presets**: save resolution, brightness, arrangement, image adjustment, HDR, color profile and which displays and virtual displays are on under a name and icon, and apply them with one click, from Shortcuts, or from crispctl
 - **Shortcuts**: apply a preset, set brightness, HDR, Extra Brightness, image adjustment or a monitor's input, and disconnect or reconnect a display, as actions in the Shortcuts app, so an automation can switch your displays between a day and a night setup
-- **Display arrangement**: drag-to-arrange canvas, main display switching, and a pointer that crosses edges where displays of different sizes don't line up
+- **Display arrangement**: drag-to-arrange canvas that lines up display centers, main display switching, rotation (Apple Silicon), and a pointer that crosses edges where displays of different sizes don't line up
 - **Disconnect displays**: turn physical displays off and back on from the menu or a switch on each display row, remembered across sleep and reboot, and keep the built-in off while you're docked (Apple Silicon)
 - **Input switching**: switch a monitor to another input over DDC, a second computer on HDMI for instance, and back from the menu
 - **System toggles**: Dark Mode, Night Shift, and True Tone, one click from the menu bar
-- **Color**: ICC profile switching, XDR reference presets, HDR on/off per display, and image adjustment (gamma, contrast, gain, invert colors)
-- **Virtual displays**: create HiDPI virtual screens
-- **Extras**: combined brightness slider, auto brightness following the built-in display, a toggle for macOS's own ambient auto-brightness, keep awake, notch hiding, launch at login
+- **Color**: ICC profile switching, XDR reference presets, Color Mode on external monitors (RGB or YCbCr, range and bit depth), HDR on/off per display, and image adjustment (gamma, contrast, gain, invert colors)
+- **Virtual displays**: create HiDPI virtual screens at 50 to 144 Hz, and turn them on and off from the menu, a preset or crispctl
+- **Extras**: combined brightness slider (matched by luminance or by percentage), auto brightness following the built-in display, a toggle for macOS's own ambient auto-brightness, keep awake (until turned off or for a set time, with an optional cup in the menu bar), notch hiding, launch at login
 
 ## How does it compare?
 
@@ -85,7 +85,7 @@ Thank you to the people chipping in toward keeping Crisp signed and notarized:
 ## Permissions
 
 - **Administrator password** (one time, per monitor): needed only when you turn on smooth scaling, which installs a display override file into `/Library/Displays/Contents/Resources/Overrides` that macOS protects. Regular HiDPI scaling and everything else are password-free.
-- **Accessibility** (System Settings > Privacy & Security > Accessibility): needed only if you turn on Brightness Keys, which routes the keyboard brightness keys to other displays (follow the pointer, all connected, or a chosen subset). Without it, everything else still works; the keys just control the built-in display as usual.
+- **Accessibility** (System Settings > Privacy & Security > Accessibility): needed only if you turn on Brightness Keys, which routes the keyboard brightness keys to other displays (follow the pointer, all connected, or a chosen subset), or set volume shortcuts, which press the real volume keys. Without it, everything else still works; the keys just control the built-in display as usual.
 
 ## Languages
 
@@ -97,10 +97,10 @@ To keep Keep Awake off on company Macs, push a configuration profile for the `co
 
 ## Automation
 
-Crisp ships with `crispctl`, a command line tool for the same controls: list displays, read and set brightness, switch Extra Brightness and HDR, change image adjustment, apply a preset, switch a monitor's input, and disconnect or reconnect a display. The Command Line Tool switch in Settings links it into `/usr/local/bin` (the Homebrew cask does this on install); it also lives inside the app at `Crisp.app/Contents/MacOS/crispctl`. Crisp must be running.
+Crisp ships with `crispctl`, a command line tool for the same controls: list displays, read and set brightness, switch Extra Brightness and HDR, change image adjustment, rotate a display, apply a preset, switch a monitor's input, disconnect or reconnect a display, and create, change, remove and turn on or off virtual displays. The Command Line Tool switch in Advanced Settings links it into `/usr/local/bin` (the Homebrew cask does this on install); it also lives inside the app at `Crisp.app/Contents/MacOS/crispctl`. Crisp must be running.
 
 ```sh
-crispctl display list                  # JSON, with each display's id and uuid
+crispctl display list                  # a table with each display's id and uuid; add --json for JSON
 crispctl brightness set <display> 40
 crispctl display toggle <display>      # for a KVM desk or a button
 crispctl preset apply Night
