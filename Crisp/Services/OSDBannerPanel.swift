@@ -429,8 +429,39 @@ final class BannerHoverView: NSView {
                                        owner: self))
     }
 
-    override func mouseEntered(with event: NSEvent) { onHover?(true) }
-    override func mouseExited(with event: NSEvent) { onHover?(false) }
+    /// Runs while a drag that left the capsule is still held.
+    private var releaseWait: Timer?
+
+    override func mouseEntered(with event: NSEvent) {
+        releaseWait?.invalidate()
+        releaseWait = nil
+        onHover?(true)
+    }
+
+    /// A drag on the track that leaves the capsule keeps the slider and the
+    /// banner up until the button is released, as the system HUD does; the
+    /// leave counts only if the pointer is still outside then. The timer
+    /// runs in the default mode, so it first fires once the drag is over.
+    override func mouseExited(with event: NSEvent) {
+        guard NSEvent.pressedMouseButtons & 1 != 0 else {
+            onHover?(false)
+            return
+        }
+        releaseWait?.invalidate()
+        releaseWait = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkRelease() }
+        }
+    }
+
+    private func checkRelease() {
+        guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
+        releaseWait?.invalidate()
+        releaseWait = nil
+        guard let window else { return }
+        if !bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) {
+            onHover?(false)
+        }
+    }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 

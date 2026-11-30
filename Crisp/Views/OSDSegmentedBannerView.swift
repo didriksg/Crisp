@@ -32,7 +32,12 @@ struct OSDSegmentedBannerView: View {
 
     private var row: some View {
         HStack(spacing: 0) {
+            // The glyphs differ in size, so a level change inside an animation
+            // (the fill's slide, a slider drag) slid the new one in from the
+            // old one's place; the system swaps them in place. The bounce is
+            // its own effect and still runs.
             glyph
+                .transaction { $0.animation = nil }
                 .frame(width: Self.barLeading, alignment: .leading)
             bar
                 .frame(width: OSDSegmentedLevel.barLength)
@@ -63,6 +68,10 @@ struct OSDSegmentedBannerView: View {
         if model.hovering {
             Slider(value: Binding(get: { model.level },
                                   set: { level in
+                                      // A drag to an end bounces the glyph, as a key press does.
+                                      if OSDSegmentedLevel.bounces(wasUp: true, from: kind, model.level, to: kind, level) {
+                                          model.bounce += 1
+                                      }
                                       model.level = level
                                       model.slide?(level)
                                   }),
