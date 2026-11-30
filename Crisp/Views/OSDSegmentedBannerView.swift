@@ -63,6 +63,10 @@ struct OSDSegmentedBannerView: View {
         if model.hovering {
             Slider(value: Binding(get: { model.level },
                                   set: { level in
+                                      // A drag to an end bounces the glyph, as a key press does.
+                                      if OSDSegmentedLevel.bounces(wasUp: true, from: kind, model.level, to: kind, level) {
+                                          model.bounce += 1
+                                      }
                                       model.level = level
                                       model.slide?(level)
                                   }),
