@@ -306,7 +306,7 @@ class DisplayManager: ObservableObject {
         // Installs the dense smooth-scaling ladder directly (not just coarse HiDPI), since the
         // admin prompt is the one interruption. Panel-space dims: the plist is rotation-blind.
         let (panelW, panelH) = display.panelNativeResolution
-        let err = HiDPIService.shared.enableSmoothScaling(
+        let err = await HiDPIService.shared.enableSmoothScaling(
             vendor: vendor, product: product, nativeWidth: panelW, nativeHeight: panelH)
 
         if err == nil {

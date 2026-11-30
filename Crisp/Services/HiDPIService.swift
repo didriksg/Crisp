@@ -32,26 +32,26 @@ final class HiDPIService: @unchecked Sendable {
                      product: UInt32,
                      nativeWidth: Int,
                      nativeHeight: Int) async -> String? {
-        return enableHiDPIPlist(vendor: vendor, product: product,
+        return await enableHiDPIPlist(vendor: vendor, product: product,
                                 nativeWidth: nativeWidth, nativeHeight: nativeHeight)
     }
 
     /// Legacy single-path enable (plist only).
-    func enableHiDPI(vendor: UInt32, product: UInt32, nativeWidth: Int, nativeHeight: Int) -> String? {
-        enableHiDPIPlist(vendor: vendor, product: product,
+    func enableHiDPI(vendor: UInt32, product: UInt32, nativeWidth: Int, nativeHeight: Int) async -> String? {
+        await enableHiDPIPlist(vendor: vendor, product: product,
                          nativeWidth: nativeWidth, nativeHeight: nativeHeight)
     }
 
     /// Disables HiDPI for an external display by removing the plist override.
     func disableHiDPI(for displayID: CGDirectDisplayID,
                       vendor: UInt32,
-                      product: UInt32) -> String? {
-        return disableHiDPIPlist(vendor: vendor, product: product)
+                      product: UInt32) async -> String? {
+        return await disableHiDPIPlist(vendor: vendor, product: product)
     }
 
     /// Legacy single-path disable (plist only).
-    func disableHiDPI(vendor: UInt32, product: UInt32) -> String? {
-        disableHiDPIPlist(vendor: vendor, product: product)
+    func disableHiDPI(vendor: UInt32, product: UInt32) async -> String? {
+        await disableHiDPIPlist(vendor: vendor, product: product)
     }
 
     /// Refreshes availableModes on the given DisplayInfo after enabling HiDPI.
@@ -88,14 +88,14 @@ final class HiDPIService: @unchecked Sendable {
     /// privileged write (and its admin prompt) when the plist already matches.
     /// See docs/display-notes.md (HiDPIService).
     func enableSmoothScaling(vendor: UInt32, product: UInt32,
-                             nativeWidth: Int, nativeHeight: Int) -> String? {
+                             nativeWidth: Int, nativeHeight: Int) async -> String? {
         let target = generateSmoothScaledModes(nativeWidth: nativeWidth, nativeHeight: nativeHeight)
         if overridePlistMatches(vendor: vendor, product: product, scaledModes: target) {
             // Already installed; re-probe (no admin) in case the modes need re-enumerating.
             triggerDisplayReenumeration(vendor: vendor, product: product)
             return nil
         }
-        return writeScaledModesPlist(vendor: vendor, product: product, scaledModes: target)
+        return await writeScaledModesPlist(vendor: vendor, product: product, scaledModes: target)
     }
 
     /// True when enabling smooth scaling would need a privileged write (admin prompt),
@@ -111,22 +111,22 @@ final class HiDPIService: @unchecked Sendable {
     // MARK: - Plist Override
 
     private func enableHiDPIPlist(vendor: UInt32, product: UInt32,
-                                  nativeWidth: Int, nativeHeight: Int) -> String? {
-        writeScaledModesPlist(vendor: vendor, product: product,
+                                  nativeWidth: Int, nativeHeight: Int) async -> String? {
+        await writeScaledModesPlist(vendor: vendor, product: product,
                               scaledModes: generateScaledModes(nativeWidth: nativeWidth,
                                                                nativeHeight: nativeHeight))
     }
 
     /// Writes the override plist with the given scale-resolutions entries via admin auth,
     /// then re-probes so macOS re-enumerates modes. Shared by normal HiDPI and smooth scaling.
-    private func writeScaledModesPlist(vendor: UInt32, product: UInt32, scaledModes: [Data]) -> String? {
+    private func writeScaledModesPlist(vendor: UInt32, product: UInt32, scaledModes: [Data]) async -> String? {
         let command: String
         do {
             command = try HiDPIOverrideCommand.install(vendor: vendor, product: product, scaledModes: scaledModes)
         } catch {
             return "Failed to generate override: \(error.localizedDescription)"
         }
-        if let err = executePrivilegedCommand(HiDPIOverrideCommand.appleScriptLiteral(command)) {
+        if let err = await executePrivilegedCommand(HiDPIOverrideCommand.appleScriptLiteral(command)) {
             return err
         }
 
@@ -135,11 +135,11 @@ final class HiDPIService: @unchecked Sendable {
         return nil
     }
 
-    private func disableHiDPIPlist(vendor: UInt32, product: UInt32) -> String? {
+    private func disableHiDPIPlist(vendor: UInt32, product: UInt32) async -> String? {
         let plistPath = overridePlistURL(vendor: vendor, product: product).path
         guard FileManager.default.fileExists(atPath: plistPath) else { return nil }
 
-        if let err = executePrivilegedCommand("rm -f '\(plistPath)'") {
+        if let err = await executePrivilegedCommand("rm -f '\(plistPath)'") {
             return err
         }
         return nil
@@ -147,16 +147,15 @@ final class HiDPIService: @unchecked Sendable {
 
     // MARK: - Helpers
 
+    /// Runs every privileged script, one at a time. See docs/best-practice/privileged-commands.md.
+    private static let scriptQueue = DispatchQueue(label: "com.crisp.app.privileged-command")
+
     /// Executes a shell command with administrator privileges via AppleScript.
-    /// Returns nil on success, or an error message on failure.
-    func executePrivilegedCommand(_ command: String) -> String? {
-        let script = """
-            do shell script "\(command)" with administrator privileges
-            """
-        var error: NSDictionary?
-        guard let appleScript = NSAppleScript(source: script) else {
-            return "Failed to create AppleScript"
-        }
+    /// Returns nil on success, or an error message on failure. The script runs on
+    /// scriptQueue, not the main thread: it waits for the user to answer the password
+    /// dialog, which can take minutes, and the brightness key tap and the wake chain
+    /// run on the main thread.
+    func executePrivilegedCommand(_ command: String) async -> String? {
         // The auth dialog steals key focus and would trip the panel's auto-dismiss;
         // suppress it, and keep suppression alive briefly after the dialog closes.
         PanelOpenGuard.suppressAutoDismiss = true
@@ -171,15 +170,29 @@ final class HiDPIService: @unchecked Sendable {
                 }
             }
         }
-        appleScript.executeAndReturnError(&error)
-        if let error = error {
-            let msg = error[NSAppleScript.errorMessage] as? String ?? "Unknown error"
-            if msg.contains("canceled") || msg.contains("Cancel") {
-                return "User canceled authorization"
+        return await withCheckedContinuation { continuation in
+            Self.scriptQueue.async {
+                let script = """
+                    do shell script "\(command)" with administrator privileges
+                    """
+                guard let appleScript = NSAppleScript(source: script) else {
+                    continuation.resume(returning: "Failed to create AppleScript")
+                    return
+                }
+                var error: NSDictionary?
+                appleScript.executeAndReturnError(&error)
+                guard let error else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let msg = error[NSAppleScript.errorMessage] as? String ?? "Unknown error"
+                if msg.contains("canceled") || msg.contains("Cancel") {
+                    continuation.resume(returning: "User canceled authorization")
+                } else {
+                    continuation.resume(returning: "Administrator authorization failed: \(msg)")
+                }
             }
-            return "Administrator authorization failed: \(msg)"
         }
-        return nil
     }
 
     private func triggerDisplayReenumeration(vendor: UInt32, product: UInt32) {

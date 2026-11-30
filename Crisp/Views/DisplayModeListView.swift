@@ -432,11 +432,11 @@ final class DisplayModeController: ObservableObject {
         Task { @MainActor in
             let err: String?
             if on {
-                err = HiDPIService.shared.enableSmoothScaling(
+                err = await HiDPIService.shared.enableSmoothScaling(
                     vendor: display.vendorNumber, product: display.modelNumber,
                     nativeWidth: nativeW, nativeHeight: nativeH)
             } else {
-                err = HiDPIService.shared.disableHiDPI(
+                err = await HiDPIService.shared.disableHiDPI(
                     vendor: display.vendorNumber, product: display.modelNumber)
             }
             if let err {
