@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import IOKit
 
 struct DisplayMode: Identifiable, Equatable {
     /// Unique identifier: IODisplayModeID
@@ -40,15 +41,84 @@ struct DisplayMode: Identifiable, Equatable {
             ?? rawModes.map { $0.pixelWidth }.max() ?? 0
     }
 
+    /// Unrotated physical panel pixel dimensions from hardware metadata
+    /// (`PreferredTimingElements` / `DisplayWidth`+`DisplayHeight` on Apple Silicon, or
+    /// `IODisplayEDID` DTD1 on Intel). Returns nil for virtual displays or when unavailable.
+    static func physicalPixelSize(for displayID: CGDirectDisplayID) -> (width: Int, height: Int)? {
+        guard let info = _CoreDisplayCreateInfoDictionary?(displayID)?.takeRetainedValue() as? [String: Any] else {
+            return nil
+        }
+
+        if let location = info[kIODisplayLocationKey] as? String, !location.isEmpty {
+            let entry = IORegistryEntryFromPath(kIOMainPortDefault, location)
+            if entry != 0 {
+                defer { IOObjectRelease(entry) }
+                if let size = ioRegistryPanelSize(from: entry) {
+                    return size
+                }
+            }
+        }
+
+        if let edid = info["IODisplayEDID"] as? Data,
+           let size = DisplayModeGeometry.preferredPixelSize(fromEDID: edid) {
+            return size
+        }
+
+        return nil
+    }
+
+    /// Physical panel pixel dimensions in CG's rotated mode-list coordinate space.
+    static func physicalPixelSizeInModeSpace(for displayID: CGDirectDisplayID) -> (width: Int, height: Int)? {
+        guard let (w, h) = physicalPixelSize(for: displayID) else { return nil }
+        let rotated = Int(CGDisplayRotation(displayID).rounded()) % 180 != 0
+        return rotated ? (h, w) : (w, h)
+    }
+
+    private static func ioRegistryPanelSize(from entry: io_registry_entry_t) -> (width: Int, height: Int)? {
+        let attrs = IORegistryEntryCreateCFProperty(entry, "DisplayAttributes" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? [String: Any]
+        let tiledInfo = attrs?["TiledDisplayInfo"] as? [String: Any]
+        let isTiled = tiledInfo.map { !$0.isEmpty } ?? false
+
+        if !isTiled,
+           let elements = IORegistryEntryCreateCFProperty(
+               entry, "PreferredTimingElements" as CFString, kCFAllocatorDefault, 0
+           )?.takeRetainedValue() as? [[String: Any]],
+           let preferred = elements.first(where: { ($0["IsPreferred"] as? Bool) == true }) ?? elements.first,
+           let hAttrs = preferred["HorizontalAttributes"] as? [String: Any],
+           let vAttrs = preferred["VerticalAttributes"] as? [String: Any],
+           let w = (hAttrs["Active"] as? NSNumber)?.intValue,
+           let h = (vAttrs["Active"] as? NSNumber)?.intValue,
+           w > 0, h > 0 {
+            return (w, h)
+        }
+
+        if let w = (IORegistryEntryCreateCFProperty(
+                entry, "DisplayWidth" as CFString, kCFAllocatorDefault, 0
+           )?.takeRetainedValue() as? NSNumber)?.intValue,
+           let h = (IORegistryEntryCreateCFProperty(
+                entry, "DisplayHeight" as CFString, kCFAllocatorDefault, 0
+           )?.takeRetainedValue() as? NSNumber)?.intValue,
+           w > 0, h > 0 {
+            return (w, h)
+        }
+
+        return nil
+    }
+
     /// Returns all display modes for the given display, sorted by logical width descending.
-    static func availableModes(for displayID: CGDirectDisplayID) -> [DisplayMode] {
+    static func availableModes(
+        for displayID: CGDirectDisplayID,
+        physicalSizeOverride: (width: Int, height: Int)? = nil
+    ) -> [DisplayMode] {
         let options: CFDictionary = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
         guard let rawModes = CGDisplayCopyAllDisplayModes(displayID, options) as? [CGDisplayMode],
               !rawModes.isEmpty else {
             return []
         }
 
-        let maxPixelWidth = nativePixelWidth(from: rawModes)
+        let physicalSize = physicalSizeOverride ?? physicalPixelSizeInModeSpace(for: displayID)
+        let maxPixelWidth = physicalSize?.width ?? nativePixelWidth(from: rawModes)
         let variableIDs = VariableRefreshModes.variableModeIDs(from: cgsModeRecords(for: displayID))
 
         var seen = Set<Int32>()
@@ -62,6 +132,10 @@ struct DisplayMode: Identifiable, Equatable {
             let pw = mode.pixelWidth
             let ph = mode.pixelHeight
             let refresh = mode.refreshRate
+            let isNative = isNativeMode(
+                pixelWidth: pw, pixelHeight: ph,
+                physicalSize: physicalSize, fallbackMaxPixelWidth: maxPixelWidth
+            )
 
             return DisplayMode(
                 id: modeID,
@@ -71,21 +145,27 @@ struct DisplayMode: Identifiable, Equatable {
                 pixelHeight: ph,
                 refreshRate: refresh,
                 isHiDPI: pw > w,
-                isNative: pw >= maxPixelWidth,
+                isNative: isNative,
                 isVariableRefresh: variableIDs.contains(modeID)
             )
         }
 
         // Merge in every GPU-scaled HiDPI mode CG hides (cgsHiddenHiDPIModes): CGS carries
         // these panel-native scaled resolutions with no override, like BetterDisplay applies them.
+        // Also surfaces CGS-only 1x native modes when macOS hides them behind a mis-flagged compat timing.
         let knownIDs = Set(modes.map { $0.id })
-        let nativeAR = DisplayModeGeometry.nativeAspect(from: rawModes.map {
-            DisplayModeGeometry(width: $0.width, height: $0.height,
-                                pixelWidth: $0.pixelWidth, pixelHeight: $0.pixelHeight)
-        })
+        let nativeAR: Double
+        if let physicalSize, physicalSize.height > 0 {
+            nativeAR = Double(physicalSize.width) / Double(physicalSize.height)
+        } else {
+            nativeAR = DisplayModeGeometry.nativeAspect(from: rawModes.map {
+                DisplayModeGeometry(width: $0.width, height: $0.height,
+                                    pixelWidth: $0.pixelWidth, pixelHeight: $0.pixelHeight)
+            })
+        }
         modes += cgsHiddenHiDPIModes(for: displayID, excludingIDs: knownIDs,
                                      maxPixelWidth: maxPixelWidth, nativeAspect: nativeAR,
-                                     variableIDs: variableIDs)
+                                     physicalSize: physicalSize, variableIDs: variableIDs)
 
         return modes.sorted { lhs, rhs in
             if lhs.width != rhs.width { return lhs.width > rhs.width }
@@ -121,6 +201,7 @@ struct DisplayMode: Identifiable, Equatable {
                                             excludingIDs known: Set<Int32>,
                                             maxPixelWidth: Int,
                                             nativeAspect: Double,
+                                            physicalSize: (width: Int, height: Int)?,
                                             variableIDs: Set<Int32>) -> [DisplayMode] {
         var count: Int32 = 0
         guard CGSGetNumberOfDisplayModes(displayID, &count) == .success, count > 0 else { return [] }
@@ -131,30 +212,49 @@ struct DisplayMode: Identifiable, Equatable {
             var d = CGSDisplayModeDescription()
             guard CGSGetDisplayModeDescriptionOfLength(displayID, i, &d, length) == .success else { continue }
             if d.flags & 0x40000000 != 0 { continue }   // macOS-unusable (isUsableForDesktopGUI == false)
-            guard d.density >= 1.5 else { continue }      // HiDPI (2x backing) only
             let id = Int32(bitPattern: d.modeNumber)
             if known.contains(id) { continue }            // already surfaced by CG
             let w = Int(d.width), h = Int(d.height)
-            // Panel aspect only: CGS also lists off-aspect HiDPI modes (e.g. 4:3 on a 16:9 panel)
-            // that render pillar-boxed; drop them, the way the built-in notch filter does.
-            if nativeAspect > 0, abs(Double(w) / Double(h) - nativeAspect) / nativeAspect >= 0.02 { continue }
+            guard DisplayModeGeometry.shouldIncludeCGSHiddenMode(
+                width: w, height: h, density: d.density,
+                nativeAspect: nativeAspect, physicalSize: physicalSize
+            ) else { continue }
             let pw = Int((Float(d.width) * d.density).rounded())
             let ph = Int((Float(d.height) * d.density).rounded())
+            let isNative = isNativeMode(
+                pixelWidth: pw, pixelHeight: ph,
+                physicalSize: physicalSize, fallbackMaxPixelWidth: maxPixelWidth
+            )
             out.append(DisplayMode(id: id, width: w, height: h,
                                    pixelWidth: pw, pixelHeight: ph,
                                    refreshRate: Double(d.freq),
-                                   isHiDPI: pw > w, isNative: pw >= maxPixelWidth,
+                                   isHiDPI: pw > w, isNative: isNative,
                                    isVariableRefresh: variableIDs.contains(id)))
         }
         return out
     }
 
+    private static func isNativeMode(
+        pixelWidth pw: Int,
+        pixelHeight ph: Int,
+        physicalSize: (width: Int, height: Int)?,
+        fallbackMaxPixelWidth: Int
+    ) -> Bool {
+        physicalSize.map { pw == $0.width && ph == $0.height } ?? (pw >= fallbackMaxPixelWidth)
+    }
+
     static func currentMode(for displayID: CGDirectDisplayID) -> DisplayMode? {
         guard let mode = CGDisplayCopyDisplayMode(displayID) else { return nil }
 
-        let options: CFDictionary = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
-        let allModes = (CGDisplayCopyAllDisplayModes(displayID, options) as? [CGDisplayMode]) ?? []
-        let maxPixelWidth = nativePixelWidth(from: allModes)
+        let physicalSize = physicalPixelSizeInModeSpace(for: displayID)
+        let maxPixelWidth: Int
+        if let physicalSize {
+            maxPixelWidth = physicalSize.width
+        } else {
+            let options: CFDictionary = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
+            let allModes = (CGDisplayCopyAllDisplayModes(displayID, options) as? [CGDisplayMode]) ?? []
+            maxPixelWidth = nativePixelWidth(from: allModes)
+        }
 
         let w = mode.width
         let h = mode.height
@@ -172,7 +272,10 @@ struct DisplayMode: Identifiable, Equatable {
             pixelHeight: ph,
             refreshRate: refresh,
             isHiDPI: pw > w,
-            isNative: pw >= maxPixelWidth,
+            isNative: isNativeMode(
+                pixelWidth: pw, pixelHeight: ph,
+                physicalSize: physicalSize, fallbackMaxPixelWidth: maxPixelWidth
+            ),
             isVariableRefresh: variableIDs.contains(modeID)
         )
     }
