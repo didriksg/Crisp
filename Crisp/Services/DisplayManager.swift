@@ -262,6 +262,18 @@ class DisplayManager: ObservableObject {
         BrightnessService.shared.startObservingNativeBrightness(for: displays)
     }
 
+    /// Monitor models (vendor-product, the override file's scope) the auto-enable below has
+    /// decided on once. It asks for the admin password only the first time Crisp sees a model,
+    /// never again at a wake or a later plug (decided 2026-12-01); the Smooth Scaling switch
+    /// is the way to ask again.
+    private static let hiDPIAutoSeenKey = "crisp.hiDPIAutoEnableSeen"
+    private static var hiDPIAutoSeen: Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: hiDPIAutoSeenKey) ?? [])
+    }
+    private static func markHiDPIAutoSeen(_ model: String) {
+        UserDefaults.standard.set(Array(hiDPIAutoSeen.union([model])), forKey: hiDPIAutoSeenKey)
+    }
+
     /// Auto-enables HiDPI plist override for external 2K+ displays that don't have it yet.
     private func autoEnableHiDPIIfNeeded(for display: DisplayInfo) async {
         guard !VirtualDisplayService.shared.isVirtualDisplay(display.displayID) else { return }
@@ -269,8 +281,15 @@ class DisplayManager: ObservableObject {
         let product = display.modelNumber
         guard vendor != 0, product != 0 else { return }
 
+        let model = "\(vendor)-\(product)"
+        guard !Self.hiDPIAutoSeen.contains(model) else { return }
+        // An empty mode list is "not loaded yet": decide at a later arrival instead.
+        guard !display.availableModes.isEmpty else { return }
         guard !HiDPIService.shared.isHiDPIEnabled(vendor: vendor, product: product),
-              Self.lacksHiDPIModes(display) else { return }
+              Self.lacksHiDPIModes(display) else {
+            Self.markHiDPIAutoSeen(model)
+            return
+        }
 
         // At wake a display can come back under a short-lived id before its mode list is
         // complete, which read as "no HiDPI modes" and raised the admin prompt for a display
@@ -279,13 +298,15 @@ class DisplayManager: ObservableObject {
         guard displays.contains(where: { $0.displayID == display.displayID }),
               CGDisplayIsOnline(display.displayID) != 0 else { return }
         await display.loadDetails()
+        // Decided either way from here: the prompt below, answered or not, is the one ask.
+        Self.markHiDPIAutoSeen(model)
         guard !HiDPIService.shared.isHiDPIEnabled(vendor: vendor, product: product),
               Self.lacksHiDPIModes(display) else { return }
 
         // Installs the dense smooth-scaling ladder directly (not just coarse HiDPI), since the
         // admin prompt is the one interruption. Panel-space dims: the plist is rotation-blind.
         let (panelW, panelH) = display.panelNativeResolution
-        let err = HiDPIService.shared.enableSmoothScaling(
+        let err = await HiDPIService.shared.enableSmoothScaling(
             vendor: vendor, product: product, nativeWidth: panelW, nativeHeight: panelH)
 
         if err == nil {

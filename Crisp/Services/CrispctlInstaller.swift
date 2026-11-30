@@ -22,7 +22,7 @@ enum CrispctlInstaller {
         (try? FileManager.default.destinationOfSymbolicLink(atPath: linkPath)) == bundledPath
     }
 
-    static func install() {
+    static func install() async {
         // Try unprivileged first (VS Code's shell command install does the same): works
         // where /usr/local/bin belongs to the user, e.g. Intel Macs with Homebrew.
         let fm = FileManager.default
@@ -33,16 +33,16 @@ enum CrispctlInstaller {
         let command = "mkdir -p /usr/local/bin && ln -sfn '\(shellPath)' \(linkPath)"
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
-        if let error = HiDPIService.shared.executePrivilegedCommand(command) {
+        if let error = await HiDPIService.shared.executePrivilegedCommand(command) {
             log.error("crispctl install failed: \(error, privacy: .public)")
         }
     }
 
     /// Removes the link; a regular file at that path is not ours and is left alone.
-    static func uninstall() {
+    static func uninstall() async {
         guard (try? FileManager.default.destinationOfSymbolicLink(atPath: linkPath)) != nil else { return }
         if (try? FileManager.default.removeItem(atPath: linkPath)) != nil { return }
-        if let error = HiDPIService.shared.executePrivilegedCommand("rm -f \(linkPath)") {
+        if let error = await HiDPIService.shared.executePrivilegedCommand("rm -f \(linkPath)") {
             log.error("crispctl uninstall failed: \(error, privacy: .public)")
         }
     }

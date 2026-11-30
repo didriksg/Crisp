@@ -135,8 +135,10 @@ struct AdvancedGeneralTab: View {
                     CenteredToggle(title: "Command Line Tool", detail: Text("Links crispctl into /usr/local/bin"), isOn: Binding(
                         get: { cliInstalled },
                         set: { newValue in
-                            if newValue { CrispctlInstaller.install() } else { CrispctlInstaller.uninstall() }
-                            cliInstalled = CrispctlInstaller.isInstalled
+                            Task {
+                                if newValue { await CrispctlInstaller.install() } else { await CrispctlInstaller.uninstall() }
+                                cliInstalled = CrispctlInstaller.isInstalled
+                            }
                         }
                     ))
                 }
