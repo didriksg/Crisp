@@ -38,7 +38,7 @@ struct MagneticSlider: NSViewRepresentable {
         @objc func changed(_ slider: NSSlider) {
             let released = NSApp.currentEvent?.type == .leftMouseUp
             let raw = slider.doubleValue
-            slider.doubleValue = released ? raw.rounded() : SliderMagnet.value(raw, pull: 0.25)
+            slider.doubleValue = released ? raw.rounded() : SliderMagnet.value(raw, pull: 0.4)
             parent.value = slider.doubleValue
             if released { parent.onRelease() }
         }
