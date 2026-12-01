@@ -593,21 +593,21 @@ struct ResolutionSliderBlock: View {
         if modes.count >= 2 {
             let defaultIdx = controller.defaultSliderIndex(modes)
             VStack(alignment: .leading, spacing: 2) {
-                // Continuous, not stepped (a step swaps in a bar-style thumb); snapped to
-                // whole stops via onChange instead, keeping the round knob. Applies on release.
+                // Continuous, not stepped (a step swaps in a bar-style thumb). The knob
+                // follows the pointer and lands on the nearest stop on release: snapping
+                // while dragging made it flip between the pointer and the stop on every
+                // mouse event. The label shows the nearest stop throughout.
                 Slider(
                     value: $controller.sliderIndex,
                     in: 0...Double(modes.count - 1),
                     onEditingChanged: { editing in
-                        if !editing { controller.applySmooth(modes) }
+                        guard !editing else { return }
+                        controller.sliderIndex = controller.sliderIndex.rounded()
+                        controller.applySmooth(modes)
                     }
                 )
                 .controlSize(.small)
                 .tint(Color.accentColor)
-                .onChange(of: controller.sliderIndex) { _, v in
-                    let snapped = v.rounded()
-                    if snapped != controller.sliderIndex { controller.sliderIndex = snapped }
-                }
 
                 stepMarks(count: modes.count, defaultIdx: defaultIdx)
 
