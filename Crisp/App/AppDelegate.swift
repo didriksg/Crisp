@@ -567,8 +567,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// events (connect/disconnect, or a different screen on open).
     private func rebuildBlocksIfNeeded(force: Bool = false) {
         let vis = visibleDisplays()
-        let signature = vis.map(\.displayUUID).joined(separator: "|")
+        // The object too: reused sections must not keep a replaced DisplayInfo.
+        let signature = vis.map { "\($0.displayUUID)@\(ObjectIdentifier($0).hashValue)" }.joined(separator: "|")
         guard force || signature != blocksSignature else { return }
+        if reorderedSections(vis, from: blocksSignature, to: signature, force: force) { blocksSignature = signature; return }
         blocksSignature = signature
 
         let dm = displayManager
@@ -580,11 +582,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         var blocks: [PanelBlock] = []
-        for (index, display) in vis.enumerated() {
+        for display in vis {
             let id = display.displayID
             let uuid = display.displayUUID
             let dhead = block("dhead-\(uuid)") {
-                DisplayHeaderBlock(display: display, isFirst: index == 0, state: state)
+                DisplayHeaderBlock(display: display, state: state)
             }
             dhead.liveInFlight = true   // display row chevron
             blocks.append(dhead)
@@ -1138,6 +1140,17 @@ extension AppDelegate {
         let image = create(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming])
         image?.release()
         return image != nil
+    }
+}
+
+extension AppDelegate {
+    /// Marks the top section, then true when the same displays only changed order (an
+    /// open on another screen puts its display first) and the canvas moved the existing
+    /// sections to match; false leaves the blocks to be built anew.
+    func reorderedSections(_ vis: [DisplayInfo], from old: String, to new: String, force: Bool) -> Bool {
+        sectionState.firstDisplayUUID = vis.first?.displayUUID
+        return !force && Set(old.split(separator: "|")) == Set(new.split(separator: "|"))
+            && canvas.reorderSections(vis.map(\.displayUUID))
     }
 }
 

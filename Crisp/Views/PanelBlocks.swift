@@ -15,6 +15,9 @@ final class PanelSectionState: ObservableObject {
     @Published var showKeepAwakeTimes = false
     @Published var showSettings = false
     @Published var expandedDisplayIDs: Set<CGDirectDisplayID> = []
+    /// The display whose section is on top (the panel's own screen first), which
+    /// has no gap above its header.
+    @Published var firstDisplayUUID: String?
     // Per-display dropdown sections, lifted out of view @State so each reveal
     // is its own canvas block (docs/panel-resize.md).
     @Published var resolutionOpenIDs: Set<CGDirectDisplayID> = []
@@ -115,7 +118,6 @@ struct ExpandableRowStateful: View {
 /// display section).
 struct DisplayHeaderBlock: View {
     @ObservedObject var display: DisplayInfo
-    let isFirst: Bool
     @ObservedObject var state: PanelSectionState
     @ObservedObject private var settings = SettingsService.shared
 
@@ -144,7 +146,7 @@ struct DisplayHeaderBlock: View {
                     .padding(.bottom, 4)
             }
         }
-        .padding(.top, isFirst ? 0 : 8)
+        .padding(.top, state.firstDisplayUUID == display.displayUUID ? 0 : 8)
     }
 }
 
