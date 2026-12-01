@@ -593,21 +593,11 @@ struct ResolutionSliderBlock: View {
         if modes.count >= 2 {
             let defaultIdx = controller.defaultSliderIndex(modes)
             VStack(alignment: .leading, spacing: 2) {
-                // Continuous, not stepped (a step swaps in a bar-style thumb). The knob
-                // follows the pointer and lands on the nearest stop on release: snapping
-                // while dragging made it flip between the pointer and the stop on every
-                // mouse event. The label shows the nearest stop throughout.
-                Slider(
-                    value: $controller.sliderIndex,
-                    in: 0...Double(modes.count - 1),
-                    onEditingChanged: { editing in
-                        guard !editing else { return }
-                        controller.sliderIndex = controller.sliderIndex.rounded()
-                        controller.applySmooth(modes)
-                    }
-                )
-                .controlSize(.small)
-                .tint(Color.accentColor)
+                // Not stepped (a step swaps in a bar-style thumb): magnetic stops instead,
+                // landing on the nearest stop on release. The label shows that stop.
+                MagneticSlider(value: $controller.sliderIndex, maxValue: Double(modes.count - 1)) {
+                    controller.applySmooth(modes)
+                }
 
                 stepMarks(count: modes.count, defaultIdx: defaultIdx)
 
