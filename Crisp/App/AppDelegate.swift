@@ -893,6 +893,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Native menus appear at full size with all content visible at once;
         // only size changes AFTER opening animate.
         positionPanel(p)
+        collapseIfOtherScreen()
         canvas.retargetLinkIfNeeded()
         canvas.wakeSpring()
         // The display order can differ per open (panel-screen-first sort);
@@ -977,8 +978,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     // During a session the menu bar takes the click on the item and
                     // leaves ending the session to the app (#236).
                     if self.isPointerOverStatusItem, !self.hasStatusItemSession { return }
-                    // The item on another screen: the menu bar ends the session, which
-                    // closes the panel. Cancelling it here made the menu bar open a new
+                    // The item on another screen: the menu bar ends the session, and the
+                    // panel moves there. Cancelling it here made the menu bar open a new
                     // session for the press and end it again, so the panel flashed there.
                     if self.hasStatusItemSession, self.isPointerOverStatusItemOnOtherScreen { return }
                     self.closePanel()
@@ -987,7 +988,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func closePanel() {
+    private func closePanel(fade: Bool = true) {
         guard let p = panel, isPanelShown else { return }
         isPanelShown = false
         endStatusItemSession()
@@ -1001,7 +1002,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // isPanelShown comment). Click-through is immediate.
         p.ignoresMouseEvents = true
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.18
+            ctx.duration = fade ? 0.18 : 0
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             p.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
@@ -1169,7 +1170,7 @@ extension AppDelegate {
             // status item, whose interceptor already owns the toggle. Closing
             // here too would let that toggle reopen the panel it just hid.
             if isPointerOverStatusItem { return }
-            // The item on another screen: the session's end closes the panel.
+            // The item on another screen: the session's end moves the panel there.
             if hasStatusItemSession, isPointerOverStatusItemOnOtherScreen { return }
             // Same crossfade caveat as the click monitor: the snapshot window can
             // steal key mid-click inside the panel. Test the visible shell
@@ -1220,6 +1221,42 @@ extension AppDelegate {
         }
     }
 
+    /// An open on another display than the last one starts fresh, as after a close
+    /// and a new open: a quick reopen there would otherwise keep the open rows, since
+    /// a close resets them only once its fade ends with the panel still hidden.
+    func collapseIfOtherScreen() {
+        guard let last = panelOriginDisplayUUID,
+              last != displayManager.activePanelDisplayID.flatMap({ displayUUID(for: $0) }) else { return }
+        sectionState.collapseAll()
+        NotificationCenter.default.post(name: .crispPanelDidClose, object: nil)
+    }
+
+    /// When a press on Crisp's item on another screen moved the panel there. The menu
+    /// bar sometimes opens its own session for that same press right after.
+    static var otherScreenPressAt: CFTimeInterval?
+
+    /// True when a session begins within 0.3 s of that press: the menu bar's own for
+    /// the same press (measured 15 to 25 ms after its end), not a new click. The press
+    /// on the item does not count in CGEventSource's last-event times, so those can't tell.
+    static func isSamePressAsOtherScreenMove() -> Bool {
+        guard let pressed = otherScreenPressAt else { return false }
+        otherScreenPressAt = nil
+        return CACurrentMediaTime() - pressed < 0.3
+    }
+
+    /// Opens the panel under the item on the screen just pressed, without waiting for
+    /// the menu bar: it opens its own session for that press only sometimes. The panel
+    /// moves there while still invisible and shows a run-loop turn later, or the window
+    /// would show the wrong frame it passes through on its way (docs/ui-notes.md).
+    func openOnPressedScreen() {
+        guard let p = panel, !isPanelShown else { return }
+        positionPanel(p)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isPanelShown else { return }
+            self.showPanel()
+        }
+    }
+
     var hasStatusItemSession: Bool {
         #if compiler(>=6.4)
         if #available(macOS 27.0, *) { return statusItem?.expandedInterfaceSession != nil }
@@ -1254,6 +1291,8 @@ extension AppDelegate {
 @available(macOS 27.0, *)
 extension AppDelegate: @MainActor NSStatusItemExpandedInterfaceDelegate {
     func statusItem(_ statusItem: NSStatusItem, didBegin session: NSStatusItemExpandedInterfaceSession) {
+        // The menu bar's own session for the press that moved the panel: keep it open.
+        if Self.isSamePressAsOtherScreenMove(), isPanelShown { return }
         // Opened by a hotkey or a right click, the panel is up without a session;
         // a left click then closes it, as it always has.
         if isPanelShown {
@@ -1264,7 +1303,13 @@ extension AppDelegate: @MainActor NSStatusItemExpandedInterfaceDelegate {
     }
 
     func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
-        closePanel()
+        // A press on the item on another screen ends the session: the panel moves there.
+        let moveToPressedScreen = isPanelShown && isPointerOverStatusItemOnOtherScreen
+        closePanel(fade: !moveToPressedScreen)
+        if moveToPressedScreen {
+            Self.otherScreenPressAt = CACurrentMediaTime()
+            DispatchQueue.main.async { self.openOnPressedScreen() }
+        }
     }
 }
 #endif
