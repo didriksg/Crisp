@@ -26,10 +26,8 @@ final class KeepAwakeStatusItem: NSObject {
         }
         let item = self.item ?? makeItem()
         self.item = item
-        let icon = NSImage(systemSymbolName: active ? "cup.and.saucer.fill" : "cup.and.saucer",
-                           accessibilityDescription: String(localized: "Keep Awake"))
-        icon?.isTemplate = true
-        item.button?.image = icon
+        item.button?.image = MenuBarIcon.symbol(active ? "cup.and.saucer.fill" : "cup.and.saucer",
+                                                description: String(localized: "Keep Awake"))
     }
 
     private func makeItem() -> NSStatusItem {
