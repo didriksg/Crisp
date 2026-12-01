@@ -11,12 +11,14 @@ enum WindowSpace {
     private typealias CopyManagedDisplay = @convention(c) (Int32, UInt32) -> Unmanaged<CFString>?
     private typealias CurrentSpace = @convention(c) (Int32, CFString) -> UInt64
     private typealias MoveToSpace = @convention(c) (Int32, CFArray, UInt64) -> Void
+    private typealias MoveWindow = @convention(c) (Int32, UInt32, UnsafePointer<CGPoint>) -> Int32
 
     private struct Calls {
         let connection: MainConnection
         let managedDisplay: CopyManagedDisplay
         let currentSpace: CurrentSpace
         let move: MoveToSpace
+        let place: MoveWindow
     }
 
     private static let calls: Calls? = {
@@ -24,11 +26,13 @@ enum WindowSpace {
               let connection = dlsym(skyLight, "SLSMainConnectionID"),
               let managedDisplay = dlsym(skyLight, "SLSCopyManagedDisplayForWindow"),
               let currentSpace = dlsym(skyLight, "SLSManagedDisplayGetCurrentSpace"),
-              let move = dlsym(skyLight, "SLSMoveWindowsToManagedSpace") else { return nil }
+              let move = dlsym(skyLight, "SLSMoveWindowsToManagedSpace"),
+              let place = dlsym(skyLight, "SLSMoveWindow") else { return nil }
         return Calls(connection: unsafeBitCast(connection, to: MainConnection.self),
                      managedDisplay: unsafeBitCast(managedDisplay, to: CopyManagedDisplay.self),
                      currentSpace: unsafeBitCast(currentSpace, to: CurrentSpace.self),
-                     move: unsafeBitCast(move, to: MoveToSpace.self))
+                     move: unsafeBitCast(move, to: MoveToSpace.self),
+                     place: unsafeBitCast(place, to: MoveWindow.self))
     }()
 
     /// Moves the window into its screen's current Space when WindowServer has it on
@@ -44,6 +48,13 @@ enum WindowSpace {
         let space = calls.currentSpace(connection, target as CFString)
         guard space != 0 else { return nil }
         calls.move(connection, [windowID] as CFArray, space)
+        // The move puts the window at the display's top left corner (measured
+        // 2026-12-01) while AppKit keeps its frame. Put it back at once, in
+        // WindowServer's top-left coordinates: AppKit would send a frame only at
+        // the end of the run-loop turn, and the corner showed until then.
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        var origin = CGPoint(x: window.frame.minX, y: primaryHeight - window.frame.maxY)
+        _ = calls.place(connection, windowID, &origin)
         return current
     }
 }

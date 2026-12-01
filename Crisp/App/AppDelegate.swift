@@ -851,13 +851,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             topY = screen.visibleFrame.maxY - 1
         }
         // After a reconnect storm, prefer the display the panel was opened on if
-        // it's online again. The menu bar mirrors across displays, so mirror the
-        // status item's offset from the right edge onto the origin screen.
-        if preferOrigin,
-           let uuid = panelOriginDisplayUUID,
-           let bs = btnScreen,
-           let origin = NSScreen.screens.first(where: { displayUUID(for: $0.displayID) == uuid }),
-           origin != bs {
+        // it's online again; after a press on the item on another screen, that
+        // screen. The menu bar mirrors across displays, so mirror the status
+        // item's offset from the right edge onto that screen.
+        let target = preferOrigin
+            ? NSScreen.screens.first { displayUUID(for: $0.displayID) == panelOriginDisplayUUID }
+            : Self.pressedScreen
+        if let origin = target, let bs = btnScreen, origin != bs {
             screen = origin
             anchorMidX = origin.frame.maxX - (bs.frame.maxX - btnFrame.midX)
             topY = origin.visibleFrame.maxY - 1
@@ -1197,11 +1197,14 @@ extension AppDelegate {
     /// True while the pointer sits over Crisp's item in the menu bar of a screen other
     /// than the open panel's. Crisp knows only the frame of the item's last copy, so the
     /// others come from StatusItemMirror. The system draws 2 pt past the item window.
-    var isPointerOverStatusItemOnOtherScreen: Bool {
+    var isPointerOverStatusItemOnOtherScreen: Bool { pressedOtherScreen != nil }
+
+    /// The other screen whose copy of Crisp's item is under the pointer.
+    var pressedOtherScreen: NSScreen? {
         guard let itemWindow = statusItem?.button?.window, let itemScreen = itemWindow.screen,
-              let panelScreen = panel?.screen else { return false }
+              let panelScreen = panel?.screen else { return nil }
         let mouse = NSEvent.mouseLocation
-        return NSScreen.screens.contains { screen in
+        return NSScreen.screens.first { screen in
             screen != panelScreen
                 && StatusItemMirror.frame(of: itemWindow.frame, on: itemScreen.frame, mirroredTo: screen.frame)
                     .insetBy(dx: -2, dy: -2).contains(mouse)
@@ -1231,9 +1234,25 @@ extension AppDelegate {
         NotificationCenter.default.post(name: .crispPanelDidClose, object: nil)
     }
 
+    /// Crisp's own light is placed by the item window's frame, and the window moves a
+    /// few points after a session ends (measured 5 pt on the external): draw it again.
+    func relightWhenItemWindowMoves() {
+        guard Self.itemMoveObserver == nil, let window = statusItem?.button?.window else { return }
+        Self.itemMoveObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didMoveNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshStatusItemLight() }
+        }
+    }
+
+    static var itemMoveObserver: NSObjectProtocol?
+
     /// When a press on Crisp's item on another screen moved the panel there. The menu
     /// bar sometimes opens its own session for that same press right after.
     static var otherScreenPressAt: CFTimeInterval?
+    /// The screen of that press. The item's window moves there, but not always
+    /// before the panel opens, so the panel is placed by this instead.
+    static var pressedScreen: NSScreen?
 
     /// True when a session begins within 0.3 s of that press: the menu bar's own for
     /// the same press (measured 15 to 25 ms after its end), not a new click. The press
@@ -1249,9 +1268,11 @@ extension AppDelegate {
     /// moves there while still invisible and shows a run-loop turn later, or the window
     /// would show the wrong frame it passes through on its way (docs/ui-notes.md).
     func openOnPressedScreen() {
-        guard let p = panel, !isPanelShown else { return }
+        guard let p = panel, !isPanelShown else { Self.pressedScreen = nil; return }
+        relightWhenItemWindowMoves()
         positionPanel(p)
         DispatchQueue.main.async { [weak self] in
+            defer { Self.pressedScreen = nil }
             guard let self, !self.isPanelShown else { return }
             self.showPanel()
         }
@@ -1291,8 +1312,12 @@ extension AppDelegate {
 @available(macOS 27.0, *)
 extension AppDelegate: @MainActor NSStatusItemExpandedInterfaceDelegate {
     func statusItem(_ statusItem: NSStatusItem, didBegin session: NSStatusItemExpandedInterfaceSession) {
-        // The menu bar's own session for the press that moved the panel: keep it open.
-        if Self.isSamePressAsOtherScreenMove(), isPanelShown { return }
+        // The menu bar's own session for the press that moved the panel: keep it open,
+        // and let the system's light replace Crisp's own.
+        if Self.isSamePressAsOtherScreenMove(), isPanelShown {
+            DispatchQueue.main.async { self.refreshStatusItemLight() }
+            return
+        }
         // Opened by a hotkey or a right click, the panel is up without a session;
         // a left click then closes it, as it always has.
         if isPanelShown {
@@ -1304,7 +1329,8 @@ extension AppDelegate: @MainActor NSStatusItemExpandedInterfaceDelegate {
 
     func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
         // A press on the item on another screen ends the session: the panel moves there.
-        let moveToPressedScreen = isPanelShown && isPointerOverStatusItemOnOtherScreen
+        Self.pressedScreen = isPanelShown ? pressedOtherScreen : nil
+        let moveToPressedScreen = Self.pressedScreen != nil
         closePanel(fade: !moveToPressedScreen)
         if moveToPressedScreen {
             Self.otherScreenPressAt = CACurrentMediaTime()
