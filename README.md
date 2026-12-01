@@ -25,7 +25,7 @@ Crisp is a lightweight, native menu bar app for controlling external monitors on
 
 Available in English, 简体中文 and 繁體中文.
 
-https://github.com/user-attachments/assets/90a62808-84d2-40d6-8563-0b282b9b4b6d
+https://github.com/user-attachments/assets/28872329-7ff9-4ef0-8b9f-b9c0a0a2e18e
 
 ## Install
 
