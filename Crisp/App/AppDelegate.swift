@@ -806,7 +806,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// are the click interceptor's to toggle, so the panel's auto-dismiss paths
     /// treat them as neither a dismissal nor a click-away.
     private var isPointerOverStatusItem: Bool {
-        StatusItemHighlight.isPointerOver(statusItem?.button)
+        StatusItemHighlight.isPointerOver(statusItem?.button, at: PressTap.location)
     }
 
     /// Lights the menu bar item while the panel or the banner is up. During an
@@ -955,6 +955,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
 
+        PressTap.start()
         if clickMonitor == nil {
             clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
                 Task { @MainActor in
@@ -964,7 +965,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     // MENU (below), not the panel. Excludes the shadow margins.
                     let visible = self.canvas.visibleScreenFrame()
                     if PanelOpenGuard.isMenuTracking {
-                        if !visible.contains(NSEvent.mouseLocation) {
+                        if !visible.contains(PressTap.location) {
                             self.trackingMenu?.cancelTracking()
                         }
                         return
@@ -974,7 +975,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     // Global monitors normally fire only for clicks in other apps, but the
                     // dark-mode crossfade's snapshot overlay intercepts every click too.
                     // Close only when the cursor is genuinely outside the panel or status item.
-                    if visible.contains(NSEvent.mouseLocation) { return }
+                    if visible.contains(PressTap.location) { return }
                     // During a session the menu bar takes the click on the item and
                     // leaves ending the session to the app (#236).
                     if self.isPointerOverStatusItem, !self.hasStatusItemSession { return }
@@ -1018,6 +1019,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSEvent.removeMonitor(monitor)
             clickMonitor = nil
         }
+        PressTap.stop()
     }
 }
 
@@ -1175,7 +1177,7 @@ extension AppDelegate {
             // Same crossfade caveat as the click monitor: the snapshot window can
             // steal key mid-click inside the panel. Test the visible shell
             // (window frame includes shadow margins).
-            if canvas.visibleScreenFrame().contains(NSEvent.mouseLocation) { return }
+            if canvas.visibleScreenFrame().contains(PressTap.location) { return }
             closePanel()
         }
     }
@@ -1203,7 +1205,7 @@ extension AppDelegate {
     var pressedOtherScreen: NSScreen? {
         guard let itemWindow = statusItem?.button?.window, let itemScreen = itemWindow.screen,
               let panelScreen = panel?.screen else { return nil }
-        let mouse = NSEvent.mouseLocation
+        let mouse = PressTap.location
         return NSScreen.screens.first { screen in
             screen != panelScreen
                 && StatusItemMirror.frame(of: itemWindow.frame, on: itemScreen.frame, mirroredTo: screen.frame)
