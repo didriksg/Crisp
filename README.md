@@ -50,7 +50,8 @@ Installed from `didriksg/tap` earlier? `brew upgrade` moves you to the main cask
 - **Disconnect displays**: turn physical displays off and back on from the menu or a switch on each display row, remembered across sleep and reboot, and keep the built-in off while you're docked (Apple Silicon)
 - **Input switching**: switch a monitor to another input over DDC, a second computer on HDMI for instance, and back from the menu
 - **System toggles**: Dark Mode, Night Shift, and True Tone, one click from the menu bar
-- **Color**: ICC profile switching, XDR reference presets, Color Mode on external monitors (RGB or YCbCr, range and bit depth), HDR on/off per display, and image adjustment (gamma, contrast, gain, invert colors)
+- **Color Mode**: pick the color format an external monitor runs at, RGB or YCbCr, 8-bit or 10-bit, full or limited range, for instance full-range RGB when macOS chose limited-range YCbCr and the picture looks washed out; Crisp keeps your choice across reconnects, wakes and restarts
+- **Color**: ICC profile switching, XDR reference presets, HDR on/off per display, and image adjustment (gamma, contrast, gain, invert colors)
 - **Virtual displays**: create HiDPI virtual screens at 50 to 144 Hz, and turn them on and off from the menu, a preset or crispctl
 - **Extras**: combined brightness slider (matched by luminance or by percentage), auto brightness following the built-in display, a toggle for macOS's own ambient auto-brightness, keep awake (until turned off or for a set time, with an optional cup in the menu bar), notch hiding, launch at login
 
