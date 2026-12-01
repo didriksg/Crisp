@@ -919,11 +919,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             p.animator().alphaValue = 1
         }
         p.orderFrontRegardless()
-        // WindowServer can keep the panel in the Space of the screen it was on
-        // before, where nothing draws it here (see WindowSpace).
-        if let from = WindowSpace.moveIntoScreenSpace(p) {
-            Self.log.info("panel moved into its screen's Space from display \(from, privacy: .public)")
-        }
+        repairPanelSpaceIfStuck()
         p.makeKey()
         isPanelShown = true
         // The panel carries brightness and volume on its own sliders, so the
@@ -981,8 +977,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     // During a session the menu bar takes the click on the item and
                     // leaves ending the session to the app (#236).
                     if self.isPointerOverStatusItem, !self.hasStatusItemSession { return }
-                    // The item on another screen: the menu bar ends the session and the
-                    // panel moves there (statusItemDidEndExpandedInterfaceSession).
+                    // The item on another screen: the menu bar ends the session, which
+                    // closes the panel. Cancelling it here made the menu bar open a new
+                    // session for the press and end it again, so the panel flashed there.
                     if self.hasStatusItemSession, self.isPointerOverStatusItemOnOtherScreen { return }
                     self.closePanel()
                 }
@@ -990,7 +987,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func closePanel(fade: Bool = true) {
+    private func closePanel() {
         guard let p = panel, isPanelShown else { return }
         isPanelShown = false
         endStatusItemSession()
@@ -1004,7 +1001,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // isPanelShown comment). Click-through is immediate.
         p.ignoresMouseEvents = true
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = fade ? 0.18 : 0
+            ctx.duration = 0.18
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             p.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
@@ -1172,6 +1169,8 @@ extension AppDelegate {
             // status item, whose interceptor already owns the toggle. Closing
             // here too would let that toggle reopen the panel it just hid.
             if isPointerOverStatusItem { return }
+            // The item on another screen: the session's end closes the panel.
+            if hasStatusItemSession, isPointerOverStatusItemOnOtherScreen { return }
             // Same crossfade caveat as the click monitor: the snapshot window can
             // steal key mid-click inside the panel. Test the visible shell
             // (window frame includes shadow margins).
@@ -1205,6 +1204,19 @@ extension AppDelegate {
             screen != panelScreen
                 && StatusItemMirror.frame(of: itemWindow.frame, on: itemScreen.frame, mirroredTo: screen.frame)
                     .insetBy(dx: -2, dy: -2).contains(mouse)
+        }
+    }
+
+    /// After a display mode change WindowServer can keep the panel in the Space of
+    /// the screen it was on before, where nothing draws it (see WindowSpace). On an
+    /// ordinary move it follows within 0.3 s, so Crisp moves the panel only when it
+    /// has not by then: a move at every open shifted the panel on its way and made
+    /// AeroSpace switch workspaces. See docs/ui-notes.md (AppDelegate: panel Space).
+    func repairPanelSpaceIfStuck() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, self.isPanelShown, let p = self.panel,
+                  let from = WindowSpace.moveIntoScreenSpace(p) else { return }
+            Self.log.info("panel moved into its screen's Space from display \(from, privacy: .public)")
         }
     }
 
@@ -1252,15 +1264,7 @@ extension AppDelegate: @MainActor NSStatusItemExpandedInterfaceDelegate {
     }
 
     func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
-        // A press on the item on another screen ends the session and starts none,
-        // so Crisp asks for one there. See docs/ui-notes.md (AppDelegate: panel Space).
-        // No fade: the move passes through a wrong frame for a moment, which a
-        // fading panel would show.
-        let moveToOtherScreen = isPanelShown && isPointerOverStatusItemOnOtherScreen
-        closePanel(fade: !moveToOtherScreen)
-        if moveToOtherScreen {
-            DispatchQueue.main.async { _ = self.requestStatusItemSession() }
-        }
+        closePanel()
     }
 }
 #endif
