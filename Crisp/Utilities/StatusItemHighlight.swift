@@ -20,18 +20,22 @@ enum StatusItemHighlight {
         draw(lit, on: button)
     }
 
-    /// True over the item's whole window (the press area), not the button's own
-    /// smaller rect.
+    /// True when `point` is over the item's whole window (the press area), not the
+    /// button's own smaller rect.
     @MainActor
-    static func isPointerOver(_ button: NSStatusBarButton?) -> Bool {
+    static func isPointerOver(_ button: NSStatusBarButton?, at point: NSPoint) -> Bool {
         guard let window = button?.window else { return false }
-        return window.frame.contains(NSEvent.mouseLocation)
+        return window.frame.contains(point)
     }
 
     @MainActor
     private static func draw(_ lit: Bool, on button: NSStatusBarButton) {
         button.wantsLayer = true
         guard let host = button.layer else { return }
+        // A layer change alone did not reach the copy of the menu bar on a screen
+        // without focus, which kept showing the pill after the panel closed (seen
+        // once, 2026-12-01), so the button is redrawn too.
+        defer { button.needsDisplay = true }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }

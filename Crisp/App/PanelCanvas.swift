@@ -330,6 +330,26 @@ final class PanelCanvas {
         footer?.current = footer?.target ?? 0
     }
 
+    /// Puts the existing display sections in a new order (an open on another screen
+    /// puts that screen's display first). Building the blocks anew costs 140 to 200 ms,
+    /// nearly all of it the first layout of 54 new hosting views (measured 2026-12-01).
+    /// A display section is every block whose id ends in "-<uuid>"; false when the
+    /// sections do not match `uuids`, so the caller builds them anew.
+    func reorderSections(_ uuids: [String]) -> Bool {
+        func owner(_ b: PanelBlock) -> String? { uuids.first { b.id.hasSuffix("-\($0)") } }
+        let sections = Dictionary(grouping: blocks.filter { owner($0) != nil }, by: { owner($0) ?? "" })
+        guard sections.count == uuids.count else { return false }
+        // Blocks are placed by frame, not by view order, so they stay in the view
+        // tree. Only a section's header changes height with the order (its top gap).
+        blocks = uuids.flatMap { sections[$0] ?? [] } + blocks.filter { owner($0) == nil }
+        for header in uuids.compactMap({ sections[$0]?.first }) {
+            header.host.layoutSubtreeIfNeeded()
+            header.contentHeight = header.host.fittingSize.height
+        }
+        snapToTargets()
+        return true
+    }
+
     /// fittingSize right after init is nondeterministic; force layout first.
     /// See docs/panel-resize.md (failure map #5).
     func measureAll() {
