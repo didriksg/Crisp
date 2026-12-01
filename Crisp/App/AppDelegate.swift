@@ -979,13 +979,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     // During a session the menu bar takes the click on the item and
                     // leaves ending the session to the app (#236).
                     if self.isPointerOverStatusItem, !self.hasStatusItemSession { return }
+                    // The item on another screen: the menu bar ends the session and the
+                    // panel moves there (statusItemDidEndExpandedInterfaceSession).
+                    if self.hasStatusItemSession, self.isPointerOverStatusItemOnOtherScreen { return }
                     self.closePanel()
                 }
             }
         }
     }
 
-    private func closePanel() {
+    private func closePanel(fade: Bool = true) {
         guard let p = panel, isPanelShown else { return }
         isPanelShown = false
         endStatusItemSession()
@@ -999,7 +1002,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // isPanelShown comment). Click-through is immediate.
         p.ignoresMouseEvents = true
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.18
+            ctx.duration = fade ? 0.18 : 0
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             p.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
@@ -1178,6 +1181,20 @@ extension AppDelegate {
         return false
     }
 
+    /// True while the pointer sits over Crisp's item in the menu bar of a screen other
+    /// than the open panel's. Crisp knows only the frame of the item's last copy, so the
+    /// others come from StatusItemMirror. The system draws 2 pt past the item window.
+    var isPointerOverStatusItemOnOtherScreen: Bool {
+        guard let itemWindow = statusItem?.button?.window, let itemScreen = itemWindow.screen,
+              let panelScreen = panel?.screen else { return false }
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.contains { screen in
+            screen != panelScreen
+                && StatusItemMirror.frame(of: itemWindow.frame, on: itemScreen.frame, mirroredTo: screen.frame)
+                    .insetBy(dx: -2, dy: -2).contains(mouse)
+        }
+    }
+
     var hasStatusItemSession: Bool {
         #if compiler(>=6.4)
         if #available(macOS 27.0, *) { return statusItem?.expandedInterfaceSession != nil }
@@ -1222,7 +1239,15 @@ extension AppDelegate: @MainActor NSStatusItemExpandedInterfaceDelegate {
     }
 
     func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
-        closePanel()
+        // A press on the item on another screen ends the session and starts none,
+        // so Crisp asks for one there. See docs/ui-notes.md (AppDelegate: panel Space).
+        // No fade: the move passes through a wrong frame for a moment, which a
+        // fading panel would show.
+        let moveToOtherScreen = isPanelShown && isPointerOverStatusItemOnOtherScreen
+        closePanel(fade: !moveToOtherScreen)
+        if moveToOtherScreen {
+            DispatchQueue.main.async { _ = self.requestStatusItemSession() }
+        }
     }
 }
 #endif
