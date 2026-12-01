@@ -917,6 +917,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             p.animator().alphaValue = 1
         }
         p.orderFrontRegardless()
+        // WindowServer can keep the panel in the Space of the screen it was on
+        // before, where nothing draws it here (see WindowSpace).
+        if let from = WindowSpace.moveIntoScreenSpace(p) {
+            Self.log.info("panel moved into its screen's Space from display \(from, privacy: .public)")
+        }
         p.makeKey()
         isPanelShown = true
         // The panel carries brightness and volume on its own sliders, so the
