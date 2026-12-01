@@ -812,16 +812,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Lights the menu bar item while the panel or the banner is up. During an
     /// expanded interface session the system draws the light itself.
     private func refreshStatusItemLight() {
-        StatusItemHighlight.apply((isPanelShown && !hasStatusItemSession) || bannerLightsStatusItem,
+        // Drawn in the item's window, which can still be on the other screen than the
+        // panel after a right click there: no light then, until the window moves.
+        let itemOnPanelScreen = statusItem?.button?.window?.screen == panel?.screen
+        StatusItemHighlight.apply((isPanelShown && !hasStatusItemSession && itemOnPanelScreen) || bannerLightsStatusItem,
                                   to: statusItem?.button)
-    }
-
-    @objc private func togglePanel() {
-        if isPanelShown {
-            closePanel()
-        } else if !(usesStatusItemSession && requestStatusItemSession()) {
-            showPanel()
-        }
     }
 
     /// Display the open panel was summoned on, by stable UUID (displayIDs are
@@ -893,6 +888,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Native menus appear at full size with all content visible at once;
         // only size changes AFTER opening animate.
         positionPanel(p)
+        Self.pressedScreen = nil
+        relightWhenItemWindowMoves()
         collapseIfOtherScreen()
         canvas.retargetLinkIfNeeded()
         canvas.wakeSpring()
@@ -1186,6 +1183,24 @@ extension AppDelegate {
 // MARK: - Expanded interface session (#236)
 
 extension AppDelegate {
+    @objc private func togglePanel() {
+        // A right click starts no session, and before its screen has the focus the
+        // item's window is still on the other screen: place the panel under the
+        // pressed copy of the item, as a left click does.
+        if isPanelShown {
+            guard let other = pressedOtherScreen else { closePanel(); return }
+            Self.pressedScreen = other
+            closePanel(fade: false)
+            openOnPressedScreen()
+        } else {
+            let pressed = pressedItemScreen(excluding: nil)
+            Self.pressedScreen = pressed
+            // The system would light the copy on the item window's screen.
+            let elsewhere = pressed != nil && pressed != statusItem?.button?.window?.screen
+            if elsewhere || !(usesStatusItemSession && requestStatusItemSession()) { showPanel() }
+        }
+    }
+
     /// True on macOS 27, where a left click on the item opens the panel through an
     /// expanded interface session. Built without the macOS 27 SDK, the item keeps
     /// the older click path.
@@ -1203,11 +1218,16 @@ extension AppDelegate {
 
     /// The other screen whose copy of Crisp's item is under the pointer.
     var pressedOtherScreen: NSScreen? {
-        guard let itemWindow = statusItem?.button?.window, let itemScreen = itemWindow.screen,
-              let panelScreen = panel?.screen else { return nil }
+        guard let panelScreen = panel?.screen else { return nil }
+        return pressedItemScreen(excluding: panelScreen)
+    }
+
+    /// The screen whose copy of Crisp's item is under the press, other than `excluded`.
+    func pressedItemScreen(excluding excluded: NSScreen?) -> NSScreen? {
+        guard let itemWindow = statusItem?.button?.window, let itemScreen = itemWindow.screen else { return nil }
         let mouse = PressTap.location
         return NSScreen.screens.first { screen in
-            screen != panelScreen
+            screen != excluded
                 && StatusItemMirror.frame(of: itemWindow.frame, on: itemScreen.frame, mirroredTo: screen.frame)
                     .insetBy(dx: -2, dy: -2).contains(mouse)
         }
@@ -1330,8 +1350,10 @@ extension AppDelegate: @MainActor NSStatusItemExpandedInterfaceDelegate {
     }
 
     func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
+        // Crisp's own close cancels the session too, and the move may be under way.
+        guard isPanelShown else { return }
         // A press on the item on another screen ends the session: the panel moves there.
-        Self.pressedScreen = isPanelShown ? pressedOtherScreen : nil
+        Self.pressedScreen = pressedOtherScreen
         let moveToPressedScreen = Self.pressedScreen != nil
         closePanel(fade: !moveToPressedScreen)
         if moveToPressedScreen {
