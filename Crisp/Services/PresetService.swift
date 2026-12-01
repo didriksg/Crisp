@@ -221,7 +221,10 @@ final class PresetService: ObservableObject, @unchecked Sendable {
                 case .mode(let index):
                     MirroredModeService.shared.forgetSaved(for: display)
                     let candidate = display.availableModes[index]
+                    // The rate the preset saved, else the current one: the first mode of a size
+                    // can have another rate, and a monitor goes dark while it changes rate.
                     let preferredRate = VirtualDisplayService.shared.configuredRefreshRate(for: displayID)
+                        ?? entry.refreshRate ?? display.currentDisplayMode?.refreshRate
                     let mode = display.availableModes.first(where: { mode in
                         mode.width == candidate.width && mode.height == candidate.height
                             && mode.isHiDPI == candidate.isHiDPI
