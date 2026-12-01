@@ -436,7 +436,7 @@ struct PresetIconButton: View {
 
 // MARK: - CaptureToggleRow
 
-/// One "Captures" switch row: colored icon chip + label + native switch.
+/// One "Captures" switch row: icon chip (colored when on, gray when off) + label + native switch.
 /// Mirrors the Settings toggle rows for the same panel look.
 struct CaptureToggleRow: View {
     let icon: String
@@ -450,7 +450,7 @@ struct CaptureToggleRow: View {
     var body: some View {
         Toggle(isOn: $isOn) {
             HStack(spacing: 8) {
-                MenuItemIcon(systemName: icon, color: color)
+                MenuItemIcon(systemName: icon, color: color, active: isOn)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(LocalizedStringKey(label))
