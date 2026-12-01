@@ -74,7 +74,7 @@
         <div class="card reveal"><h3>任意显示器都能开 HiDPI</h3><p>给外接显示器补上 Retina 级的缩放分辨率，不再发虚或太小，2K 及以上自动配好，且始终跑满面板刷新率。</p></div>
         <div class="card reveal"><h3>平滑缩放</h3><p>以更小的步进微调界面大小，远超 macOS 默认的那几档。很多人当初装 BetterDisplay，就是为了这种灵活缩放，现在内建了。</p></div>
         <div class="card reveal"><h3>10 位色深与全范围 RGB</h3><p>为外接显示器选择色彩模式：8 位或 10 位，RGB 或 YCbCr，全范围或有限范围。有限范围 YCbCr 导致画面发灰时，切回全范围 RGB 即可，Crisp 会记住你的选择。</p></div>
-        <div class="card reveal"><h3>哪块屏都能调亮度</h3><p>外接屏走 DDC 硬件控制，不支持的用软件兜底，不听 DDC 指令的显示器也可以整段改用软件调光；键盘亮度键可作用在光标所在的屏、全部屏或你指定的几块，也可以用自定义快捷键。</p></div>
+        <div class="card reveal"><h3>哪块屏都能调亮度</h3><p>外接屏走 DDC 硬件控制，不支持的用软件兜底，不听 DDC 指令的显示器也可以整段改用软件调光；键盘亮度键可作用在光标所在的屏、全部屏或你指定的几块，也可以用自定义快捷键；按键时外接屏上也会显示和 macOS 自带一样的提示条。</p></div>
         <div class="card reveal"><h3>额外亮度</h3><p>解锁 HDR 亮度余量，把 XDR MacBook 和 HDR 显示器的亮度推过 100%。BetterDisplay 把这个功能放在 Pro 里卖，Crisp 免费。</p></div>
         <div class="card reveal"><h3>显示器音量</h3><p>通过 DDC 调外接显示器自带音箱的音量，每块屏一个滑块，也可以用一个滑块统一调；键盘音量键会作用在正在出声的那块显示器上，还可以自定义音量快捷键。</p></div>
         <div class="card reveal"><h3>预设</h3><p>把分辨率、亮度、排列、图像调整、HDR、颜色配置文件，以及哪些显示器和虚拟显示器开启存成一套，一键切换，也可以用快捷指令定时切换。</p></div>
@@ -87,7 +87,7 @@
         <div class="card reveal"><h3>色彩</h3><p>ICC 配置切换，每块屏独立开关 HDR，外加 gamma、对比度、增益微调。</p></div>
         <div class="card reveal"><h3>虚拟显示器</h3><p>创建最高 144 Hz 的 HiDPI 虚拟屏，用于直播、随航或无头 Mac，还能用预设或命令行开关。</p></div>
         <div class="card reveal"><h3>命令行</h3><p>App 内置 crispctl：在终端或脚本里调亮度、HDR 与额外亮度、图像调整、旋转、预设、显示器输入源、虚拟显示器，或连接、断开某块显示器。</p></div>
-        <div class="card reveal"><h3>更多</h3><p>合并亮度滑块、自动亮度跟随内建屏、防止睡眠（可以一直开着，也可以定时）、隐藏刘海、开机启动。</p></div>
+        <div class="card reveal"><h3>更多</h3><p>合并亮度滑块（按实际亮度或按百分比匹配）、自动亮度跟随内建屏、防止睡眠（可以一直开着，也可以定时，还可以在菜单栏放一个杯子图标）、隐藏刘海、开机启动。</p></div>
       </div>
     </div>
   </section>
@@ -134,6 +134,10 @@
         <details>
           <summary>Crisp 有中文界面吗？</summary>
           <p>有，简体中文和繁體中文都支持。Crisp 跟随 macOS 的首选语言顺序：如果列表里英文排在中文前面，Crisp 就会显示英文。想只让 Crisp 用中文，打开“系统设置 &gt; 通用 &gt; 语言与地区”，在“应用程序”下点“+”，选择 Crisp 和中文，然后重新打开 Crisp。</p>
+        </details>
+        <details>
+          <summary>外接显示器颜色发灰、发白怎么办？</summary>
+          <p>macOS 有时会给显示器发送有限范围的 YCbCr 信号，而不是全范围 RGB（HDMI 连接时更常见），画面就会显得发灰、发白。在 Crisp 的“高级设置 &gt; 显示器”里，把“颜色”下的色彩模式改成“RGB，全范围”即可；显示器支持时，也可以在这里选 10 位。重新连接、唤醒或重启之后，Crisp 会恢复你的选择。</p>
         </details>
         <details>
           <summary>可以用快捷指令、终端或脚本控制显示器吗？</summary>
