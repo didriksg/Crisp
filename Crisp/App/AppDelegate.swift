@@ -336,9 +336,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let item = NSStatusBar.system.statusItem(withLength: length)
         // Not "display": that's the native Displays module icon, two identical
         // icons in the menu bar is confusing. Screen-with-sparkles keeps the vibe.
-        let icon = NSImage(systemSymbolName: "sparkles.tv", accessibilityDescription: "Crisp")
-        icon?.isTemplate = true
-        item.button?.image = icon
+        item.button?.image = MenuBarIcon.symbol("sparkles.tv", description: "Crisp")
         // Action stays wired for accessibility (AXPress); real clicks are
         // intercepted below and never reach the button.
         item.button?.target = self

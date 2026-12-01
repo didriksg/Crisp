@@ -593,20 +593,10 @@ struct ResolutionSliderBlock: View {
         if modes.count >= 2 {
             let defaultIdx = controller.defaultSliderIndex(modes)
             VStack(alignment: .leading, spacing: 2) {
-                // Continuous, not stepped (a step swaps in a bar-style thumb); snapped to
-                // whole stops via onChange instead, keeping the round knob. Applies on release.
-                Slider(
-                    value: $controller.sliderIndex,
-                    in: 0...Double(modes.count - 1),
-                    onEditingChanged: { editing in
-                        if !editing { controller.applySmooth(modes) }
-                    }
-                )
-                .controlSize(.small)
-                .tint(Color.accentColor)
-                .onChange(of: controller.sliderIndex) { _, v in
-                    let snapped = v.rounded()
-                    if snapped != controller.sliderIndex { controller.sliderIndex = snapped }
+                // Not stepped (a step swaps in a bar-style thumb): magnetic stops instead,
+                // landing on the nearest stop on release. The label shows that stop.
+                MagneticSlider(value: $controller.sliderIndex, maxValue: Double(modes.count - 1)) {
+                    controller.applySmooth(modes)
                 }
 
                 stepMarks(count: modes.count, defaultIdx: defaultIdx)
