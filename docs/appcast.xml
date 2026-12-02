@@ -6,6 +6,84 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Crisp</title>
         <item>
+            <title>1.8.1</title>
+            <pubDate>Wed, 02 Dec 2026 01:45:09 +0100</pubDate>
+            <link>https://github.com/didriksg/Crisp/releases</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/didriksg/Crisp/releases</sparkle:fullReleaseNotesLink>
+            <sparkle:version>1.8.1</sparkle:version>
+            <sparkle:shortVersionString>1.8.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[Crisp 1.8.1 moves the settings you rarely change into a new Advanced Settings window, and adds rotation, Color Mode and a Brightness Control choice per display, time limits for Keep Awake, and more ways to control monitor volume. On macOS 27.2 the banner on external displays matches the new system HUD. It also fixes two memory leaks, the menu bar icon that blocked the overflow control on macOS 27, and a few things around sleep, wake and HiDPI. crispctl now prints text by default, so if a script of yours reads its JSON, read Changed first.
+
+## Changed
+
+- **crispctl prints text.** `display list` and `brightness get` print a table with one display per line, and a change prints nothing except where a display ended up. Add `--json` anywhere on the line to get the old output, byte for byte. If you installed the agent skill, install it again with `crispctl skill install claude` or `codex`, since the old skill doesn't pass `--json`. (#227)
+- **Advanced Settings.** Advanced Settings… at the end of Settings opens a window with the settings you rarely change. These left the panel: Launch at Login, the brightness ratio, Show Connection Switches, Show Volume Sliders, the Command Line Tool, Keyboard Shortcuts and which displays the brightness keys adjust, Auto-Disconnect Built-in (from Tools), and each display's Volume Control and Automatically adjust brightness. Creating, editing and deleting virtual displays is in its Virtual Displays tab, and Tools keeps a switch for each one. The About tab has Check for Updates… and Copy Debug Info, which copies your setup and Crisp's recent log for a bug report.
+- **Virtual displays run at 60 Hz.** Before, every virtual display ran at 75 Hz, whatever its settings said. Pick another rate in Advanced Settings > Virtual Displays. (#256)
+- **Display card groups.** The rows on a display card sit under Picture, Color, Brightness and Connection.
+- **Launch at Login is on for new installs.** macOS shows its notice that a login item was added. If you already use Crisp, your choice stays.
+
+## New
+
+- **Rotation.** Each display card has a Rotation row with Standard, 90°, 180° and 270°, the built-in included. `crispctl display rotation get` and `set` do the same. Apple silicon only. (#258)
+- **Color Mode.** Advanced Settings > Displays lists the color formats an external display offers at its current resolution, RGB or YCbCr with range and bit depth, and Crisp puts your choice back after launch, reconnect and wake. (#164)
+- **Brightness Control.** Each display can use Hardware (DDC) or Software brightness, in Advanced Settings > Displays. Software dims the picture over the whole range, for monitors that accept brightness commands and then ignore them.
+- **Match brightness by luminance.** On by default, as before. Turn it off in Advanced Settings > General and the combined slider and Auto Brightness set every display to the same percentage.
+- **Smooth brightness changes.** On by default. Turn it off in Advanced Settings > General and brightness on an external display changes in one step instead of a fade. Auto Brightness keeps its fade. (#272)
+- **Keep Awake time limits.** Click the Keep Awake row to keep the screens on for 15 or 30 minutes, or 1, 2, 4 or 8 hours. The row shows when it ends. The switch alone still stays on until you turn it off. (#274)
+- **Keep Awake in the menu bar.** Turn on Keep Awake in Menu Bar in Advanced Settings > General and a cup shows in the menu bar. A click turns Keep Awake on or off, and a right click shows the time limits. (#266)
+- **Volume keys follow the sound.** With two identical monitors, the volume keys now change the one that plays the sound. Volume Keys in Advanced Settings > Keyboard can send them to displays you pick instead. Apple silicon. (#276)
+- **Combined volume.** With two or more monitors with speakers, Show Combined Volume adds one slider that sets them all. (#277)
+- **Volume shortcuts.** Volume Up, Volume Down and Mute in Advanced Settings > Keyboard, for keyboards without volume keys. They press the real volume keys, so they need Accessibility access.
+- **Volume off for a monitor.** Volume Control in Advanced Settings > Displays now shows for every monitor and can turn its DDC volume off, for monitors that stop answering after volume commands. The volume keys then go to macOS. (#245)
+- **Virtual displays.** Refresh rates of 50, 60, 75, 120 and 144 Hz. A preset with the Connection capture now turns virtual displays on and off, and Start in HiDPI starts a display at half size. crispctl can list, create, change, remove and turn on or off virtual displays. (#233, #297)
+- **Presets save the color profile.** Turn on Color Profile when you save a preset and it keeps each display's color the way its card shows it: the reference preset on a display that has them, such as Design & Print on an XDR panel, and the color profile on the others. (#226)
+- **Center snap in Arrange Displays.** A display you drag lines up its center with the display it touches, and a guide line shows while it holds. The Displays tab shows the displays in arrangement order and has an Arrange… button. (#259)
+- **Cross Unaligned Edges.** After a jump to the other display, moving back over the same edge puts the pointer back where it was, as long as you're within 150 points of where you landed.
+- **macOS 27.2 banner.** On 27.2 and later the brightness and volume banner on external displays matches the new system HUD, one glyph and a bar of 16 segments. (#309)
+- **HiDPI at native size.** The HiDPI version of an external display's native size is back in the resolution list, for anyone who prefers its smoother text. (#248)
+
+## Fixed
+
+- Two memory leaks. Every key press that passed through Crisp's brightness key tap stayed in memory, about 326 MB after two days on my Mac, and each display change leaked a little more. (#283)
+- On macOS 27, Crisp's menu bar icon no longer blocks the menu bar's overflow control when it is hidden there. (#236)
+- With more than one screen, the panel no longer opens empty, closes, or opens on the wrong screen when you click Crisp's icon on the other screen. The click now moves the open panel there at once. (#331)
+- Closing the lid with an external disconnected in Crisp no longer turns that external on just before sleep, which could leave it dark until a logout. (#246)
+- A Crisp that starts while the screens sleep no longer reconnects a display you disconnected.
+- A HiDPI size past the backing limit comes back after a logout, reboot or reconnect, and a preset now reaches it instead of a soft 1x mode of the same size. (#232)
+- An external on HiDPI at its native size goes back to it after a built-in disconnect and after a wake, instead of staying at 1x.
+- Crisp asks for the admin password to add HiDPI modes only the first time it sees a monitor model, never again at a wake or a later plug. The Smooth Scaling switch on the display card still asks when you click it. While the password dialog is open, Crisp keeps working: before, the panel and the brightness keys froze until you answered. (#329)
+- A monitor that reports EDID model 0, such as some portable monitors, counts as a screen again, so its connection switch and Disconnect row show. (#238)
+- Crisp sends every DDC message twice, as other Mac DDC tools do, for monitors that act only on the second copy. Apple silicon. (#245)
+- A display you disconnected and then unplugged no longer leaves a Reconnect row that does nothing.
+- With Auto Brightness on, externals now follow the built-in all the way to 0%. (#288)
+- On macOS 27 the banner's glass no longer changes when you point at it or click it, and its slider stays up when a drag goes outside the banner.
+- The volume slider has the same size and ends as the brightness slider on macOS 27.
+- A virtual display saved with an impossible size no longer crashes Crisp at every launch.
+- crispctl keeps answering after a failed connection instead of going quiet until a relaunch, and prints control characters in display names as `?`.
+- The resolution slider no longer shakes while you drag it, and Crisp's icon and the Keep Awake cup no longer move by a pixel when the focus moves to another screen. (#332)
+- A preset that changes a monitor's resolution keeps its refresh rate, so the screen no longer goes black for a moment. (#333)
+- In the preset editor, capture icons that are off are gray, like every other switch in Crisp. (#330)
+- On a Retina screen, Crisp's icon and the Keep Awake cup sit at the centre of the menu bar again, and they still stay put on a non-Retina screen when the focus changes screens. (#336)
+
+## Contributors
+
+- @colorfulshark: Color Mode (#185)
+- @temporaryna: Brightness Control (#251)
+- @ekxs-dev: Keep Awake time limits (#274)
+- @itsmepetrov: volume keys that follow the sound (#279) and combined volume (#280)
+- @R-V-L: volume shortcuts (#257)
+- @gerritgutzeit: 120 and 144 Hz virtual displays (#256)
+- @yao177: virtual displays in presets and Start in HiDPI (#284)
+- @Juns-g: `crispctl virtual list`, `on` and `off` (#233), and three crispctl fixes (#306, #307, #308)
+
+## Supporting Crisp
+
+Crisp is free and always will be. The nicest thank-you costs nothing: star the repo or tell a friend. If you'd like to help cover the $99/year Apple fee that keeps every build signed and notarized, there's [GitHub Sponsors](https://github.com/sponsors/didriksg), [Ko-fi](https://ko-fi.com/didriksg), or [Afdian (爱发电)](https://ifdian.net/a/didriksg). Thank you @rebelvg, @kuldipmaharjan, @arnor-ingthorsson, @BarryBarrywu and @goldmann for chipping in toward keeping Crisp signed and notarized.
+]]></description>
+            <enclosure url="https://github.com/didriksg/Crisp/releases/download/v1.8.1/Crisp.dmg" length="6122047" type="application/octet-stream" sparkle:edSignature="Sb0ilSl1mO68k004ScuWfBfbzthC37AO219YsBQ7A2y7yFX4NGzJN3VeBK41yE0LJVcoQmK9Efvpn+wo4eHkDg=="/>
+        </item>
+        <item>
             <title>1.8.0</title>
             <pubDate>Wed, 02 Dec 2026 00:31:38 +0100</pubDate>
             <link>https://github.com/didriksg/Crisp/releases</link>
@@ -118,58 +196,9 @@ Crisp is free and always will be. The nicest thank-you costs nothing: star the r
 ]]></description>
             <enclosure url="https://github.com/didriksg/Crisp/releases/download/v1.7.1/Crisp.dmg" length="5140511" type="application/octet-stream" sparkle:edSignature="NDLGOkIr/Cja2dpW9weF6brkswGsZCQMTDqSX8wrXz7HkwlSzg+rNZtj2fRVWsNYN8FuRxmLSW2J5eDXRtMzDw=="/>
         </item>
-        <item>
-            <title>1.7.0</title>
-            <pubDate>Tue, 06 Oct 2026 00:47:17 +0200</pubDate>
-            <link>https://github.com/didriksg/Crisp/releases</link>
-            <sparkle:fullReleaseNotesLink>https://github.com/didriksg/Crisp/releases</sparkle:fullReleaseNotesLink>
-            <sparkle:version>1.7.0</sparkle:version>
-            <sparkle:shortVersionString>1.7.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[Crisp 1.7.0 can switch a monitor's input, keep the built-in off while you're docked, and run presets, brightness, HDR and Image Adjustment from Shortcuts. Presets can now carry HDR and Image Adjustment, the arrangement and resolution you pick survive a reboot, and on macOS 27 Crisp follows the new system look. It also fixes the panel after Show Desktop and after a display sleep, a black screen on a MacBook Air undocked while asleep, and a colour profile lost on an Image Adjustment reset.
-
-## New
-
-- **Input switching.** Each external display with DDC gets an Input row, listing the inputs the monitor reports or the standard list when it reports none. Choosing another input switches the monitor and disconnects it in Crisp, because macOS keeps a monitor that shows another computer online and your pointer and new windows would go onto it. Reconnect brings it back and switches it to this Mac. Crisp reads which input the Mac is on before it switches, and if the monitor can't say, you pick it once. On a Mac with one display the input switches and the display stays connected. The same is in crispctl (`display input list` and `display input set`) and in Shortcuts (Set Display Input), where a number also works for monitors with their own codes. (#196)
-- **The built-in off while docked.** A Disconnect on the built-in now survives an undock: the built-in comes back when you unplug, and goes off again a few seconds after the same monitor is connected. A monitor that wasn't connected when you clicked leaves it alone. Auto-Disconnect Built-in in Tools does the same for any external, with no click. Reconnect on the built-in stops either one. (#202)
-- **Shortcuts actions.** Apply Crisp Preset, Set and Get Display Brightness, Set Extra Brightness, Set Display HDR, Disconnect and Reconnect Display, Set and Reset Image Adjustment, and Set Display Input. A Time of Day automation that runs Apply Crisp Preset switches your displays between a day and a night setup. (#188)
-- **More in presets.** A preset can now include Image Adjustment and each display's HDR switch, each with its own switch under Captures. Presets saved before leave both alone. Applying a preset fades the adjustment over half a second, the same as brightness. (#188, #198)
-- **More in crispctl.** `preset list` and `preset apply`, `image get`, `image set` and `image reset`, and the input commands above. `crispctl skill show` prints a skill file that teaches an AI coding agent the commands, and `crispctl skill install claude` or `codex` puts it where that agent looks.
-- **Cross Unaligned Edges.** Where displays of different sizes meet, macOS stops the pointer on the part of an edge with no display next to it. This switch in Tools moves the pointer to the nearest point on the next display instead. It's off by default and needs no Accessibility access. Window drags still stop at the edge.
-- **Brightness on your own shortcuts.** Brightness Up and Brightness Down in Settings > Keyboard Shortcuts, for keyboards without brightness keys or with F1 and F2 taken. They step like the keys and need no Accessibility access. (#160)
-- **Quarter steps.** Hold Option and Shift with the brightness or volume keys to move a quarter of a step, as macOS does on the built-in. (#172, #175)
-- **Studio Display.** Crisp sets an Apple Studio Display's brightness through macOS, as it does the built-in, instead of over DDC, so the slider and the keys cover the whole range. (#169)
-- **Traditional Chinese.** Macs set to Traditional Chinese get it automatically. To run Crisp in another language than the rest of the Mac, choose it under System Settings > General > Language & Region > Applications.
-- **The macOS 27 look.** On macOS 27 the OSD, the panel and the menu bar item follow the new system style, and the menu bar item lights up while the panel or the OSD is open. macOS 26 and older are unchanged.
-
-## Fixed
-
-- The arrangement and the resolution you pick stay after a logout or reboot. Crisp committed them for the session only, so macOS put back its own at the next login. (#180, #193)
-- The panel no longer opens off screen after a click on the wallpaper. Show Desktop swept it aside with the app windows. (#186)
-- After a display sleep, the panel could open invisible or faint on one display. Crisp now gives the closed panel a new surface at the end of each wake.
-- A MacBook Air undocked while asleep no longer wakes to a black screen. (#195)
-- Resetting Image Adjustment no longer removes the colour profile you picked, and on a display Crisp dims in software, the screen no longer jumps to full brightness.
-- A second click on the menu bar item closes the panel instead of flashing it. (#177)
-- Volume on a monitor that reports an oversized volume range, the Dell S2725DSM for one, steps again instead of going only between mute and full. (#162)
-- On Macs with an A-series chip, the MacBook Neo for one, the smooth scaling switch is greyed out with a line that says why: macOS refuses every size it would add. (#174)
-- A monitor whose DDC has stopped answering no longer holds up a disconnect for half a minute. (#204)
-- The Keep Awake dot sits on the menu bar icon again on macOS 27.
-
-## Contributors
-
-- @Yangmoooo: quarter steps for the volume keys (#175)
-- @Dr8pus: the second click that closes the panel (#177)
-- @shaw-baobao: resolutions that survive a reboot (#180)
-
-## Supporting Crisp
-
-Crisp is free and always will be. The nicest thank-you costs nothing: star the repo or tell a friend. If you'd like to help cover the $99/year Apple fee that keeps every build signed and notarized, there's [GitHub Sponsors](https://github.com/sponsors/didriksg), [Ko-fi](https://ko-fi.com/didriksg), or [Afdian (爱发电)](https://ifdian.net/a/didriksg). Thank you @rebelvg, @kuldipmaharjan, @arnor-ingthorsson and @BarryBarrywu for chipping in toward keeping Crisp signed and notarized.
-]]></description>
-            <enclosure url="https://github.com/didriksg/Crisp/releases/download/v1.7.0/Crisp.dmg" length="5062530" type="application/octet-stream" sparkle:edSignature="YwImsTqnn/LfcTCF87KlIz3/TWcwEmFEqoahogpshxAz47bpE16Xpo3h3uKM4/ZoZ1hAg5D6G/yK8H7jc6jlDw=="/>
-        </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: P543yF/pHiR03tmJkN3Yuc7zhYJcZLr+dBqfv8k5gw2Qa8SvXpny9aDryXkrs3HXTIdKn9kTvNCU+Zcav6KvDw==
-length: 20912
+edSignature: Xw5dF1H78rw2+XLbcJ6QdbNSof+/i3bIgLUDB4K1Qf3EvsnNxPCcmnvz0flsNTe6023t8ElDBtp7RHIgVWjtAg==
+length: 24656
 -->
