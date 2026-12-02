@@ -1546,18 +1546,18 @@
         }
       }
     },
-    "Brightness keys need Accessibility access to redirect them to external displays. Grant it once and they start working, no restart." : {
+    "Lets them control external displays. Needs Accessibility access once, no restart." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "亮度键需要辅助功能权限才能重定向到外接显示器。授权一次即可使用，无需重启。"
+            "value" : "让它们控制外接显示器。只需授予一次辅助功能权限，无需重启。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "亮度鍵需要輔助使用權限才能重新導向到外接顯示器。授權一次即可使用，無需重新開機。"
+            "value" : "讓它們控制外接顯示器。只需授予一次輔助使用權限，無需重新開機。"
           }
         }
       }
@@ -5079,18 +5079,18 @@
         }
       }
     },
-    "Use brightness keys on external displays" : {
+    "Brightness and volume keys" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用亮度键控制外接显示器"
+            "value" : "亮度键和音量键"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用亮度鍵控制外接顯示器"
+            "value" : "亮度鍵和音量鍵"
           }
         }
       }

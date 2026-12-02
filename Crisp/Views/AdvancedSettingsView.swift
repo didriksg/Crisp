@@ -214,9 +214,8 @@ struct AdvancedKeyboardTab: View {
                 } else {
                     // Also in the panel, which is where most people meet it.
                     CenteredToggle(
-                        title: "Use brightness keys on external displays",
-                        // swiftlint:disable:next line_length - localized literal, splitting would change its catalog key
-                        detail: Text("Brightness keys need Accessibility access to redirect them to external displays. Grant it once and they start working, no restart."),
+                        title: "Brightness and volume keys",
+                        detail: Text("Lets them control external displays. Needs Accessibility access once, no restart."),
                         isOn: Binding(get: { false }, set: { if $0 { BrightnessKeyService.requestAccess() } })
                     )
                 }
