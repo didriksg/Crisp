@@ -47,4 +47,45 @@ final class BrightnessControlRouteTests: XCTestCase {
         XCTAssertEqual(row(hdr: true, ddcAvailable: true, ddcReachable: true),
                        .init(visible: true, shown: .software, hardwareSelectable: false, fallback: false))
     }
+
+    // MARK: - Wake / connect DDC recovery
+
+    private func shouldRetry(
+        brightness: Double = 70,
+        choseSoftware: Bool = false,
+        hdr: Bool = false,
+        ddcAvailable: Bool? = false,
+        softwareFactor: Double? = nil
+    ) -> Bool {
+        BrightnessControlRoute.shouldRetryDDC(
+            brightness: brightness,
+            gammaBlendThreshold: CombinedBrightnessMath.externalGammaBlendThreshold,
+            choseSoftware: choseSoftware,
+            hdr: hdr,
+            ddcAvailable: ddcAvailable,
+            softwareFactor: softwareFactor
+        )
+    }
+
+    func testFallbackLatchRetriesDDC() {
+        XCTAssertTrue(shouldRetry(brightness: 70, ddcAvailable: false, softwareFactor: 0.7))
+        XCTAssertTrue(shouldRetry(brightness: 10, ddcAvailable: false, softwareFactor: 0.1))
+    }
+
+    func testLeftoverSoftwareDimAboveBlendThresholdRetriesDDC() {
+        XCTAssertTrue(shouldRetry(brightness: 66, ddcAvailable: true, softwareFactor: 0.83))
+        XCTAssertTrue(shouldRetry(brightness: 66, ddcAvailable: nil, softwareFactor: 0.83))
+    }
+
+    func testHealthyDDCAndLowBrightnessBlendDoNotRetry() {
+        XCTAssertFalse(shouldRetry(brightness: 66, ddcAvailable: true, softwareFactor: 1.0))
+        XCTAssertFalse(shouldRetry(brightness: 66, ddcAvailable: true, softwareFactor: nil))
+        XCTAssertFalse(shouldRetry(brightness: 10, ddcAvailable: true, softwareFactor: 0.66))
+    }
+
+    func testForcedSoftwareHDRAndBoostNeverRetryDDC() {
+        XCTAssertFalse(shouldRetry(brightness: 70, choseSoftware: true, ddcAvailable: false, softwareFactor: 0.7))
+        XCTAssertFalse(shouldRetry(brightness: 70, hdr: true, ddcAvailable: false, softwareFactor: 0.7))
+        XCTAssertFalse(shouldRetry(brightness: 130, ddcAvailable: false, softwareFactor: 0.8))
+    }
 }

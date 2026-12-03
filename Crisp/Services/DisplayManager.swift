@@ -222,6 +222,7 @@ class DisplayManager: ObservableObject {
                 Task {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                     await BrightnessService.shared.refreshBrightness(for: display)
+                    BrightnessService.shared.retryDDCBrightnessIfNeeded(for: display)
                     VolumeService.shared.refreshVolume(for: display)
                 }
             }

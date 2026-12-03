@@ -21,11 +21,28 @@ enum BrightnessControlRoute: Equatable {
     /// the monitor has a DDC channel, or a write succeeded since it came online: it tells a
     /// monitor that lost DDC (shown, as Software) from one that never had it (hidden).
     static func row(choseSoftware: Bool, hdr: Bool, ddcAvailable: Bool?, ddcReachable: Bool) -> Row {
-        Row(
+        return Row(
             visible: choseSoftware || ddcAvailable == true || ddcReachable,
             shown: choseSoftware || hdr || ddcAvailable == false ? .software : .hardware,
             hardwareSelectable: !hdr,
             fallback: !choseSoftware && !hdr && ddcAvailable == false
         )
+    }
+
+    /// Whether a wake or delayed connection pass should try DDC brightness again:
+    /// recovers a transient link-training fallback or clears leftover software
+    /// dimming above the low-brightness blend threshold, while respecting HDR,
+    /// boost (>100%), and an explicit user choice of Software.
+    static func shouldRetryDDC(
+        brightness: Double,
+        gammaBlendThreshold: Double,
+        choseSoftware: Bool,
+        hdr: Bool,
+        ddcAvailable: Bool?,
+        softwareFactor: Double?
+    ) -> Bool {
+        guard brightness <= 100, !hdr, !choseSoftware else { return false }
+        let leftoverDim = brightness >= gammaBlendThreshold && (softwareFactor ?? 1) < 1
+        return ddcAvailable == false || leftoverDim
     }
 }
