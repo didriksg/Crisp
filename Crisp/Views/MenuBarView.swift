@@ -503,7 +503,7 @@ struct SettingsView: View {
                     HStack(spacing: 8) {
                         MenuItemIcon(systemName: "keyboard", color: .accentColor, active: requesting)
                             .accessibilityHidden(true)
-                        Text("Use brightness keys on external displays")
+                        Text("Brightness and volume keys")
                             .font(.body)
                         Spacer()
                     }
@@ -511,8 +511,7 @@ struct SettingsView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
-                // swiftlint:disable:next line_length - localized literal, splitting would change its catalog key
-                Text("Brightness keys need Accessibility access to redirect them to external displays. Grant it once and they start working, no restart.")
+                Text("Lets them control external displays. Needs Accessibility access once, no restart.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
