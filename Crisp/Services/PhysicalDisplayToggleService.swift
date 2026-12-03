@@ -1120,6 +1120,9 @@ extension PhysicalDisplayToggleService {
     /// but gets no row: Reconnect cannot bring it back.
     var reconnectable: [DisconnectedDisplay] {
         let attached = attachedProductNames()
+        // No framebuffer names at all means the lookup can't tell on this Mac, not that every
+        // display is unplugged: show every row rather than strand a display with no way back (#339).
+        guard !attached.isEmpty else { return disconnected }
         // A prefix, since macOS names two identical monitors "Name (1)" and "Name (2)".
         return disconnected.filter { record in
             record.isBuiltin == true || attached.contains { record.name.hasPrefix($0) }
@@ -1131,24 +1134,31 @@ extension PhysicalDisplayToggleService {
     /// ID, so neither tells; the framebuffer's EDID attributes go away at the unplug
     /// (measured 2026-11-20). ponytail: by name, so of two identical monitors one plugged
     /// in shows both rows; match the EDID serial if that comes up.
+    ///
+    /// Which class carries the attributes depends on the Mac: some list them on
+    /// `IOMobileFramebufferShim`, while an M1 Pro on macOS 27.2.1 has no Shim node at all
+    /// and lists them on `IOMobileFramebuffer` (and its `AppleCLCD2` subclass). With only
+    /// the Shim class searched, that Mac found no names and hid every Reconnect row (#339).
     private func attachedProductNames() -> Set<String> {
         var names = Set<String>()
-        var iterator: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(
-            kIOMainPortDefault, IOServiceMatching("IOMobileFramebufferShim"), &iterator
-        ) == KERN_SUCCESS else { return names }
-        defer { IOObjectRelease(iterator) }
-        var entry = IOIteratorNext(iterator)
-        while entry != IO_OBJECT_NULL {
-            let attributes = IORegistryEntryCreateCFProperty(
-                entry, "DisplayAttributes" as CFString, kCFAllocatorDefault, 0
-            )?.takeRetainedValue() as? [String: Any]
-            if let product = attributes?["ProductAttributes"] as? [String: Any],
-               let name = product["ProductName"] as? String {
-                names.insert(name)
+        for className in ["IOMobileFramebufferShim", "IOMobileFramebuffer"] {
+            var iterator: io_iterator_t = 0
+            guard IOServiceGetMatchingServices(
+                kIOMainPortDefault, IOServiceMatching(className), &iterator
+            ) == KERN_SUCCESS else { continue }
+            defer { IOObjectRelease(iterator) }
+            var entry = IOIteratorNext(iterator)
+            while entry != IO_OBJECT_NULL {
+                let attributes = IORegistryEntryCreateCFProperty(
+                    entry, "DisplayAttributes" as CFString, kCFAllocatorDefault, 0
+                )?.takeRetainedValue() as? [String: Any]
+                if let product = attributes?["ProductAttributes"] as? [String: Any],
+                   let name = product["ProductName"] as? String {
+                    names.insert(name)
+                }
+                IOObjectRelease(entry)
+                entry = IOIteratorNext(iterator)
             }
-            IOObjectRelease(entry)
-            entry = IOIteratorNext(iterator)
         }
         return names
     }
