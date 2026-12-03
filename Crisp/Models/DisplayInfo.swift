@@ -29,6 +29,8 @@ class DisplayInfo: ObservableObject, Identifiable {
     @Published var volumeSupported: Bool = false
     @Published var availableModes: [DisplayMode]
     @Published var currentDisplayMode: DisplayMode?
+    /// Unrotated physical panel pixel dimensions from hardware metadata, filled in loadDetails().
+    private(set) var physicalPanelSize: (width: Int, height: Int)?
     @Published var ddcValues: [UInt8: UInt16?] = [:]
     let vendorNumber: UInt32
     let modelNumber: UInt32
@@ -53,13 +55,24 @@ class DisplayInfo: ObservableObject, Identifiable {
         return uuidStr as String
     }
 
-    /// The highest non-HiDPI resolution, for HiDPI enablement and presets. Reported in
-    /// CG's rotated space: on a 90/270-rotated display this is portrait, like availableModes.
+    /// Physical panel pixel dimensions in CG's rotated mode-list space, when hardware metadata reports them.
+    var physicalSizeInModeSpace: (width: Int, height: Int)? {
+        physicalPanelSize.map { isRotated ? (width: $0.height, height: $0.width) : $0 }
+    }
+
+    /// The panel's native resolution (physical dimensions when known, otherwise highest
+    /// non-HiDPI mode). Reported in CG's rotated space: on a 90/270-rotated display this is
+    /// portrait, like availableModes.
     var nativeResolution: (width: Int, height: Int) {
-        let nativeMode = availableModes
-            .filter { !$0.isHiDPI }
-            .max(by: { ($0.width * $0.height) < ($1.width * $1.height) })
-        return (nativeMode?.width ?? pixelWidth, nativeMode?.height ?? pixelHeight)
+        let modeGeometries = availableModes.map {
+            DisplayModeGeometry(width: $0.width, height: $0.height,
+                                pixelWidth: $0.pixelWidth, pixelHeight: $0.pixelHeight)
+        }
+        return DisplayModeGeometry.resolveNativeResolution(
+            modes: modeGeometries,
+            physicalSize: physicalSizeInModeSpace,
+            fallback: (width: pixelWidth, height: pixelHeight)
+        )
     }
 
     var isRotated: Bool {
@@ -124,10 +137,15 @@ class DisplayInfo: ObservableObject, Identifiable {
     func loadDetails() async {
         let displayID = self.displayID
 
-        let modes = await Task.detached(priority: .userInitiated) {
-            DisplayMode.availableModes(for: displayID)
+        let (panelSize, modes) = await Task.detached(priority: .userInitiated) {
+            let panelSize = DisplayMode.physicalPixelSize(for: displayID)
+            let rotated = Int(CGDisplayRotation(displayID).rounded()) % 180 != 0
+            let modeSpacePhysical = panelSize.map { rotated ? ($0.height, $0.width) : $0 }
+            let modes = DisplayMode.availableModes(for: displayID, physicalSizeOverride: modeSpacePhysical)
+            return (panelSize, modes)
         }.value
 
+        self.physicalPanelSize = panelSize
         self.availableModes = modes
 
         let builtin = self.isBuiltin
