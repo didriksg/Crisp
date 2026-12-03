@@ -305,6 +305,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         // can read the up-to-date factor when it re-applies its formula.
                         BrightnessService.shared.reapplySoftwareBrightnessIfNeeded(for: display)
                         GammaService.shared.reapplyIfNeeded(for: display)
+                        BrightnessService.shared.retryDDCBrightnessIfNeeded(for: display)
                         // Re-apply any custom resolution that macOS may have reset on wake
                         DisplayColorModeService.shared.restoreAfterWakeIfNeeded(for: display)
                     }

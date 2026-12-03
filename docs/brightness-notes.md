@@ -14,6 +14,8 @@ A DisplayHDR monitor owns its luminance and silently discards DDC brightness wri
 
 The DDC-write-failure latch to software gamma waits for three consecutive failures, not one: a single flaky write must not flip a display mid-drag (DDC and gamma dimming stack and then visibly "reset"), and the monitors that need the fallback drop about half their commands at random (docs/ddc-notes.md, AOC).
 
+Wake's existing three restore passes and the delayed connection refresh retry DDC when it latched to software or left stale software dimming above the low-brightness blend region (`BrightnessControlRoute.shouldRetryDDC`). This lets transient link-training failures recover automatically after wake without a manual toggle. The retry uses the ordinary coalescing writer with `preview: false`; only its successful acknowledgement clears fallback dimming. HDR, boosted, virtual, native-brightness, and user-forced Software displays keep their existing routes, and a genuinely unsupported monitor keeps software fallback.
+
 Gamma adjustments and the software brightness factor are both persisted under the display's stable UUID, not its `CGDirectDisplayID` (issue #32): macOS can reassign the ID across reboots and reconnects, and a raw-ID key would hand one physical display's saved state to whatever display inherits its old ID next.
 
 `GammaService` also reapplies every active adjustment in direct response to ColorSync's distributed profile-change notifications, because the post-wake ICC restore is the prime suspect for the gamma table getting clobbered (issue #25); this is the event-driven complement to periodic wake passes elsewhere.
