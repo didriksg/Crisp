@@ -234,23 +234,6 @@ final class PhysicalDisplayToggleService: ObservableObject {
 
     // MARK: - Disconnect / Reconnect
 
-    /// Toggles the built-in panel even when it is absent from the live display list.
-    /// Decide inside the queue so earlier connection changes have finished first.
-    /// A reconnect is a user action, so Auto-Disconnect stays off until the next undock.
-    @discardableResult
-    func toggleBuiltin() async -> Result<Void, ToggleError> {
-        await connectionQueue.run {
-            guard self.isSupported else { return .failure(.unsupportedPlatform) }
-            if let record = self.disconnected.first(where: { $0.isBuiltin == true }) {
-                return await self.performReconnect(uuid: record.uuid, byUser: true)
-            }
-            guard let display = self.displayManager?.displays.first(where: { $0.isBuiltin }) else {
-                return .failure(.displayNotFound)
-            }
-            return await self.performDisconnect(display, returnInput: nil, fromPreset: false)
-        }
-    }
-
     /// Disconnects a physical display and records a snapshot for later reconnect. Refuses if it
     /// would leave zero active displays, so the user can never black out their only screen.
     /// Runs in `connectionQueue`, so the last-screen guard sees every earlier change.
@@ -1044,6 +1027,35 @@ final class PhysicalDisplayToggleService: ObservableObject {
         disconnected = decoded
         // Nothing is disconnected yet; this only seeds the "Disconnected" UI. The first
         // refresh after launch re-applies it through reconcile(), where the safety rails are.
+    }
+}
+
+// MARK: - Built-in display shortcut
+
+extension PhysicalDisplayToggleService {
+    /// Toggles the built-in panel even when it is absent from the live display list.
+    /// Decide inside the queue so earlier connection changes have finished first.
+    /// A reconnect is a user action, so Auto-Disconnect stays off until the next undock.
+    @discardableResult
+    func toggleBuiltin() async -> Result<Void, ToggleError> {
+        await BuiltinDisplayToggle.run(in: connectionQueue, state: {
+            BuiltinDisplayToggle.State(
+                isSupported: self.isSupported,
+                connected: self.displayManager?.displays.map { .init(uuid: $0.displayUUID, isBuiltin: $0.isBuiltin) } ?? [],
+                disconnected: self.disconnected.map { .init(uuid: $0.uuid, isBuiltin: $0.isBuiltin) }
+            )
+        }, perform: { action in
+            switch action {
+            case .unsupported: return .failure(.unsupportedPlatform)
+            case .notFound: return .failure(.displayNotFound)
+            case .reconnect(let uuid): return await self.performReconnect(uuid: uuid, byUser: true)
+            case .disconnect(let uuid):
+                guard let display = self.displayManager?.displays.first(where: { $0.displayUUID == uuid }) else {
+                    return .failure(.displayNotFound)
+                }
+                return await self.performDisconnect(display, returnInput: nil, fromPreset: false)
+            }
+        })
     }
 }
 

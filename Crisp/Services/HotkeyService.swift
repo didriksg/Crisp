@@ -38,7 +38,7 @@ final class HotkeyService {
     private var suspensions = 0
 
     /// Ignore further presses while the built-in display is changing connection state.
-    private var builtinDisplayToggleInFlight = false
+    private let builtinDisplayToggleAction = AsyncShortcutAction()
 
     /// Held-down repeat for the brightness and volume shortcuts. Carbon hotkeys
     /// fire once per press and never repeat, where the keys step for as long as
@@ -73,25 +73,25 @@ final class HotkeyService {
         for preset in PresetService.shared.presets {
             if let shortcut = preset.shortcut { register(shortcut, for: .preset(preset.id)) }
         }
-        if let shortcut = SettingsService.shared.hidpiShortcut {
+        if let shortcut = SettingsService.shared.shortcut(for: .hidpi) {
             register(shortcut, for: .hidpiToggle)
         }
-        if let shortcut = SettingsService.shared.builtinDisplayShortcut {
+        if let shortcut = SettingsService.shared.shortcut(for: .builtinDisplay) {
             register(shortcut, for: .builtinDisplayToggle)
         }
-        if let shortcut = SettingsService.shared.brightnessUpShortcut {
+        if let shortcut = SettingsService.shared.shortcut(for: .brightnessUp) {
             register(shortcut, for: .brightness(up: true))
         }
-        if let shortcut = SettingsService.shared.brightnessDownShortcut {
+        if let shortcut = SettingsService.shared.shortcut(for: .brightnessDown) {
             register(shortcut, for: .brightness(up: false))
         }
-        if let shortcut = SettingsService.shared.volumeUpShortcut {
+        if let shortcut = SettingsService.shared.shortcut(for: .volumeUp) {
             register(shortcut, for: .volume(up: true))
         }
-        if let shortcut = SettingsService.shared.volumeDownShortcut {
+        if let shortcut = SettingsService.shared.shortcut(for: .volumeDown) {
             register(shortcut, for: .volume(up: false))
         }
-        if let shortcut = SettingsService.shared.muteShortcut {
+        if let shortcut = SettingsService.shared.shortcut(for: .mute) {
             register(shortcut, for: .muteVolume)
         }
         Self.log.info("synced: \(self.registrations.count) hotkey(s) registered")
@@ -208,10 +208,7 @@ final class HotkeyService {
     /// Uses the connection service's queue and last-screen guard, including its saved
     /// record when the built-in display has disappeared from the live display list.
     private func toggleBuiltinDisplay() {
-        guard !builtinDisplayToggleInFlight else { return }
-        builtinDisplayToggleInFlight = true
-        Task { @MainActor in
-            defer { builtinDisplayToggleInFlight = false }
+        builtinDisplayToggleAction.run {
             let service = PhysicalDisplayToggleService.shared
             let result = await service.toggleBuiltin()
             service.displayManager?.refreshDisplays()

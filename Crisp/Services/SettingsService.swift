@@ -76,13 +76,6 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         static let brightnessKeySelected  = "crisp.brightnessKeySelectedDisplays"
         static let volumeKeyTarget        = "crisp.volumeKeyTarget"
         static let volumeKeySelected      = "crisp.volumeKeySelectedDisplays"
-        static let hidpiShortcut          = "crisp.hidpiShortcut"
-        static let builtinDisplayShortcut = "crisp.builtinDisplayShortcut"
-        static let brightnessUpShortcut   = "crisp.brightnessUpShortcut"
-        static let brightnessDownShortcut = "crisp.brightnessDownShortcut"
-        static let volumeUpShortcut       = "crisp.volumeUpShortcut"
-        static let volumeDownShortcut     = "crisp.volumeDownShortcut"
-        static let muteShortcut           = "crisp.muteShortcut"
         // Per-display: prefix + display UUID, since displayIDs are reused
         // across reconnects (same reason as crisp.softBrightness.uuid.*).
         static let brightnessPrefix       = "crisp.brightness.uuid."
@@ -197,105 +190,27 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         didSet { defaults.set(Array(volumeKeySelectedDisplayUUIDs), forKey: Keys.volumeKeySelected) }
     }
 
-    /// Global shortcut that toggles the display under the pointer between HiDPI and
-    /// low resolution; nil when not set. Registration is the caller's job
-    /// (HotkeyService.syncRegistrations), matching how LaunchService is driven from the view.
-    @Published var hidpiShortcut: KeyboardShortcut? = nil {
-        didSet {
-            if let hidpiShortcut, let data = try? JSONEncoder().encode(hidpiShortcut) {
-                defaults.set(data, forKey: Keys.hidpiShortcut)
-            } else {
-                defaults.removeObject(forKey: Keys.hidpiShortcut)
-            }
-        }
+    // MARK: - Keyboard Shortcuts
+
+    @Published private var shortcutSettings = ShortcutSettings(defaults: .standard)
+
+    func shortcut(for action: ShortcutSettings.Action) -> KeyboardShortcut? {
+        shortcutSettings[action]
     }
 
-    /// Global shortcut that disconnects or reconnects the built-in display; nil when not set.
-    /// Registration is the caller's job, as above.
-    @Published var builtinDisplayShortcut: KeyboardShortcut? = nil {
-        didSet {
-            if let builtinDisplayShortcut, let data = try? JSONEncoder().encode(builtinDisplayShortcut) {
-                defaults.set(data, forKey: Keys.builtinDisplayShortcut)
-            } else {
-                defaults.removeObject(forKey: Keys.builtinDisplayShortcut)
-            }
-        }
-    }
-
-    /// Global shortcuts that step brightness up and down exactly as the brightness
-    /// keys do, for keyboards without those keys or with them taken (issue #160);
-    /// nil when not set. Registration is the caller's job, as above.
-    @Published var brightnessUpShortcut: KeyboardShortcut? = nil {
-        didSet {
-            if let brightnessUpShortcut, let data = try? JSONEncoder().encode(brightnessUpShortcut) {
-                defaults.set(data, forKey: Keys.brightnessUpShortcut)
-            } else {
-                defaults.removeObject(forKey: Keys.brightnessUpShortcut)
-            }
-        }
-    }
-
-    @Published var brightnessDownShortcut: KeyboardShortcut? = nil {
-        didSet {
-            if let brightnessDownShortcut, let data = try? JSONEncoder().encode(brightnessDownShortcut) {
-                defaults.set(data, forKey: Keys.brightnessDownShortcut)
-            } else {
-                defaults.removeObject(forKey: Keys.brightnessDownShortcut)
-            }
-        }
-    }
-
-    /// Global shortcuts that step the speaker volume of the monitor that owns the
-    /// default audio output, and mute it, exactly as the volume keys do; nil when
-    /// not set. Registration is the caller's job, as above.
-    @Published var volumeUpShortcut: KeyboardShortcut? = nil {
-        didSet {
-            if let volumeUpShortcut, let data = try? JSONEncoder().encode(volumeUpShortcut) {
-                defaults.set(data, forKey: Keys.volumeUpShortcut)
-            } else {
-                defaults.removeObject(forKey: Keys.volumeUpShortcut)
-            }
-        }
-    }
-
-    @Published var volumeDownShortcut: KeyboardShortcut? = nil {
-        didSet {
-            if let volumeDownShortcut, let data = try? JSONEncoder().encode(volumeDownShortcut) {
-                defaults.set(data, forKey: Keys.volumeDownShortcut)
-            } else {
-                defaults.removeObject(forKey: Keys.volumeDownShortcut)
-            }
-        }
-    }
-
-    @Published var muteShortcut: KeyboardShortcut? = nil {
-        didSet {
-            if let muteShortcut, let data = try? JSONEncoder().encode(muteShortcut) {
-                defaults.set(data, forKey: Keys.muteShortcut)
-            } else {
-                defaults.removeObject(forKey: Keys.muteShortcut)
-            }
-        }
-    }
-
-    /// One combo, one action: clears `shortcut` off every other row and preset holding it
-    /// (Carbon refuses a second registration of the same combo), then `assign` gives it here.
-    func assignStaticShortcut(_ shortcut: KeyboardShortcut?, assign: (KeyboardShortcut?) -> Void) {
-        if let shortcut {
-            if hidpiShortcut?.sameKeys(as: shortcut) == true { hidpiShortcut = nil }
-            if builtinDisplayShortcut?.sameKeys(as: shortcut) == true { builtinDisplayShortcut = nil }
-            if brightnessUpShortcut?.sameKeys(as: shortcut) == true { brightnessUpShortcut = nil }
-            if brightnessDownShortcut?.sameKeys(as: shortcut) == true { brightnessDownShortcut = nil }
-            if volumeUpShortcut?.sameKeys(as: shortcut) == true { volumeUpShortcut = nil }
-            if volumeDownShortcut?.sameKeys(as: shortcut) == true { volumeDownShortcut = nil }
-            if muteShortcut?.sameKeys(as: shortcut) == true { muteShortcut = nil }
-        }
-        assign(shortcut)
-        if let shortcut {
-            PresetService.shared.stealShortcutFromPresets(shortcut)  // persists and syncs
+    /// Persist a recorder assignment, then rebuild Carbon registrations. The model handles
+    /// conflicts before either service saves or registers the new combination.
+    func assignStaticShortcut(_ shortcut: KeyboardShortcut?, to action: ShortcutSettings.Action) {
+        let presets = PresetService.shared
+        if shortcutSettings.assign(shortcut, to: action, presets: &presets.presets) {
+            presets.savePresets()
         } else {
             HotkeyService.shared.syncRegistrations()
         }
+    }
+
+    func assignPresetShortcut(_ shortcut: KeyboardShortcut?, forPresetID id: UUID, presets: inout [DisplayPreset]) -> Bool {
+        shortcutSettings.assign(shortcut, toPresetID: id, presets: &presets)
     }
 
     // MARK: - Per-Display Settings
@@ -379,19 +294,5 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         volumeKeyTarget = defaults.string(forKey: Keys.volumeKeyTarget)
             .flatMap(VolumeKeyTarget.init(rawValue:)) ?? .audioOutput
         volumeKeySelectedDisplayUUIDs = Set(defaults.stringArray(forKey: Keys.volumeKeySelected) ?? [])
-        hidpiShortcut = defaults.data(forKey: Keys.hidpiShortcut)
-            .flatMap { try? JSONDecoder().decode(KeyboardShortcut.self, from: $0) }
-        builtinDisplayShortcut = defaults.data(forKey: Keys.builtinDisplayShortcut)
-            .flatMap { try? JSONDecoder().decode(KeyboardShortcut.self, from: $0) }
-        brightnessUpShortcut = defaults.data(forKey: Keys.brightnessUpShortcut)
-            .flatMap { try? JSONDecoder().decode(KeyboardShortcut.self, from: $0) }
-        brightnessDownShortcut = defaults.data(forKey: Keys.brightnessDownShortcut)
-            .flatMap { try? JSONDecoder().decode(KeyboardShortcut.self, from: $0) }
-        volumeUpShortcut = defaults.data(forKey: Keys.volumeUpShortcut)
-            .flatMap { try? JSONDecoder().decode(KeyboardShortcut.self, from: $0) }
-        volumeDownShortcut = defaults.data(forKey: Keys.volumeDownShortcut)
-            .flatMap { try? JSONDecoder().decode(KeyboardShortcut.self, from: $0) }
-        muteShortcut = defaults.data(forKey: Keys.muteShortcut)
-            .flatMap { try? JSONDecoder().decode(KeyboardShortcut.self, from: $0) }
     }
 }
