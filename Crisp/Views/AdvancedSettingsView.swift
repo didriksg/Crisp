@@ -160,6 +160,7 @@ struct AdvancedGeneralTab: View {
 /// live on the presets in the panel, not here.
 struct AdvancedKeyboardTab: View {
     @ObservedObject private var settings = SettingsService.shared
+    @ObservedObject private var displayToggle = PhysicalDisplayToggleService.shared
     @EnvironmentObject var displayManager: DisplayManager
     // Until Accessibility is granted the section asks for it (the panel asks too, so people
     // who never open this window are asked); then it picks which displays the keys adjust.
@@ -221,14 +222,18 @@ struct AdvancedKeyboardTab: View {
                 }
             }
             Section("Keyboard Shortcuts") {
-                recorder("Toggle HiDPI", \.hidpiShortcut) { settings.hidpiShortcut = $0 }
+                recorder("Toggle HiDPI", .hidpi)
                 caption("Switches the display under the pointer between HiDPI and low resolution.")
-                recorder("Brightness Up", \.brightnessUpShortcut) { settings.brightnessUpShortcut = $0 }
-                recorder("Brightness Down", \.brightnessDownShortcut) { settings.brightnessDownShortcut = $0 }
+                if displayToggle.canToggleBuiltin {
+                    recorder("Toggle Built-in Display", .builtinDisplay)
+                    caption("Turns the built-in display off or back on. Another display must remain active.")
+                }
+                recorder("Brightness Up", .brightnessUp)
+                recorder("Brightness Down", .brightnessDown)
                 caption("Steps brightness like the brightness keys, on the same displays. For keyboards without them.")
-                recorder("Volume Up", \.volumeUpShortcut) { settings.volumeUpShortcut = $0 }
-                recorder("Volume Down", \.volumeDownShortcut) { settings.volumeDownShortcut = $0 }
-                recorder("Mute", \.muteShortcut) { settings.muteShortcut = $0 }
+                recorder("Volume Up", .volumeUp)
+                recorder("Volume Down", .volumeDown)
+                recorder("Mute", .mute)
                 caption("Presses the volume keys for the selected sound output. Needs Accessibility, like the brightness keys.")
             }
         }
@@ -251,13 +256,12 @@ struct AdvancedKeyboardTab: View {
 
     /// Commits at once (no form to save): store, take the combo off whatever else held
     /// it, re-register.
-    private func recorder(_ label: String, _ path: KeyPath<SettingsService, KeyboardShortcut?>,
-                          assign: @escaping (KeyboardShortcut?) -> Void) -> some View {
+    private func recorder(_ label: String, _ action: ShortcutSettings.Action) -> some View {
         ShortcutRecorderRow(
             label: label,
             shortcut: Binding(
-                get: { settings[keyPath: path] },
-                set: { newValue in settings.assignStaticShortcut(newValue, assign: assign) }
+                get: { settings.shortcut(for: action) },
+                set: { newValue in settings.assignStaticShortcut(newValue, to: action) }
             ),
             stopsOnPanelClose: false
         )
