@@ -20,6 +20,12 @@ enum BuiltinDisplayToggle {
         case reconnect(String)
     }
 
+    /// Keep the shortcut available on a laptop while its panel is absent from enumeration.
+    /// The recorder and Carbon registration must agree about which Macs support it.
+    static func isAvailable(in state: State, hasBattery: Bool) -> Bool {
+        state.isSupported && (hasBattery || action(for: state) != .notFound)
+    }
+
     static func action(for state: State) -> Action {
         guard state.isSupported else { return .unsupported }
         if let record = state.disconnected.first(where: { $0.isBuiltin == true }) {

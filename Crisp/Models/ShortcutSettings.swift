@@ -1,7 +1,6 @@
 import Foundation
 
-/// Shortcut assignments and their existing UserDefaults keys, independent of Carbon and
-/// the app's singletons so saving and stealing a combination can be tested headlessly.
+/// Persists shortcut assignments and keeps each key combination assigned to one action.
 @MainActor
 struct ShortcutSettings {
     enum Action: String, CaseIterable {

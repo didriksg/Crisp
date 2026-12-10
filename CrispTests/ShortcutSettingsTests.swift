@@ -25,7 +25,7 @@ final class ShortcutSettingsTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "crisp.builtinDisplayShortcut"))
     }
 
-    func testBuiltinAssignmentPersistsUnderTheReleasedKeyAndSurvivesReload() throws {
+    func testBuiltinAssignmentPersistsUnderTheExpectedKeyAndSurvivesReload() throws {
         let defaults = try isolatedDefaults()
         var settings = ShortcutSettings(defaults: defaults)
         let recorded = try shortcut()

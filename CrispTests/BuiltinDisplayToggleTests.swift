@@ -43,47 +43,80 @@ final class BuiltinDisplayToggleTests: XCTestCase {
                        .unsupported)
     }
 
-    func testConnectionRefusalIsReturnedWithoutTryingAnotherDisplay() async {
-        enum Refusal: Error { case lastActiveDisplay }
+    func testShortcutIsUnavailableOnUnsupportedHardwareEvenWithABuiltin() {
+        XCTAssertFalse(BuiltinDisplayToggle.isAvailable(
+            in: state(connected: [builtin], disconnected: [builtin], supported: false), hasBattery: true
+        ))
+    }
+
+    func testShortcutRemainsAvailableOnALaptopWithNoEnumeratedBuiltin() {
+        XCTAssertTrue(BuiltinDisplayToggle.isAvailable(in: state(connected: [external]), hasBattery: true))
+    }
+
+    func testShortcutIsUnavailableOnAnExternalOnlyDesktop() {
+        XCTAssertFalse(BuiltinDisplayToggle.isAvailable(
+            in: state(connected: [external], disconnected: [external]), hasBattery: false
+        ))
+    }
+
+    func testShortcutIsAvailableForADesktopBuiltinWhetherConnectedOrDisconnected() {
+        XCTAssertTrue(BuiltinDisplayToggle.isAvailable(in: state(connected: [builtin]), hasBattery: false))
+        XCTAssertTrue(BuiltinDisplayToggle.isAvailable(in: state(disconnected: [builtin]), hasBattery: false))
+    }
+
+    // Tests error propagation only; the physical service owns the last-display guard.
+    func testOperationFailureIsPropagatedWithoutRetry() async {
+        enum Refusal: Error { case refused }
         var attempted: [BuiltinDisplayToggle.Action] = []
         let result: Result<Void, Refusal> = await BuiltinDisplayToggle.run(
             in: DisplayConnectionQueue(), state: { self.state(connected: [self.builtin]) },
             perform: { action in
                 attempted.append(action)
-                return .failure(.lastActiveDisplay)
+                return .failure(.refused)
             }
         )
 
         XCTAssertEqual(attempted, [.disconnect("builtin")])
-        guard case .failure(.lastActiveDisplay) = result else { return XCTFail("Connection refusal was lost") }
+        guard case .failure(.refused) = result else { return XCTFail("Connection refusal was lost") }
     }
 
     func testToggleReadsStateAfterEarlierConnectionChangeFinishes() async {
         let queue = DisplayConnectionQueue()
-        let started = AsyncStream<Void>.makeStream()
+        let started = XCTestExpectation(description: "Earlier connection change started")
         let release = AsyncStream<Void>.makeStream()
-        let toggleStarted = AsyncStream<Void>.makeStream()
+        defer { release.continuation.finish() }
+        let toggleStarted = XCTestExpectation(description: "Toggle submitted to the connection queue")
+        let finished = XCTestExpectation(description: "Queued toggle finished")
         var connected = true
+        var selected: BuiltinDisplayToggle.Action?
         let earlier = Task {
             await queue.run {
-                started.continuation.yield(())
+                started.fulfill()
                 for await _ in release.stream { break }
                 connected = false
             }
         }
-        for await _ in started.stream { break }
+        defer { earlier.cancel() }
+        guard await XCTWaiter.fulfillment(of: [started], timeout: 2) == .completed else {
+            return XCTFail("Earlier connection change did not start")
+        }
         let toggle = Task {
-            toggleStarted.continuation.yield(())
-            return await BuiltinDisplayToggle.run(in: queue, state: {
+            toggleStarted.fulfill()
+            selected = await BuiltinDisplayToggle.run(in: queue, state: {
                 self.state(connected: connected ? [self.builtin] : [], disconnected: connected ? [] : [self.builtin])
             }, perform: { $0 })
+            finished.fulfill()
         }
-        for await _ in toggleStarted.stream { break }
-        release.continuation.yield(())
+        defer { toggle.cancel() }
+        guard await XCTWaiter.fulfillment(of: [toggleStarted], timeout: 2) == .completed else {
+            return XCTFail("Toggle was not submitted")
+        }
+        release.continuation.finish()
 
-        await earlier.value
-        let action = await toggle.value
-        XCTAssertEqual(action, .reconnect("builtin"))
+        guard await XCTWaiter.fulfillment(of: [finished], timeout: 2) == .completed else {
+            return XCTFail("Queued toggle did not finish")
+        }
+        XCTAssertEqual(selected, .reconnect("builtin"))
     }
 
     func testNextToggleUsesTheNewConnectionState() async {

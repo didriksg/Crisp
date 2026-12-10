@@ -76,7 +76,8 @@ final class HotkeyService {
         if let shortcut = SettingsService.shared.shortcut(for: .hidpi) {
             register(shortcut, for: .hidpiToggle)
         }
-        if let shortcut = SettingsService.shared.shortcut(for: .builtinDisplay) {
+        if PhysicalDisplayToggleService.shared.canToggleBuiltin,
+           let shortcut = SettingsService.shared.shortcut(for: .builtinDisplay) {
             register(shortcut, for: .builtinDisplayToggle)
         }
         if let shortcut = SettingsService.shared.shortcut(for: .brightnessUp) {

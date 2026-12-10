@@ -224,7 +224,7 @@ struct AdvancedKeyboardTab: View {
             Section("Keyboard Shortcuts") {
                 recorder("Toggle HiDPI", .hidpi)
                 caption("Switches the display under the pointer between HiDPI and low resolution.")
-                if showsBuiltinDisplayShortcut {
+                if displayToggle.canToggleBuiltin {
                     recorder("Toggle Built-in Display", .builtinDisplay)
                     caption("Turns the built-in display off or back on. Another display must remain active.")
                 }
@@ -244,14 +244,6 @@ struct AdvancedKeyboardTab: View {
             isTrusted = AXIsProcessTrusted()
         }
         .frame(maxWidth: .infinity)  // the window sets the width, scroll bar included
-    }
-
-    private var showsBuiltinDisplayShortcut: Bool {
-        displayToggle.isSupported && (
-            PhysicalDisplayToggleService.hasBattery
-                || displayManager.displays.contains(where: { $0.isBuiltin })
-                || displayToggle.disconnected.contains(where: { $0.isBuiltin == true })
-        )
     }
 
     private func targetName(_ target: BrightnessKeyTarget) -> String {
