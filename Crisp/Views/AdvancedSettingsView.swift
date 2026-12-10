@@ -160,6 +160,7 @@ struct AdvancedGeneralTab: View {
 /// live on the presets in the panel, not here.
 struct AdvancedKeyboardTab: View {
     @ObservedObject private var settings = SettingsService.shared
+    @ObservedObject private var displayToggle = PhysicalDisplayToggleService.shared
     @EnvironmentObject var displayManager: DisplayManager
     // Until Accessibility is granted the section asks for it (the panel asks too, so people
     // who never open this window are asked); then it picks which displays the keys adjust.
@@ -223,6 +224,10 @@ struct AdvancedKeyboardTab: View {
             Section("Keyboard Shortcuts") {
                 recorder("Toggle HiDPI", \.hidpiShortcut) { settings.hidpiShortcut = $0 }
                 caption("Switches the display under the pointer between HiDPI and low resolution.")
+                if showsBuiltinDisplayShortcut {
+                    recorder("Toggle Built-in Display", \.builtinDisplayShortcut) { settings.builtinDisplayShortcut = $0 }
+                    caption("Turns the built-in display off or back on. Another display must remain active.")
+                }
                 recorder("Brightness Up", \.brightnessUpShortcut) { settings.brightnessUpShortcut = $0 }
                 recorder("Brightness Down", \.brightnessDownShortcut) { settings.brightnessDownShortcut = $0 }
                 caption("Steps brightness like the brightness keys, on the same displays. For keyboards without them.")
@@ -239,6 +244,14 @@ struct AdvancedKeyboardTab: View {
             isTrusted = AXIsProcessTrusted()
         }
         .frame(maxWidth: .infinity)  // the window sets the width, scroll bar included
+    }
+
+    private var showsBuiltinDisplayShortcut: Bool {
+        displayToggle.isSupported && (
+            PhysicalDisplayToggleService.hasBattery
+                || displayManager.displays.contains(where: { $0.isBuiltin })
+                || displayToggle.disconnected.contains(where: { $0.isBuiltin == true })
+        )
     }
 
     private func targetName(_ target: BrightnessKeyTarget) -> String {

@@ -18,6 +18,7 @@ final class HotkeyService {
     private enum Target {
         case preset(UUID)
         case hidpiToggle
+        case builtinDisplayToggle
         case brightness(up: Bool)
         case volume(up: Bool)
         case muteVolume
@@ -35,6 +36,9 @@ final class HotkeyService {
     /// can capture any combo. A count, not a Bool: two recorder rows can
     /// briefly overlap, and a Bool would re-arm while one still records.
     private var suspensions = 0
+
+    /// Ignore further presses while the built-in display is changing connection state.
+    private var builtinDisplayToggleInFlight = false
 
     /// Held-down repeat for the brightness and volume shortcuts. Carbon hotkeys
     /// fire once per press and never repeat, where the keys step for as long as
@@ -56,7 +60,7 @@ final class HotkeyService {
     }
 
     /// Rebuilds every registration from current state: one hotkey per preset
-    /// with a shortcut, plus the static Toggle HiDPI, brightness, volume and mute
+    /// with a shortcut, plus the static display toggles, brightness, volume and mute
     /// actions. Idempotent; called from launch, PresetService.savePresets(), and
     /// the recorder.
     func syncRegistrations() {
@@ -71,6 +75,9 @@ final class HotkeyService {
         }
         if let shortcut = SettingsService.shared.hidpiShortcut {
             register(shortcut, for: .hidpiToggle)
+        }
+        if let shortcut = SettingsService.shared.builtinDisplayShortcut {
+            register(shortcut, for: .builtinDisplayToggle)
         }
         if let shortcut = SettingsService.shared.brightnessUpShortcut {
             register(shortcut, for: .brightness(up: true))
@@ -148,6 +155,8 @@ final class HotkeyService {
             Task { await PresetService.shared.applyPreset(preset) }
         case .hidpiToggle:
             toggleHiDPIUnderCursor()
+        case .builtinDisplayToggle:
+            toggleBuiltinDisplay()
         case .brightness(let up):
             BrightnessKeyService.shared.adjustFromShortcut(up: up)
             startRepeat { BrightnessKeyService.shared.adjustFromShortcut(up: up) }
@@ -195,6 +204,23 @@ final class HotkeyService {
     }
 
     // MARK: - Action
+
+    /// Uses the connection service's queue and last-screen guard, including its saved
+    /// record when the built-in display has disappeared from the live display list.
+    private func toggleBuiltinDisplay() {
+        guard !builtinDisplayToggleInFlight else { return }
+        builtinDisplayToggleInFlight = true
+        Task { @MainActor in
+            defer { builtinDisplayToggleInFlight = false }
+            let service = PhysicalDisplayToggleService.shared
+            let result = await service.toggleBuiltin()
+            service.displayManager?.refreshDisplays()
+            if case .failure(let error) = result {
+                Self.log.notice("built-in display toggle refused: \(error.description, privacy: .public)")
+                NSSound.beep()
+            }
+        }
+    }
 
     /// Flips the display under the pointer between the HiDPI and low-resolution
     /// variant of its current size: an instant mode switch, same as picking

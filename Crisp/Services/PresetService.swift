@@ -64,7 +64,7 @@ final class PresetService: ObservableObject, @unchecked Sendable {
     // MARK: - Shortcuts (issue #61)
 
     /// Sets a preset's shortcut, stealing the combo from every other holder
-    /// (other presets and the static Toggle HiDPI action): last save wins.
+    /// (other presets and the static display toggles): last save wins.
     func commitShortcut(_ shortcut: KeyboardShortcut?, forPresetID id: UUID) {
         guard let index = presets.firstIndex(where: { $0.id == id }) else { return }
         if let shortcut {
@@ -75,12 +75,15 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             if SettingsService.shared.hidpiShortcut?.sameKeys(as: shortcut) == true {
                 SettingsService.shared.hidpiShortcut = nil
             }
+            if SettingsService.shared.builtinDisplayShortcut?.sameKeys(as: shortcut) == true {
+                SettingsService.shared.builtinDisplayShortcut = nil
+            }
         }
         presets[index].shortcut = shortcut
         savePresets()
     }
 
-    /// The static Toggle HiDPI action recorded a combo: steal it from any preset
+    /// A static action recorded a combo: steal it from any preset
     /// holding it, then re-register. Call after storing the new static combo.
     func stealShortcutFromPresets(_ shortcut: KeyboardShortcut) {
         var changed = false

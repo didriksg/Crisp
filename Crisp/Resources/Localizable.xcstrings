@@ -4820,6 +4820,23 @@
         }
       }
     },
+    "Toggle Built-in Display" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换内建显示器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換內建顯示器"
+          }
+        }
+      }
+    },
     "Toggle HiDPI" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -4899,6 +4916,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "為支援的外接顯示器開啟或關閉 HDR。"
+          }
+        }
+      }
+    },
+    "Turns the built-in display off or back on. Another display must remain active." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭或重新开启内建显示器。必须保持另一台显示器处于活动状态。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉或重新開啟內建顯示器。必須保持另一部顯示器處於使用中狀態。"
           }
         }
       }

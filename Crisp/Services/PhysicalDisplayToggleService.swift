@@ -234,6 +234,23 @@ final class PhysicalDisplayToggleService: ObservableObject {
 
     // MARK: - Disconnect / Reconnect
 
+    /// Toggles the built-in panel even when it is absent from the live display list.
+    /// Decide inside the queue so earlier connection changes have finished first.
+    /// A reconnect is a user action, so Auto-Disconnect stays off until the next undock.
+    @discardableResult
+    func toggleBuiltin() async -> Result<Void, ToggleError> {
+        await connectionQueue.run {
+            guard self.isSupported else { return .failure(.unsupportedPlatform) }
+            if let record = self.disconnected.first(where: { $0.isBuiltin == true }) {
+                return await self.performReconnect(uuid: record.uuid, byUser: true)
+            }
+            guard let display = self.displayManager?.displays.first(where: { $0.isBuiltin }) else {
+                return .failure(.displayNotFound)
+            }
+            return await self.performDisconnect(display, returnInput: nil, fromPreset: false)
+        }
+    }
+
     /// Disconnects a physical display and records a snapshot for later reconnect. Refuses if it
     /// would leave zero active displays, so the user can never black out their only screen.
     /// Runs in `connectionQueue`, so the last-screen guard sees every earlier change.

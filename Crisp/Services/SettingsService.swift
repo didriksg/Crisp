@@ -77,6 +77,7 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         static let volumeKeyTarget        = "crisp.volumeKeyTarget"
         static let volumeKeySelected      = "crisp.volumeKeySelectedDisplays"
         static let hidpiShortcut          = "crisp.hidpiShortcut"
+        static let builtinDisplayShortcut = "crisp.builtinDisplayShortcut"
         static let brightnessUpShortcut   = "crisp.brightnessUpShortcut"
         static let brightnessDownShortcut = "crisp.brightnessDownShortcut"
         static let volumeUpShortcut       = "crisp.volumeUpShortcut"
@@ -209,6 +210,18 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// Global shortcut that disconnects or reconnects the built-in display; nil when not set.
+    /// Registration is the caller's job, as above.
+    @Published var builtinDisplayShortcut: KeyboardShortcut? = nil {
+        didSet {
+            if let builtinDisplayShortcut, let data = try? JSONEncoder().encode(builtinDisplayShortcut) {
+                defaults.set(data, forKey: Keys.builtinDisplayShortcut)
+            } else {
+                defaults.removeObject(forKey: Keys.builtinDisplayShortcut)
+            }
+        }
+    }
+
     /// Global shortcuts that step brightness up and down exactly as the brightness
     /// keys do, for keyboards without those keys or with them taken (issue #160);
     /// nil when not set. Registration is the caller's job, as above.
@@ -270,6 +283,7 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
     func assignStaticShortcut(_ shortcut: KeyboardShortcut?, assign: (KeyboardShortcut?) -> Void) {
         if let shortcut {
             if hidpiShortcut?.sameKeys(as: shortcut) == true { hidpiShortcut = nil }
+            if builtinDisplayShortcut?.sameKeys(as: shortcut) == true { builtinDisplayShortcut = nil }
             if brightnessUpShortcut?.sameKeys(as: shortcut) == true { brightnessUpShortcut = nil }
             if brightnessDownShortcut?.sameKeys(as: shortcut) == true { brightnessDownShortcut = nil }
             if volumeUpShortcut?.sameKeys(as: shortcut) == true { volumeUpShortcut = nil }
@@ -366,6 +380,8 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
             .flatMap(VolumeKeyTarget.init(rawValue:)) ?? .audioOutput
         volumeKeySelectedDisplayUUIDs = Set(defaults.stringArray(forKey: Keys.volumeKeySelected) ?? [])
         hidpiShortcut = defaults.data(forKey: Keys.hidpiShortcut)
+            .flatMap { try? JSONDecoder().decode(KeyboardShortcut.self, from: $0) }
+        builtinDisplayShortcut = defaults.data(forKey: Keys.builtinDisplayShortcut)
             .flatMap { try? JSONDecoder().decode(KeyboardShortcut.self, from: $0) }
         brightnessUpShortcut = defaults.data(forKey: Keys.brightnessUpShortcut)
             .flatMap { try? JSONDecoder().decode(KeyboardShortcut.self, from: $0) }
