@@ -263,7 +263,14 @@ private struct VirtualDisplayEditor: View {
                 .padding([.horizontal, .bottom], 20)
             }
         } else {
-            form.onDisappear { commitName() }
+            // Leaving the editor keeps a typed custom size, as Return would: by then the
+            // typing is done, so no in-between value can resize the display. A deleted
+            // display has nothing left to save.
+            form.onDisappear {
+                guard VirtualDisplayService.shared.configs.contains(where: { $0.id == draft.id }) else { return }
+                commitName()
+                if custom { commitCustomSize() }
+            }
         }
     }
 
@@ -346,7 +353,7 @@ private struct VirtualDisplayEditor: View {
         save { $0.name = trimmed }
     }
 
-    /// On Return only: typing 1920 passes through 192, which must not resize a live display.
+    /// On Return or when the editor goes away, never per keystroke: typing 1920 passes through 192, which must not resize a live display.
     private func commitCustomSize() {
         guard let size = customSize else { return }
         save { $0.width = size.width; $0.height = size.height }
