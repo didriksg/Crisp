@@ -598,15 +598,11 @@ struct SettingsView: View {
         .padding(.vertical, 6)
         .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidOpen)) { _ in
             isTrusted = AXIsProcessTrusted()  // vx44, see isTrusted's declaration above
-            // Re-arm whenever trust is effective, not only at launch: after an upgrade the
-            // launch-time check can read false while macOS re-validates the bundle. start() is idempotent.
-            if isTrusted { BrightnessKeyService.shared.start() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // Also refresh on reactivate, so the notice goes away after a grant without
             // closing and reopening the panel.
             isTrusted = AXIsProcessTrusted()
-            if isTrusted { BrightnessKeyService.shared.start() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidClose)) { _ in
             showSupport = false

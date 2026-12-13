@@ -64,6 +64,12 @@ final class BrightnessKeyService: @unchecked Sendable {
 
     // MARK: - Start / Stop
 
+    /// Starts the tap whenever trust is effective, not only at launch: after an upgrade
+    /// the launch-time check can read false while macOS re-validates the bundle (vx44).
+    func startIfTrusted() {
+        if AXIsProcessTrusted() { start() }
+    }
+
     /// Installs the event tap. Requires Accessibility permissions.
     /// Safe to call multiple times, a running tap will not be re-created.
     func start() {
