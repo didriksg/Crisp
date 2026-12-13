@@ -19,7 +19,8 @@ final class DisplayPresetService: ObservableObject, @unchecked Sendable {
     private let manager: NSObject? = {
         guard dlopen("/System/Library/PrivateFrameworks/MonitorPanel.framework/MonitorPanel", RTLD_LAZY) != nil,
               let cls = NSClassFromString("MPDisplayMgr") as? NSObject.Type else { return nil }
-        return cls.init()
+        // Drain MonitorPanel's temporaries here, as in BrightnessBoostService.
+        return autoreleasepool { cls.init() }
     }()
 
     private init() {}

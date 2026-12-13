@@ -78,6 +78,7 @@ Thank you to the people chipping in toward keeping Crisp signed and notarized:
 - **[@kuldipmaharjan](https://github.com/kuldipmaharjan)**
 - **Marek Goldmann** ([@goldmann](https://github.com/goldmann))
 - **Volodymyr Dombrovskyi** ([@rebelvg](https://github.com/rebelvg))
+- **YH Kim** ([@whatabeautifulmemory](https://github.com/whatabeautifulmemory))
 
 ## Requirements
 
