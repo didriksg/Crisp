@@ -53,6 +53,7 @@ SOFTWARE.
 - [@ekxs-dev](https://github.com/ekxs-dev) ([#274](https://github.com/didriksg/Crisp/pull/274))
 - [@temporaryna](https://github.com/temporaryna) ([#251](https://github.com/didriksg/Crisp/pull/251))
 - [@yao177](https://github.com/yao177) ([#284](https://github.com/didriksg/Crisp/pull/284))
+- [@pravashkarki](https://github.com/pravashkarki) ([#351](https://github.com/didriksg/Crisp/pull/351), [#350](https://github.com/didriksg/Crisp/pull/350))
 
 ## Translations
 
