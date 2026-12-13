@@ -74,16 +74,14 @@ struct ReconnectDisplaysSection: View {
     @ObservedObject private var service = PhysicalDisplayToggleService.shared
     @ObservedObject private var settings = SettingsService.shared
     @State private var busyUUIDs: Set<String> = []
-    /// Cached snapshot refreshed on `service.disconnected` changes and on every panel open:
-    /// unplugging or replugging a display Crisp turned off emits no macOS display event,
-    /// and this panel block stays mounted across opens.
-    @State private var records = PhysicalDisplayToggleService.shared.reconnectable
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if settings.showConnectionSwitches {
-                ForEach(records) { DisconnectedSwitchRow(record: $0) }
-            } else if !records.isEmpty {
+        if settings.showConnectionSwitches {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(service.reconnectable) { DisconnectedSwitchRow(record: $0) }
+            }
+        } else if !service.reconnectable.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
                 Text("Disconnected")
                     .font(.caption)
                     .foregroundColor(.secondary)
@@ -91,7 +89,7 @@ struct ReconnectDisplaysSection: View {
                     .padding(.top, 4)
                     .padding(.bottom, 2)
 
-                ForEach(records) { record in
+                ForEach(service.reconnectable) { record in
                     DisconnectedDisplayRow(
                         record: record,
                         busy: busyUUIDs.contains(record.uuid),
@@ -99,12 +97,6 @@ struct ReconnectDisplaysSection: View {
                     )
                 }
             }
-        }
-        .onChange(of: service.disconnected) { _, _ in
-            records = service.reconnectable
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidOpen)) { _ in
-            records = service.reconnectable
         }
     }
 
