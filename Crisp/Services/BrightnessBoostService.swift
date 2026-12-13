@@ -16,7 +16,9 @@ final class BrightnessBoostService {
     private let manager: NSObject? = {
         guard dlopen("/System/Library/PrivateFrameworks/MonitorPanel.framework/MonitorPanel", RTLD_LAZY) != nil,
               let cls = NSClassFromString("MPDisplayMgr") as? NSObject.Type else { return nil }
-        return cls.init()
+        // First built in AppDelegate.init, before the run loop drains any pool. Its mode
+        // trimming autoreleases ~450k strings (29 MB) that would otherwise stay for the run.
+        return autoreleasepool { cls.init() }
     }()
 
     /// Animates DisplayInfo.maxBrightness for the slider range glide, and
