@@ -54,6 +54,7 @@ SOFTWARE.
 - [@temporaryna](https://github.com/temporaryna) ([#251](https://github.com/didriksg/Crisp/pull/251))
 - [@yao177](https://github.com/yao177) ([#284](https://github.com/didriksg/Crisp/pull/284))
 - [@mistjs20](https://github.com/mistjs20) ([#347](https://github.com/didriksg/Crisp/pull/347))
+- [@pravashkarki](https://github.com/pravashkarki) ([#351](https://github.com/didriksg/Crisp/pull/351), [#350](https://github.com/didriksg/Crisp/pull/350))
 
 ## Translations
 
