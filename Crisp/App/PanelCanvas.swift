@@ -158,6 +158,18 @@ final class CountedHostingView: NSHostingView<AnyView> {
     /// issue #28: mutes a static block's SwiftUI layout during a flight (its
     /// geometry is unchanged); forced live again at settle.
     var muteLayout = false
+    /// The block's content until its first open: a closed block holds an empty
+    /// view, because building every closed section at launch cost about 40 MB.
+    var pending: AnyView?
+
+    /// Puts the pending content in; false when it was already built.
+    func buildIfNeeded() -> Bool {
+        guard let pending else { return false }
+        self.pending = nil
+        rootView = pending
+        return true
+    }
+
     override func layout() {
         Self.layoutCount += 1
         if muteLayout { return }
@@ -325,6 +337,7 @@ final class PanelCanvas {
         for b in blocks { doc.addSubview(b.clip) }
         if let shell = viewport.superview { shell.addSubview(newFooter.clip) }
         tintBands()
+        for b in blocks + [newFooter] where b.isOpen() { _ = (b.host as? CountedHostingView)?.buildIfNeeded() }
         measureAll()
         for b in blocks { b.current = b.target }
         footer?.current = footer?.target ?? 0
@@ -356,6 +369,21 @@ final class PanelCanvas {
         for b in blocks + [footer].compactMap({ $0 }) {
             b.host.layoutSubtreeIfNeeded()
             b.contentHeight = b.host.fittingSize.height
+        }
+    }
+
+    /// Builds the blocks that opened since the last pass and measures them, so their
+    /// targets are right before anything reads them. A block that is drawn for the
+    /// first time paints a frame late (failure map #6), so it gets one display pass
+    /// at full size here, while its clip still holds it at 0.
+    private func buildOpenedBlocks() {
+        for b in blocks where b.isOpen() {
+            guard let host = b.host as? CountedHostingView, host.buildIfNeeded() else { continue }
+            host.layoutSubtreeIfNeeded()
+            b.contentHeight = host.fittingSize.height
+            host.frame = NSRect(x: 0, y: 0, width: width, height: (b.contentHeight + hostSlack).rounded(.up))
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
         }
     }
 
@@ -397,6 +425,7 @@ final class PanelCanvas {
     }
 
     func snapToTargets() {
+        buildOpenedBlocks()
         spring.cancel()
         pendingScalar = nil
         for b in blocks { b.current = b.target }
@@ -408,6 +437,7 @@ final class PanelCanvas {
     }
 
     private func animateToTargets() {
+        buildOpenedBlocks()
         let fromSum = blocks.reduce(0) { $0 + $1.current }
         let targetSum = blocks.reduce(0) { $0 + $1.target }
         if let f = footer { f.current = f.target }
