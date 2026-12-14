@@ -429,6 +429,22 @@
         }
       }
     },
+    "Choose which input this Mac is on." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择这台 Mac 使用的输入源。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請選擇這台 Mac 使用的輸入來源。"
+          }
+        }
+      }
+    },
     "Click the cup to turn Keep Awake on or off, right-click it for a time limit" : {
       "localizations" : {
         "zh-Hans" : {

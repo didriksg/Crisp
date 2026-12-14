@@ -638,7 +638,7 @@ private struct AdvancedInputPicker: View {
                 await service.refreshInput(display)
                 await service.readListIfNeeded(display)
             }
-            if service.markedByUser.contains(uuid) {
+            if service.offersChoosingAgain(for: display) {
                 LabeledContent("") {
                     Button("Choose Again") { service.forgetMark(for: display) }.buttonStyle(.link)
                 }
@@ -648,7 +648,11 @@ private struct AdvancedInputPicker: View {
 
     private var detail: Text {
         if let message { return Text(message).foregroundColor(.red) }
-        if service.macInput[uuid] == nil { return Text("Crisp could not read which input this Mac is on. Choose it once.") }
+        if service.macInput[uuid] == nil {
+            return service.markedByUser.contains(uuid)
+                ? Text("Choose which input this Mac is on.")
+                : Text("Crisp could not read which input this Mac is on. Choose it once.")
+        }
         if PhysicalDisplayToggleService.shared.wouldLeaveNoActiveDisplay(display.displayID) {
             return Text("This is the only display, so it stays connected while it shows the other input.")
         }
@@ -659,6 +663,7 @@ private struct AdvancedInputPicker: View {
         guard !pending, value != service.macInput[uuid] else { return }
         guard service.macInput[uuid] != nil else {
             service.mark(value, for: display)
+            message = nil
             return
         }
         pending = true
