@@ -33,10 +33,22 @@ final class AdvancedSettingsWindowController: NSWindowController, NSWindowDelega
         // A Dock icon and a Cmd-Tab entry while the window is open (Didrik, 2026-11-18): an
         // accessory app's window behind other apps could not be found again.
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate()
+        Self.activateIgnoringOtherApps()
         window?.makeKeyAndOrderFront(nil)
         // With keyboard navigation on, AppKit would ring the first switch at once.
         window?.makeFirstResponder(nil)
+    }
+
+    /// The window opens from the non-activating panel, so Crisp is not the active app, and
+    /// macOS 14's cooperative NSApp.activate() is refused: the window came up neither key
+    /// nor active, the Keyboard tab's recorder rows took no click and typed keys went to
+    /// the frontmost app. Through the runtime because the forcing call is deprecated and
+    /// warnings are errors.
+    private static func activateIgnoringOtherApps() {
+        let selector = NSSelectorFromString("activateIgnoringOtherApps:")
+        guard NSApp.responds(to: selector) else { NSApp.activate(); return }
+        typealias Activate = @convention(c) (NSApplication, Selector, Bool) -> Void
+        unsafeBitCast(NSApp.method(for: selector), to: Activate.self)(NSApp, selector, true)
     }
 
     private func makeWindow() -> NSWindow {
