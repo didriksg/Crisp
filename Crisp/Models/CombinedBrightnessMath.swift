@@ -21,16 +21,19 @@ enum CombinedBrightnessMath {
         displayMaxNits: Double?,
         referenceMaxNits: Double?
     ) -> Double {
-        guard maxBrightness.isFinite, maxBrightness > 0,
-              let displayMaxNits, displayMaxNits.isFinite, displayMaxNits > 0,
-              let referenceMaxNits, referenceMaxNits.isFinite, referenceMaxNits > 0,
-              maxBrightness <= 100.5 else {
-            return min(maxBrightness, max(0.0, combined / 100.0 * maxBrightness))
+        guard maxBrightness.isFinite, maxBrightness > 0, combined.isFinite else { return 0 }
+        // Combined 0...100% stays within the normal SDR range even when Extra Brightness
+        // expands display.maxBrightness past 100%, leaving the boost region to the
+        // display's own slider.
+        let sdrMax = min(maxBrightness, 100.0)
+        guard let displayMaxNits, displayMaxNits.isFinite, displayMaxNits > 0,
+              let referenceMaxNits, referenceMaxNits.isFinite, referenceMaxNits > 0 else {
+            return min(sdrMax, max(0.0, combined / 100.0 * sdrMax))
         }
         let fraction = targetNits(combined: combined, referenceMaxNits: referenceMaxNits)
             / displayMaxNits
         let percent = externalBrightness(forLuminanceFraction: fraction)
-        return min(maxBrightness, max(0.0, percent))
+        return min(sdrMax, max(0.0, percent))
     }
 
     static func controlValue(
@@ -39,13 +42,14 @@ enum CombinedBrightnessMath {
         displayMaxNits: Double?,
         referenceMaxNits: Double?
     ) -> Double {
-        guard brightness.isFinite, maxBrightness.isFinite, maxBrightness > 0,
-              let displayMaxNits, displayMaxNits.isFinite, displayMaxNits > 0,
-              let referenceMaxNits, referenceMaxNits.isFinite, referenceMaxNits > 0,
-              maxBrightness <= 100.5 else {
-            return min(100.0, max(0.0, brightness / maxBrightness * 100.0))
+        guard brightness.isFinite, maxBrightness.isFinite, maxBrightness > 0 else { return 0 }
+        let sdrMax = min(maxBrightness, 100.0)
+        let clampedBrightness = min(sdrMax, max(0.0, brightness))
+        guard let displayMaxNits, displayMaxNits.isFinite, displayMaxNits > 0,
+              let referenceMaxNits, referenceMaxNits.isFinite, referenceMaxNits > 0 else {
+            return min(100.0, max(0.0, clampedBrightness / sdrMax * 100.0))
         }
-        let fraction = externalLuminanceFraction(forBrightness: brightness)
+        let fraction = externalLuminanceFraction(forBrightness: clampedBrightness)
         let nits = fraction * displayMaxNits
         return min(100.0, max(0.0, nits / referenceMaxNits * 100.0))
     }
@@ -64,18 +68,18 @@ enum CombinedBrightnessMath {
         referenceMaxNits: Double?
     ) -> Double {
         guard maxBrightness.isFinite, maxBrightness > 0 else { return 0 }
-        let fraction: Double
+        let sdrMax = min(maxBrightness, 100.0)
         if let displayMaxNits, displayMaxNits.isFinite, displayMaxNits > 0,
            let referenceMaxNits, referenceMaxNits.isFinite, referenceMaxNits > 0 {
-            fraction = targetNits(combined: combined, referenceMaxNits: referenceMaxNits) / displayMaxNits
+            let fraction = targetNits(combined: combined, referenceMaxNits: referenceMaxNits) / displayMaxNits
             let percent = sqrt(min(1.0, max(0.0, fraction))) * 100.0
-            return min(maxBrightness, max(0.0, percent))
+            return min(sdrMax, max(0.0, percent))
         }
-        // No nits metadata: keep the route's curve on the display's own scale,
+        // No nits metadata: keep the route's curve on the display's own SDR scale,
         // like targetBrightness's proportional fallback.
         let proportional = combined.isFinite ? combined / 100.0 : 0
-        let percent = sqrt(min(1.0, max(0.0, proportional))) * maxBrightness
-        return min(maxBrightness, max(0.0, percent))
+        let percent = sqrt(min(1.0, max(0.0, proportional))) * sdrMax
+        return min(sdrMax, max(0.0, percent))
     }
 
     /// Forced-software counterpart of `controlValue`: brightness percent back
