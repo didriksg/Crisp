@@ -15,13 +15,7 @@ final class DisplayPresetService: ObservableObject, @unchecked Sendable {
         var id: Int { index }
     }
 
-    /// MPDisplayMgr instance; nil when MonitorPanel is unavailable.
-    private let manager: NSObject? = {
-        guard dlopen("/System/Library/PrivateFrameworks/MonitorPanel.framework/MonitorPanel", RTLD_LAZY) != nil,
-              let cls = NSClassFromString("MPDisplayMgr") as? NSObject.Type else { return nil }
-        // Drain MonitorPanel's temporaries here, as in BrightnessBoostService.
-        return autoreleasepool { cls.init() }
-    }()
+    private var manager: NSObject? { MonitorPanelManager.shared }
 
     private init() {}
 
