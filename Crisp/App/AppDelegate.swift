@@ -100,7 +100,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Route brightness keys to the display under the cursor, but only if
         // Accessibility is already granted: creating the tap surfaces the OS
         // prompt. New users opt in via the Brightness Keys toggle. (jv1b)
-        if AXIsProcessTrusted() {
+        // trustedSinceLaunch also makes the service here, so its launch read is at launch.
+        if BrightnessKeyService.shared.trustedSinceLaunch {
             BrightnessKeyService.shared.start()
         } else {
             // AXIsProcessTrusted() can read false right after launch even when

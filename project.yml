@@ -100,6 +100,7 @@ targets:
       - path: Crisp/Models/DebugReport.swift
       - path: Crisp/Models/KeepAwakeDuration.swift
       - path: Crisp/Models/OSDSegmentedLevel.swift
+      - path: Crisp/Models/KeyAccess.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.crisp.tests
