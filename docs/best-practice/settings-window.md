@@ -31,7 +31,7 @@ Today the panel takes key while Crisp is not active (`.nonactivatingPanel`, `mak
 Activation calls to try, in this order, and stop at the first that passes the live test:
 
 1. `NSApp.activate()`, called in the same click, before `makeKeyAndOrderFront(nil)`.
-2. `NSApp.activate(ignoringOtherApps: true)`. It keeps the policy and gives no warning today.
+2. `NSApp.activate(ignoringOtherApps: true)`. It keeps the policy and gives no warning today. Also chosen, on 2026-12-16 for Cmd-, (PR #338): on macOS 27.3 a click on the Settings row passed with step 1, but a key press in the nonactivating panel gives no activation, so with step 1 Crisp was in front for under a second and the window then went behind the previous app. With step 2 the window stayed in front.
 3. A titled `NSPanel` with `.nonactivatingPanel`, which takes key without app activation, as the menu panel does. This is a judgment, not tested.
 4. A temporary `.regular` activation policy while the window is open, which shows a Dock icon. This goes against the spec, so only on Didrik's word. Chosen on 2026-11-18: in the live test the row brought the window to the front, but once another app was clicked the window went behind it and there was no Dock icon or Cmd-Tab entry to get it back. Crisp now switches to `.regular` when the window opens and back to `.accessory` when it closes.
 
@@ -101,13 +101,13 @@ final class AdvancedSettingsWindow: NSWindow {
 }
 ```
 
-Cmd-,: a SwiftUI `App` installs a main menu with "Settings…" on Cmd-, even in an accessory app (seen on macOS 27 in the test below). While the new window makes Crisp active, Cmd-, would open the empty `Settings { EmptyView() }` window. The scene must stay, because the `App` body needs one, so replace its menu item: `Settings { EmptyView() }.commands { CommandGroup(replacing: .appSettings) {} }` (typechecked). The empty group removes the item. A group with a button that calls `show()` would make Cmd-, a second way in, which the spec does not allow today.
+Cmd-,: a SwiftUI `App` installs a main menu with "Settings…" on Cmd-, even in an accessory app (seen on macOS 27 in the test below). While the new window makes Crisp active, Cmd-, would open the empty `Settings { EmptyView() }` window. The scene must stay, because the `App` body needs one, so replace its menu item: `Settings { EmptyView() }.commands { CommandGroup(replacing: .appSettings) {} }` (typechecked). The empty group removes the item. Since 2026-12-16 the group holds a "Settings…" button on Cmd-, that opens the window, and the menu panel handles Cmd-, as well (PR #338).
 
 Shortcut recorders: the recorder stops on `.crispPanelDidClose`, on `.crispStopShortcutRecording` and on disappear. In the window, a panel close must not stop a recording, so the rows in the window ignore `.crispPanelDidClose`. Do not stop on resign key: the OSD banner takes key on hover.
 
 ## Live test (decides activation)
 
-Pass means all three are true after a real click on "Advanced Settings…" with another app in front: `NSApp.isActive`, `window.isKeyWindow`, and a shortcut records in the Keyboard tab. Run it several times from a desktop Space and from a full-screen Space, on macOS 27 on Didrik's Mac and on 14 and 15 in the tart VMs. Also check Cmd-W, that Cmd-, does nothing, and that closing the window during a recording leaves the existing hotkeys working. Not measured yet: all of this.
+Pass means all three are true after a real click on "Advanced Settings…" with another app in front: `NSApp.isActive`, `window.isKeyWindow`, and a shortcut records in the Keyboard tab. Run it several times from a desktop Space and from a full-screen Space, on macOS 27 on Didrik's Mac and on 14 and 15 in the tart VMs. Also check Cmd-W, that Cmd-, opens the window, and that closing the window during a recording leaves the existing hotkeys working. Not measured yet: all of this.
 
 ## Evidence on this Mac
 
