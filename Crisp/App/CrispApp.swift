@@ -13,7 +13,7 @@ struct CrispApp: App {
         Settings { EmptyView() }
             .commands {
                 CommandGroup(replacing: .appSettings) {
-                    Button("Settings…") {
+                    Button("Advanced Settings…") {
                         appDelegate.openAdvancedSettings()
                     }
                     .keyboardShortcut(",", modifiers: .command)
