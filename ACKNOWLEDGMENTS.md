@@ -56,6 +56,7 @@ SOFTWARE.
 - [@mistjs20](https://github.com/mistjs20) ([#347](https://github.com/didriksg/Crisp/pull/347))
 - [@pravashkarki](https://github.com/pravashkarki) ([#351](https://github.com/didriksg/Crisp/pull/351), [#350](https://github.com/didriksg/Crisp/pull/350))
 - [@itjun](https://github.com/itjun) ([#338](https://github.com/didriksg/Crisp/pull/338))
+- [@kud](https://github.com/kud) ([#361](https://github.com/didriksg/Crisp/pull/361))
 
 ## Translations
 
