@@ -33,7 +33,10 @@ final class AdvancedSettingsWindowController: NSWindowController, NSWindowDelega
         // A Dock icon and a Cmd-Tab entry while the window is open (Didrik, 2026-11-18): an
         // accessory app's window behind other apps could not be found again.
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate()
+        // Cmd-, from the nonactivating panel has no click activation token, so plain
+        // activate() leaves this window behind the previous app; ignoringOtherApps
+        // is the documented next step (docs/best-practice/settings-window.md).
+        NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
         // With keyboard navigation on, AppKit would ring the first switch at once.
         window?.makeFirstResponder(nil)
