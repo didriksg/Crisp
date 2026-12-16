@@ -29,7 +29,7 @@ targets:
         # Without an explicit MARKETING_VERSION the generated Info.plist omits
         # CFBundleShortVersionString and the app self-reports 1.0.0 forever,
         # which keeps the update banner visible even on the latest release.
-        MARKETING_VERSION: "1.8.1"
+        MARKETING_VERSION: "1.8.2"
         CURRENT_PROJECT_VERSION: "5"
         INFOPLIST_KEY_LSUIElement: true
         INFOPLIST_KEY_NSHumanReadableCopyright: "Crisp - Free & Open Source"
@@ -90,6 +90,7 @@ targets:
       - path: Crisp/Models/CrispControlModel.swift
       - path: Crisp/Models/BrightnessKeySteps.swift
       - path: Crisp/Models/ScreenCount.swift
+      - path: Crisp/Models/ReconnectableDisplays.swift
       - path: Crisp/Models/DDCVolumeMax.swift
       - path: Crisp/Models/VolumeKeyRouting.swift
       - path: Crisp/Models/EdgeCrossing.swift
@@ -102,6 +103,7 @@ targets:
       - path: Crisp/Models/DebugReport.swift
       - path: Crisp/Models/KeepAwakeDuration.swift
       - path: Crisp/Models/OSDSegmentedLevel.swift
+      - path: Crisp/Models/KeyAccess.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.crisp.tests

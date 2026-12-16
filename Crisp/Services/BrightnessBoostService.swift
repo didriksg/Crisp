@@ -12,12 +12,7 @@ import CoreGraphics
 final class BrightnessBoostService {
     static let shared = BrightnessBoostService()
 
-    /// MPDisplayMgr instance; nil when MonitorPanel is unavailable.
-    private let manager: NSObject? = {
-        guard dlopen("/System/Library/PrivateFrameworks/MonitorPanel.framework/MonitorPanel", RTLD_LAZY) != nil,
-              let cls = NSClassFromString("MPDisplayMgr") as? NSObject.Type else { return nil }
-        return cls.init()
-    }()
+    private var manager: NSObject? { MonitorPanelManager.shared }
 
     /// Animates DisplayInfo.maxBrightness for the slider range glide, and
     /// doubles as the disable-collapse animator's home (collapseAndDisable),

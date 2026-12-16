@@ -162,10 +162,17 @@ struct AdvancedKeyboardTab: View {
     @ObservedObject private var settings = SettingsService.shared
     @ObservedObject private var displayToggle = PhysicalDisplayToggleService.shared
     @EnvironmentObject var displayManager: DisplayManager
-    // Until Accessibility is granted the section asks for it (the panel asks too, so people
+    // Until the keys can work the section asks for access (the panel asks too, so people
     // who never open this window are asked); then it picks which displays the keys adjust.
-    // AXIsProcessTrusted() is not observable, so it is re-read when Crisp becomes active.
-    @State private var isTrusted = AXIsProcessTrusted()
+    // The access is not observable, so it is re-read when Crisp becomes active.
+    @State private var keyAccess = BrightnessKeyService.shared.access
+    /// The switch was turned on in this window: on macOS 27.3 the steps show under it.
+    @State private var requesting = BrightnessKeyService.shared.asked
+
+    private var splitPermissions: Bool {
+        if #available(macOS 27.3, *) { return true }
+        return false
+    }
 
     /// Externals with speaker volume, which the volume keys can drive.
     private var volumeDisplays: [DisplayInfo] {
@@ -175,7 +182,7 @@ struct AdvancedKeyboardTab: View {
     var body: some View {
         Form {
             Section {
-                if isTrusted {
+                if keyAccess == .full {
                     Picker("Brightness Keys", selection: $settings.brightnessKeyTarget) {
                         ForEach(BrightnessKeyTarget.allCases, id: \.self) { Text(targetName($0)).tag($0) }
                     }
@@ -212,13 +219,48 @@ struct AdvancedKeyboardTab: View {
                             ))
                         }
                     }
+                } else if keyAccess == .limited {
+                    // macOS 27.3 "Choose Apps": the tap is made but hears nothing (#365).
+                    CenteredRow(
+                        title: "Brightness and volume keys",
+                        // swiftlint:disable:next line_length - localized literal, splitting would change its catalog key
+                        detail: Text("Crisp was added with Choose Apps, which cannot reach the keys. In System & App Protection Override, remove Crisp with −, then add it again with Override System Protections.")
+                            .foregroundColor(.orange)
+                    ) {
+                        Button("Open System Settings") { BrightnessKeyService.openSettings() }
+                    }
                 } else {
                     // Also in the panel, which is where most people meet it.
                     CenteredToggle(
                         title: "Brightness and volume keys",
-                        detail: Text("Lets them control external displays. Needs Accessibility access once, no restart."),
-                        isOn: Binding(get: { false }, set: { if $0 { BrightnessKeyService.requestAccess() } })
+                        detail: splitPermissions
+                            ? Text("Lets them control external displays. Needs System & App Protection Override once, no restart.")
+                            : Text("Lets them control external displays. Needs Accessibility access once, no restart."),
+                        isOn: Binding(
+                            get: { splitPermissions && (requesting || keyAccess == .pending) },
+                            set: { on in
+                                requesting = on
+                                if on {
+                                    BrightnessKeyService.requestAccess()
+                                } else {
+                                    BrightnessKeyService.shared.asked = false
+                                }
+                            }
+                        )
                     )
+                    if splitPermissions && (requesting || keyAccess == .pending) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("To finish in System Settings:")
+                            Text("1. Click +, then choose Crisp under Recently Requested.")
+                            Text("2. Click Override System Protections, then OK on each row.")
+                            Text("Choose Apps does not work for the keys.")
+                                .foregroundStyle(.secondary)
+                            Button("Open System Settings") { BrightnessKeyService.openSettings() }
+                                .padding(.top, 2)
+                        }
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             Section("Keyboard Shortcuts") {
@@ -239,9 +281,13 @@ struct AdvancedKeyboardTab: View {
         }
         .formStyle(.grouped)
         .scrollDisabled(true)  // the window's scroll view scrolls; this one took the wheel
-        .onAppear { isTrusted = AXIsProcessTrusted() }
+        .onAppear {
+            keyAccess = BrightnessKeyService.shared.access
+            requesting = BrightnessKeyService.shared.asked
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            isTrusted = AXIsProcessTrusted()
+            keyAccess = BrightnessKeyService.shared.access
+            requesting = BrightnessKeyService.shared.asked
         }
         .frame(maxWidth: .infinity)  // the window sets the width, scroll bar included
     }

@@ -10,8 +10,19 @@ import os.log
 /// PanelCanvas (docs/panel-resize.md); the panel itself is just the shell.
 final class MenuPanel: NSPanel {
     var onCancel: (() -> Void)?
+    /// Cmd-, opens Advanced Settings (same path as the Settings row).
+    var onOpenSettings: (() -> Void)?
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { onCancel?() }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           event.charactersIgnoringModifiers == "," {
+            onOpenSettings?()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 @MainActor
@@ -100,7 +111,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Route brightness keys to the display under the cursor, but only if
         // Accessibility is already granted: creating the tap surfaces the OS
         // prompt. New users opt in via the Brightness Keys toggle. (jv1b)
-        if AXIsProcessTrusted() {
+        // trustedSinceLaunch also makes the service here, so its launch read is at launch.
+        if BrightnessKeyService.shared.trustedSinceLaunch {
             BrightnessKeyService.shared.start()
         } else {
             // AXIsProcessTrusted() can read false right after launch even when
@@ -257,6 +269,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if display.isBuiltin || autoBrightnessOn { continue }
             Task { await BrightnessService.shared.refreshBrightness(for: display) }
         }
+    }
+
+    // Here, not in SettingsView: the panel builds that view only once Settings opens.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        BrightnessKeyService.shared.startIfTrusted()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -650,7 +667,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             blocks.append(detail("dmid", isOpen: detailOpen) {
                 DetailMiddleBlock(display: display)
             })
-            blocks.append(detail("dinput-head", isOpen: detailOpen, live: true) {
+            // Eager: its view records this Mac's input over DDC at launch and each open.
+            blocks.append(detailBlock("dinput-head-\(uuid)", isOpen: detailOpen, live: true, eager: true) {
                 InputHeadBlock(display: display, state: state)
             })
             blocks.append(detail("dinput-body", isOpen: {
@@ -731,10 +749,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         blocks.append(block("settingsrows", isOpen: { state.showSettings }) {
             // The panel stays open on a click inside it and sits above normal windows,
             // so close it first.
-            SettingsView(openAdvancedSettings: { [weak self] in
-                self?.closePanel()
-                self?.advancedSettings.show()
-            })
+            SettingsView(openAdvancedSettings: { [weak self] in self?.openAdvancedSettings() })
             .padding(.leading, 8)
         })
         blocks.append(block("update") { UpdateBlockView() })
@@ -928,6 +943,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // toggle) on every open; the panel content mounts once, so their .onAppear
         // won't re-fire here.
         NotificationCenter.default.post(name: .crispPanelDidOpen, object: nil)
+        BrightnessKeyService.shared.startIfTrusted()
 
         // Re-probes DDC volume for externals that haven't answered yet: the
         // connect-time probe can land in the post-link-training garbage window,
@@ -1023,8 +1039,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 extension AppDelegate {
     /// One block of the expanded display detail: indented, on the shaded band.
     private func detailBlock<V: View>(_ id: String, isOpen: @escaping () -> Bool, live: Bool,
+                                      eager: Bool = false,
                                       @ViewBuilder _ content: () -> V) -> PanelBlock {
-        let b = PanelBlock(id: id, host: hostPanelBlock(id) { content().padding(.leading, 4) }, isOpen: isOpen)
+        let b = PanelBlock(id: id, host: hostPanelBlock(id, eager: eager) { content().padding(.leading, 4) },
+                           isOpen: isOpen)
         b.banded = true
         b.liveInFlight = live
         return b
@@ -1061,13 +1079,18 @@ extension AppDelegate {
         ]
     }
 
-    private func hostPanelBlock<V: View>(_ id: String, @ViewBuilder _ content: () -> V) -> NSView {
-        let h = CountedHostingView(rootView: AnyView(
+    /// The content waits in `pending` until the block first opens (PanelCanvas builds
+    /// it then), unless `eager`: a block whose view does work while closed.
+    private func hostPanelBlock<V: View>(_ id: String, eager: Bool = false,
+                                         @ViewBuilder _ content: () -> V) -> NSView {
+        let root = AnyView(
             BlockHost(onHeight: { [weak self] h in self?.canvas.contentChanged(id, height: h) }) {
                 content()
             }
             .environmentObject(displayManager)
-        ))
+        )
+        let h = CountedHostingView(rootView: eager ? root : AnyView(EmptyView()))
+        if !eager { h.pending = root }
         // Blocks near the window's edges otherwise get a phantom safe-area
         // inset, misplacing clicks. See docs/panel-resize.md (failure map #9).
         h.safeAreaRegions = []
@@ -1104,7 +1127,19 @@ extension AppDelegate {
         p.collectionBehavior = [.stationary, .ignoresCycle, .canJoinAllSpaces, .fullScreenAuxiliary]
         p.delegate = self
         p.onCancel = { [weak self] in self?.closePanel() }
+        p.onOpenSettings = { [weak self] in self?.openAdvancedSettings() }
         return p
+    }
+
+    /// Closes the panel (if open) and shows Advanced Settings. Used by the Settings
+    /// row, Cmd-, on the panel, and the app menu Settings item.
+    func openAdvancedSettings() {
+        closePanel()
+        // Finish the key-equivalent / click before activating: doing it in the same
+        // turn from the nonactivating panel can leave the settings window behind.
+        DispatchQueue.main.async { [weak self] in
+            self?.advancedSettings.show()
+        }
     }
 
     /// After a wake, the panel that sat at alpha 0 through the display sleep can
