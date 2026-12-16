@@ -6,6 +6,42 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Crisp</title>
         <item>
+            <title>1.8.2</title>
+            <pubDate>Mon, 14 Dec 2026 01:25:49 +0100</pubDate>
+            <link>https://github.com/didriksg/Crisp/releases</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/didriksg/Crisp/releases</sparkle:fullReleaseNotesLink>
+            <sparkle:version>1.8.2</sparkle:version>
+            <sparkle:shortVersionString>1.8.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[Crisp 1.8.2 brings back the Reconnect row on M1 and M2 Macs, and Crisp now uses less than half the memory it did at launch.
+
+## Fixed
+
+- On M1 and M2 Macs, a display you disconnect keeps its Reconnect row and its connection switch in the panel. Since 1.8.0 they disappeared on these Macs, and since Crisp turns a disconnected display off again at launch and when you plug it back in, the only way back was `crispctl display connect`. (#339, #347)
+- Crisp uses much less memory. At launch it kept about 44 MB of temporary data from macOS's display list for as long as it ran, and it built every section of the panel, including the ones you hadn't opened. Now it frees that data at once and builds a section the first time you open it. On my Mac, Crisp now uses about 50 MB after launch instead of about 115 MB. (#356, #358)
+- Crisp starts about half a second sooner, because it no longer loads macOS's display manager twice. (#357)
+- In the virtual display editor, a custom size you type is kept when you close the window or pick another display, as if you had pressed Return. (#351)
+
+## New
+
+- 5120×2880 (5K) is in the virtual display sizes. With Start in HiDPI it makes a sharp virtual display that looks like 2560 × 1440. (#350)
+
+## Changed
+
+- The switch that asks for Accessibility access is now called Brightness and volume keys, since the volume keys need that access too. (#340)
+
+## Contributors
+
+- @mistjs20: the Reconnect row on M1 and M2 Macs (#347), building on @habibhqwork's diagnosis in #343
+- @pravashkarki: a typed virtual display size that stays (#351) and 5K virtual displays (#350)
+
+## Supporting Crisp
+
+Crisp is free and always will be. The nicest thank-you costs nothing: star the repo or tell a friend. If you'd like to help cover the $99/year Apple fee that keeps every build signed and notarized, there's [GitHub Sponsors](https://github.com/sponsors/didriksg), [Ko-fi](https://ko-fi.com/didriksg), or [Afdian (爱发电)](https://ifdian.net/a/didriksg). Thank you @rebelvg, @kuldipmaharjan, @arnor-ingthorsson, @BarryBarrywu, @goldmann and @whatabeautifulmemory for chipping in toward keeping Crisp signed and notarized.
+]]></description>
+            <enclosure url="https://github.com/didriksg/Crisp/releases/download/v1.8.2/Crisp.dmg" length="6130345" type="application/octet-stream" sparkle:edSignature="7eNX0DUZxAdU6KymOY5KEOAauqHMcUDxhhyULXB9HHjzJV/fWYtbmVg/cdv2IVwv0H4VfBp0nuTB6uDpCzJZAg=="/>
+        </item>
+        <item>
             <title>1.8.1</title>
             <pubDate>Wed, 02 Dec 2026 01:45:09 +0100</pubDate>
             <link>https://github.com/didriksg/Crisp/releases</link>
@@ -160,45 +196,9 @@ Crisp is free and always will be. The nicest thank-you costs nothing: star the r
 ]]></description>
             <enclosure url="https://github.com/didriksg/Crisp/releases/download/v1.8.0/Crisp.dmg" length="6120433" type="application/octet-stream" sparkle:edSignature="4S7jrShs9DmRYiU96iA4uE6RqKrx74AOVcIK0D08rL/4opC0Ls5GT6nlIgDg01E+K00JaNZEKfZEOzhi1A4CAQ=="/>
         </item>
-        <item>
-            <title>1.7.1</title>
-            <pubDate>Sun, 11 Oct 2026 02:13:54 +0200</pubDate>
-            <link>https://github.com/didriksg/Crisp/releases</link>
-            <sparkle:fullReleaseNotesLink>https://github.com/didriksg/Crisp/releases</sparkle:fullReleaseNotesLink>
-            <sparkle:version>1.7.1</sparkle:version>
-            <sparkle:shortVersionString>1.7.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[Crisp 1.7.1 makes the HiDPI and Smooth Scaling override install safer, adds connection switches on the display rows, lets presets turn displays on and off, and fixes a few things around disconnects, wakes and presets.
-
-## Security
-
-- The override file used to wait in your temp folder while the admin prompt was open, and the prompt then copied it into the system folder. A program already running as you could have swapped it in that moment. Crisp now writes it inside the protected system folder. This was found in code review, it needs something already running on your Mac, and I know of no case where it was used. (#214)
-
-## New
-
-- **Connection switches.** Settings > Show Connection Switches puts a switch on each display row in the panel, where the chevron is. Turning it off disconnects the display, which stays in the list with its switch off so you can turn it back on from there. The switch is hidden on your last screen. It's off by default. (#103)
-- **Presets can turn displays on and off.** Turn on the new Connection switch when you save a preset and it remembers which displays are off. Applying the preset disconnects or reconnects them before the other settings. A preset's disconnect ends when you undock, so unlike Auto-Disconnect it won't come back by itself at the next dock. (#211)
-
-## Fixed
-
-- Right after a wake, the blackout rescue waits about six seconds for a monitor coming out of deep standby, instead of one, so the built-in no longer comes back on too early. (#168)
-- Clicking the checked preset, or pressing its shortcut, applies it again. After a change made outside Crisp, such as an arrangement change in System Settings, the click did nothing. (#212)
-- Two disconnects started at nearly the same moment can no longer both pass the check that keeps one screen on, which left every screen dark.
-- A disconnect or reconnect that macOS finishes after Crisp has stopped waiting for it now ends right: a late disconnect keeps its Reconnect row, and a late reconnect is no longer switched back off.
-
-## Contributors
-
-- @andrewfoster: the safer HiDPI override install (#214)
-
-## Supporting Crisp
-
-Crisp is free and always will be. The nicest thank-you costs nothing: star the repo or tell a friend. If you'd like to help cover the $99/year Apple fee that keeps every build signed and notarized, there's [GitHub Sponsors](https://github.com/sponsors/didriksg), [Ko-fi](https://ko-fi.com/didriksg), or [Afdian (爱发电)](https://ifdian.net/a/didriksg). Thank you @rebelvg, @kuldipmaharjan, @arnor-ingthorsson and @BarryBarrywu for chipping in toward keeping Crisp signed and notarized.
-]]></description>
-            <enclosure url="https://github.com/didriksg/Crisp/releases/download/v1.7.1/Crisp.dmg" length="5140511" type="application/octet-stream" sparkle:edSignature="NDLGOkIr/Cja2dpW9weF6brkswGsZCQMTDqSX8wrXz7HkwlSzg+rNZtj2fRVWsNYN8FuRxmLSW2J5eDXRtMzDw=="/>
-        </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: Xw5dF1H78rw2+XLbcJ6QdbNSof+/i3bIgLUDB4K1Qf3EvsnNxPCcmnvz0flsNTe6023t8ElDBtp7RHIgVWjtAg==
-length: 24656
+edSignature: mrYYSwc1CXVy3nRQlJ9GJ3PVyYY1g52xqoxrgbf01se9c3bmgKFAZz+bneKo8a1a1JMKQlZF2K/p/O7jgVIVBw==
+length: 24188
 -->

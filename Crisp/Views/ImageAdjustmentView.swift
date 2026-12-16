@@ -120,7 +120,8 @@ struct ImageAdjustmentView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
         }
-        .onChange(of: isExpanded) { _, expanded in
+        // initial: the panel builds this view only when it first opens, already expanded.
+        .onChange(of: isExpanded, initial: true) { _, expanded in
             // Re-apply so the display matches the UI; no-ops while paused.
             if expanded && !current.isNeutral { GammaService.shared.apply(current, for: display.displayID) }
         }

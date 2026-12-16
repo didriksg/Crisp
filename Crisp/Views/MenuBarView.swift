@@ -467,9 +467,9 @@ struct SettingsView: View {
     // SettingsView stays mounted across panel opens, so expansion state must be reset
     // explicitly on close like every other section.
     @State private var showSupport = false
-    // AXIsProcessTrusted() isn't observable, so re-read it on every open (below) or the
+    // The key access isn't observable, so re-read it on every open (below) or the
     // section shows stale state after the user grants/revokes in System Settings. (vx44)
-    @State private var isTrusted = AXIsProcessTrusted()
+    @State private var keyAccess = BrightnessKeyService.shared.access
     @EnvironmentObject var displayManager: DisplayManager
     /// Closes the panel and opens the Advanced Settings window (AppDelegate).
     let openAdvancedSettings: () -> Void
@@ -480,30 +480,88 @@ struct SettingsView: View {
         }
     }
 
-    /// Opt-in control for brightness-key redirection, shown only while Accessibility is
-    /// missing: the in-context trigger for the native trust prompt (nothing is requested
-    /// at launch). On grant the parent hides it. (b00d.1, jv1b)
+    /// Opt-in control for brightness-key redirection, shown only while the keys can't
+    /// work: the in-context trigger for the native trust prompt (nothing is requested
+    /// at launch). On grant the parent hides it. (b00d.1, jv1b) On macOS 27.3 the
+    /// grant takes steps in System Settings, so they show under the switch until the
+    /// keys work, and a "Choose Apps" grant gets a warning with the fix (#365).
     private struct BrightnessKeysPermissionNotice: View {
+        let access: KeyAccess
         // ponytail: local intent so the switch animates on tap; harmless if denied.
-        @State private var requesting = false
+        @State private var requesting = BrightnessKeyService.shared.asked
+
+        private var splitPermissions: Bool {
+            if #available(macOS 27.3, *) { return true }
+            return false
+        }
+
+        private var isOn: Bool { requesting || access == .pending }
 
         var body: some View {
+            if access == .limited {
+                limitedNotice
+            } else {
+                askRow
+            }
+        }
+
+        private var limitedNotice: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    MenuItemIcon(systemName: "exclamationmark", color: .orange)
+                        .accessibilityHidden(true)
+                    Text("Brightness and volume keys")
+                        .font(.body)
+                    Spacer()
+                }
+                // swiftlint:disable:next line_length - localized literal, splitting would change its catalog key
+                Text("Crisp was added with Choose Apps, which cannot reach the keys. In System & App Protection Override, remove Crisp with −, then add it again with Override System Protections.")
+                    .font(.caption)
+                    .foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Open System Settings") { BrightnessKeyService.openSettings() }
+                    .controlSize(.small)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+        }
+
+        private var steps: some View {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("To finish in System Settings:")
+                Text("1. Click +, then choose Crisp under Recently Requested.")
+                Text("2. Click Override System Protections, then OK on each row.")
+                Text("Choose Apps does not work for the keys.")
+                    .foregroundColor(.secondary)
+                Button("Open System Settings") { BrightnessKeyService.openSettings() }
+                    .controlSize(.small)
+                    .padding(.top, 2)
+            }
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        }
+
+        private var askRow: some View {
             VStack(alignment: .leading, spacing: 6) {
                 Toggle(isOn: Binding(
-                    get: { requesting },
+                    get: { isOn },
                     set: { on in
                         requesting = on
                         if on {
                             BrightnessKeyService.requestAccess()
                         } else {
+                            BrightnessKeyService.shared.asked = false
                             BrightnessKeyService.shared.stop()
                         }
                     }
                 )) {
                     HStack(spacing: 8) {
-                        MenuItemIcon(systemName: "keyboard", color: .accentColor, active: requesting)
+                        MenuItemIcon(systemName: "keyboard", color: .accentColor, active: isOn)
                             .accessibilityHidden(true)
-                        Text("Use brightness keys on external displays")
+                        Text("Brightness and volume keys")
                             .font(.body)
                         Spacer()
                     }
@@ -511,17 +569,31 @@ struct SettingsView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
-                // swiftlint:disable:next line_length - localized literal, splitting would change its catalog key
-                Text("Brightness keys need Accessibility access to redirect them to external displays. Grant it once and they start working, no restart.")
+                if splitPermissions && isOn {
+                    steps
+                } else {
+                    Group {
+                        if splitPermissions {
+                            Text("Lets them control external displays. Needs System & App Protection Override once, no restart.")
+                        } else {
+                            Text("Lets them control external displays. Needs Accessibility access once, no restart.")
+                        }
+                    }
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 // Returning from System Settings without granting: un-stick the toggle.
-                if !AXIsProcessTrusted() { requesting = false }
+                // Not on 27.3, where the steps under it are what the user comes back for.
+                if !splitPermissions && !AXIsProcessTrusted() { requesting = false }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidOpen)) { _ in
+                // The switch may have been turned on or off in the Keyboard tab.
+                if splitPermissions { requesting = BrightnessKeyService.shared.asked }
             }
         }
     }
@@ -576,11 +648,11 @@ struct SettingsView: View {
                 .padding(.vertical, 3)
             }
 
-            // Asks for Accessibility while it is missing: without it the brightness keys only
+            // Asks for access while the keys can't work: without it the brightness keys only
             // reach the built-in, so the ask stays where everyone sees it. Which displays the
             // keys adjust, once granted, is set in Advanced Settings > Keyboard.
-            if !isTrusted {
-                BrightnessKeysPermissionNotice()
+            if keyAccess != .full {
+                BrightnessKeysPermissionNotice(access: keyAccess)
             }
 
             AdvancedSettingsRow(action: openAdvancedSettings)
@@ -598,16 +670,12 @@ struct SettingsView: View {
         }
         .padding(.vertical, 6)
         .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidOpen)) { _ in
-            isTrusted = AXIsProcessTrusted()  // vx44, see isTrusted's declaration above
-            // Re-arm whenever trust is effective, not only at launch: after an upgrade the
-            // launch-time check can read false while macOS re-validates the bundle. start() is idempotent.
-            if isTrusted { BrightnessKeyService.shared.start() }
+            keyAccess = BrightnessKeyService.shared.access  // vx44, see keyAccess's declaration above
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // Also refresh on reactivate, so the notice goes away after a grant without
             // closing and reopening the panel.
-            isTrusted = AXIsProcessTrusted()
-            if isTrusted { BrightnessKeyService.shared.start() }
+            keyAccess = BrightnessKeyService.shared.access
         }
         .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidClose)) { _ in
             showSupport = false

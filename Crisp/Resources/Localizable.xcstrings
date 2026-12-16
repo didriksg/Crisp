@@ -1546,18 +1546,130 @@
         }
       }
     },
-    "Brightness keys need Accessibility access to redirect them to external displays. Grant it once and they start working, no restart." : {
+    "Lets them control external displays. Needs Accessibility access once, no restart." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "亮度键需要辅助功能权限才能重定向到外接显示器。授权一次即可使用，无需重启。"
+            "value" : "让它们控制外接显示器。只需授予一次辅助功能权限，无需重启。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "亮度鍵需要輔助使用權限才能重新導向到外接顯示器。授權一次即可使用，無需重新開機。"
+            "value" : "讓它們控制外接顯示器。只需授予一次輔助使用權限，無需重新開機。"
+          }
+        }
+      }
+    },
+    "Lets them control external displays. Needs System & App Protection Override once, no restart." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让它们控制外接显示器。只需授予一次“系统与App保护覆盖”权限，无需重启。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓它們控制外接顯示器。只需授予一次「覆蓋系統與App防護」權限，無需重新開機。"
+          }
+        }
+      }
+    },
+    "To finish in System Settings:" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“系统设置”中完成："
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「系統設定」中完成："
+          }
+        }
+      }
+    },
+    "1. Click +, then choose Crisp under Recently Requested." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. 点按 +，然后在“最近请求”下选取 Crisp。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. 按一下 +，然後在「最近要求」下方選擇 Crisp。"
+          }
+        }
+      }
+    },
+    "2. Click Override System Protections, then OK on each row." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2. 点按“覆盖系统保护”，然后在每一行点按“好”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2. 按一下「覆蓋系統防護」，然後在每一列按一下「好」。"
+          }
+        }
+      }
+    },
+    "Choose Apps does not work for the keys." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“选取App”对这些按键不起作用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「選擇App」對這些按鍵無效。"
+          }
+        }
+      }
+    },
+    "Open System Settings" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开系统设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開系統設定"
+          }
+        }
+      }
+    },
+    "Crisp was added with Choose Apps, which cannot reach the keys. In System & App Protection Override, remove Crisp with −, then add it again with Override System Protections." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crisp 是通过“选取App”添加的，无法接收这些按键。请在“系统与App保护覆盖”中用 − 移除 Crisp，然后通过“覆盖系统保护”重新添加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crisp 是透過「選擇App」加入的，無法接收這些按鍵。請在「覆蓋系統與App防護」中以 − 移除 Crisp，然後透過「覆蓋系統防護」重新加入。"
           }
         }
       }
@@ -4658,18 +4770,18 @@
         }
       }
     },
-    "Presses the volume keys for the selected sound output. Needs Accessibility, like the brightness keys." : {
+    "Presses the volume keys for the selected sound output. Needs the same access as the brightness keys." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "为所选的声音输出按下音量键。与亮度键一样需要辅助功能权限。"
+            "value" : "为所选的声音输出按下音量键。需要与亮度键相同的权限。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "為所選的聲音輸出按下音量鍵。與亮度鍵一樣需要輔助使用權限。"
+            "value" : "為所選的聲音輸出按下音量鍵。需要與亮度鍵相同的權限。"
           }
         }
       }
@@ -5079,18 +5191,18 @@
         }
       }
     },
-    "Use brightness keys on external displays" : {
+    "Brightness and volume keys" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用亮度键控制外接显示器"
+            "value" : "亮度键和音量键"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用亮度鍵控制外接顯示器"
+            "value" : "亮度鍵和音量鍵"
           }
         }
       }

@@ -41,6 +41,26 @@ final class BrightnessKeyService: @unchecked Sendable {
     /// waits rearmSettleDelay past this before re-arming, to avoid the freeze
     /// a re-arm during an unresolved revoke causes. (kome)
     private var disabledAt: TimeInterval = 0
+    /// The current tap has received an event. On macOS 27.3 a tap made under a
+    /// "Choose Apps" grant never does (see KeyAccess).
+    private var heardEvent = false
+    /// Read once when the service is made at launch; false from the first time
+    /// trust drops, so a later grant is not judged by a stale launch answer.
+    private(set) var trustedSinceLaunch = AXIsProcessTrusted()
+    /// The user turned the keys switch on this session, in the panel or the
+    /// Keyboard tab, so on macOS 27.3 both show the steps until the keys work.
+    var asked = false
+
+    /// How far the keys can work, for the permission rows in the panel and the
+    /// Keyboard tab.
+    var access: KeyAccess {
+        var split = false
+        if #available(macOS 27.3, *) { split = true }
+        return .resolve(
+            splitPermissions: split, axTrusted: AXIsProcessTrusted(),
+            postAccess: split && CGPreflightPostEventAccess(),
+            heardEvent: heardEvent, trustedSinceLaunch: trustedSinceLaunch)
+    }
 
     // MARK: - NX Media Key Constants
     // `nonisolated` (immutable Sendable constants) so the nonisolated tap
@@ -63,6 +83,12 @@ final class BrightnessKeyService: @unchecked Sendable {
     private nonisolated static let log = Logger(subsystem: "com.crisp.app", category: "keys")
 
     // MARK: - Start / Stop
+
+    /// Starts the tap whenever trust is effective, not only at launch: after an upgrade
+    /// the launch-time check can read false while macOS re-validates the bundle (vx44).
+    func startIfTrusted() {
+        if AXIsProcessTrusted() { start() }
+    }
 
     /// Installs the event tap. Requires Accessibility permissions.
     /// Safe to call multiple times, a running tap will not be re-created.
@@ -103,6 +129,7 @@ final class BrightnessKeyService: @unchecked Sendable {
 
         self.eventTap = tap
         self.runLoopSource = source
+        heardEvent = false
         stopRetrying()
         startTrustWatchdog()
         Self.log.notice("key tap armed")
@@ -162,6 +189,12 @@ final class BrightnessKeyService: @unchecked Sendable {
     /// disabledAt is 0 on the initial grant flow, so this arms immediately then.
     private func armIfSettled() {
         guard ProcessInfo.processInfo.systemUptime - disabledAt >= Self.rearmSettleDelay else { return }
+        let trusted = AXIsProcessTrusted()
+        // A removal can disable the tap before the watchdog sees trust drop.
+        if !trusted { trustedSinceLaunch = false }
+        // On macOS 27.3 a "Choose Apps" grant with no app set to Always lets the tap be
+        // made while trust reads false; the watchdog then tears it down, every 4 s.
+        if #available(macOS 27.3, *), !trusted { return }
         start()
     }
 
@@ -192,6 +225,7 @@ final class BrightnessKeyService: @unchecked Sendable {
             MainActor.assumeIsolated {
                 guard self.eventTap != nil, !AXIsProcessTrusted() else { return }
                 Self.log.notice("Accessibility trust dropped, tearing the key tap down")
+                self.trustedSinceLaunch = false
                 self.disabledAt = ProcessInfo.processInfo.systemUptime
                 self.stop()
                 self.retryUntilArmed()
@@ -231,6 +265,14 @@ final class BrightnessKeyService: @unchecked Sendable {
                 }
             }
             return Unmanaged.passUnretained(event)
+        }
+
+        // Any event proves the tap is live, which a "Choose Apps" grant on 27.3 never gives.
+        MainActor.assumeIsolated {
+            if !self.heardEvent {
+                self.heardEvent = true
+                Self.log.notice("key tap heard its first event")
+            }
         }
 
         // Fallback: raw keyDown for brightness (144/145). In clamshell mode macOS can suppress
@@ -461,10 +503,19 @@ extension BrightnessKeyService {
     /// System Settings pane, since the one-shot prompt may already be gone. Nothing is
     /// asked at launch; the panel's Settings and Advanced Settings > Keyboard call this.
     static func requestAccess() {
+        shared.asked = true
         shared.start()
         // kAXTrustedCheckOptionPrompt is a global var in the Command Line Tools SDK;
         // name the key outright rather than string-literal it.
+        // On macOS 27.3 this shows no dialog, but it puts Crisp under + > Recently
+        // Requested in System & App Protection Override.
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        openSettings()
+    }
+
+    /// Privacy & Security > Accessibility, which macOS 27.3 renamed System & App
+    /// Protection Override (the anchor still lands there).
+    static func openSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }

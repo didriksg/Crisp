@@ -111,7 +111,12 @@ Every rule, with the observation that forced it:
 6. **Pre-paint every block during warm-up.** Rows that have never been drawn
    paint their first reveal a frame late (a flash of empty glass). The
    invisible warm-up grows the window, opens all sections off screen, forces
-   one display pass, then closes them.
+   one display pass, then closes them. Since December 2026 a closed block is
+   built only when it first opens (the closed sections held about 26 MB of a
+   43 MB heap), so the warm-up paints the open blocks, and a block built at a
+   click gets one display pass at full size inside its 0-height clip before
+   the spring starts (`buildOpenedBlocks`). Checked by eye on every expanding
+   row on 2026-12-14: no late paint.
 7. **Capture animation targets at animate start.** Per-tick math must never
    read live block targets: a mid-flight toggle flips them synchronously, and
    interpolating toward a new target with the old progress teleports the block
