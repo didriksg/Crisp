@@ -429,6 +429,22 @@
         }
       }
     },
+    "Choose Again…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新选择…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新選擇…"
+          }
+        }
+      }
+    },
     "Choose which input this Mac is on." : {
       "localizations" : {
         "zh-Hans" : {
