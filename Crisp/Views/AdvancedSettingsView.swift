@@ -10,6 +10,7 @@ import SwiftUI
 struct AdvancedGeneralTab: View {
     @ObservedObject private var settings = SettingsService.shared
     @ObservedObject private var autoBrightness = AutoBrightnessService.shared
+    @ObservedObject private var menuBarIcon = MenuBarIconVisibility.shared
     @EnvironmentObject var displayManager: DisplayManager
     @State private var cliInstalled = CrispctlInstaller.isInstalled
 
@@ -55,6 +56,14 @@ struct AdvancedGeneralTab: View {
                         settings.launchAtLogin = LaunchService.shared.isEnabled
                     }
                 ))
+                if menuBarIcon.isVisible {
+                    Toggle("Show in Menu Bar", isOn: $menuBarIcon.isVisible)
+                } else {
+                    // The friendly nudge while the icon is hidden, by this switch or by macOS.
+                    CenteredToggle(title: "Show in Menu Bar",
+                                   detail: Text("Crisp works from the menu bar, one click from your displays."),
+                                   isOn: $menuBarIcon.isVisible)
+                }
             }
             Section("Brightness") {
                 if showsAutoBrightness {
@@ -750,6 +759,22 @@ private struct CenteredToggle: View {
     var body: some View {
         CenteredRow(title: title, detail: detail) {
             Toggle(title, isOn: $isOn).labelsHidden()
+        }
+    }
+}
+
+/// Crisp's menu bar icon on or off. AppKit keeps the state, and macOS's own Menu Bar
+/// hide sets the same flag (measured on macOS 27.3), so Crisp keeps no setting of its own.
+/// With the icon hidden, opening Crisp again shows Advanced Settings (#345).
+@MainActor final class MenuBarIconVisibility: ObservableObject {
+    static let shared = MenuBarIconVisibility()
+    weak var item: NSStatusItem?
+
+    var isVisible: Bool {
+        get { item?.isVisible ?? true }
+        set {
+            objectWillChange.send()
+            item?.isVisible = newValue
         }
     }
 }

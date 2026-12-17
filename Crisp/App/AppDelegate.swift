@@ -373,6 +373,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return nil
         }
         statusItem = item
+        MenuBarIconVisibility.shared.item = item
         #if compiler(>=6.4)
         if #available(macOS 27.0, *) { item.expandedInterfaceDelegate = self }
         #endif
