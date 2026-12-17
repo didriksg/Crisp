@@ -701,22 +701,6 @@
         }
       }
     },
-    "Keep Awake in Menu Bar" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在菜单栏中显示防止睡眠"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在選單列中顯示防止睡眠"
-          }
-        }
-      }
-    },
     "Keep Awake until %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3323,6 +3307,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Crisp 在選單列中使用，按一下即可調整顯示器。"
+          }
+        }
+      }
+    },
+    "Keep Displays On" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持显示器开启"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持顯示器開啟"
+          }
+        }
+      }
+    },
+    "Off, the Mac stays awake and the displays still sleep on their normal timer" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭时，Mac 保持唤醒，显示器仍按正常时间进入睡眠"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉時，Mac 保持喚醒，顯示器仍依一般時間進入睡眠"
           }
         }
       }
