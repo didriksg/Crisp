@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import CoreGraphics
+import ColorSync
 import IOKit
 import IOKit.i2c
 import IOKit.graphics
@@ -236,6 +237,7 @@ final class DDCService: ObservableObject, @unchecked Sendable {
     /// Finds and caches the IOAVService for a display; nil for built-ins or displays
     /// with no AV path. Matching strategy: see buildAVServiceMapByProximity.
     private func findAVService(for displayID: CGDirectDisplayID) -> IOAVService? {
+        if Self.isOff(displayID) { return nil }
         // Fast path: return cached service if present, or a recent miss as nil.
         avServiceLock.lock()
         if let cached = avServiceCache[displayID] {
@@ -439,6 +441,7 @@ final class DDCService: ObservableObject, @unchecked Sendable {
     /// Finds the IOFramebuffer service for a given external display.
     /// Returns a retained io_service_t, caller must IOObjectRelease.
     private func framebufferService(for displayID: CGDirectDisplayID) -> io_service_t? {
+        if Self.isOff(displayID) { return nil }
         // Strategy 1: Use CGDisplayIOServicePort (deprecated but functional on macOS 15)
         let servicePort = CGDisplayIOServicePort(displayID)
         if servicePort != MACH_PORT_NULL && servicePort != 0 {
@@ -504,6 +507,7 @@ final class DDCService: ObservableObject, @unchecked Sendable {
     /// Synchronous DDC write (VCP Set). Returns true on success.
     /// On ARM64 uses the IOAVService path; on x86_64 uses the IOFramebuffer I2C path.
     private func writeSynchronous(displayID: CGDirectDisplayID, command: UInt8, value: UInt16) -> Bool {
+        if Self.isOff(displayID) { return false }
         let start = DispatchTime.now()
         defer {
             let ms = Self.millisSince(start)
@@ -545,6 +549,7 @@ final class DDCService: ObservableObject, @unchecked Sendable {
         displayID: CGDirectDisplayID,
         command: UInt8
     ) -> (current: UInt16, max: UInt16)? {
+        if Self.isOff(displayID) { return nil }
         var quarantineExpired = false
         let quarantined = readStateLock.withLock { () -> Bool in
             guard let until = readQuarantineUntil[displayID] else { return false }
@@ -760,69 +765,6 @@ final class DDCService: ObservableObject, @unchecked Sendable {
         return release
     }
 
-    // MARK: - Public Async API (with retry)
-
-    /// Asynchronously write a VCP value, retrying up to 3 times.
-    /// Invalidates the cache for the written VCP code on success.
-    func writeAsync(
-        displayID: CGDirectDisplayID,
-        command: UInt8,
-        value: UInt16,
-        completion: (@Sendable (Bool) -> Void)? = nil
-    ) {
-        operationQueues.queue(for: displayID).async {
-            for attempt in 0..<3 {
-                if self.writeSynchronous(displayID: displayID, command: command, value: value) {
-                    // Invalidate cached value so next read reflects the new setting.
-                    self.cacheLock.lock()
-                    self.vcpCache[displayID]?[command] = nil
-                    self.cacheLock.unlock()
-                    Self.log.debug("write \(Self.hex(command), privacy: .public)=\(value, privacy: .public) display \(displayID, privacy: .public): ok (attempt \(attempt + 1, privacy: .public))")
-                    completion?(true)
-                    return
-                }
-                if attempt < 2 { Thread.sleep(forTimeInterval: 0.05) }
-            }
-            Self.log.error("write \(Self.hex(command), privacy: .public)=\(value, privacy: .public) display \(displayID, privacy: .public): failed all 3 attempts")
-            completion?(false)
-        }
-    }
-
-    /// Asynchronously read a VCP value.
-    /// Returns a cached result if available and not expired (5-second TTL).
-    func readAsync(
-        displayID: CGDirectDisplayID,
-        command: UInt8,
-        completion: @escaping @Sendable ((current: UInt16, max: UInt16)?) -> Void
-    ) {
-        // Fast path: return cached value if still fresh
-        cacheLock.lock()
-        if let entry = vcpCache[displayID]?[command], !entry.isExpired {
-            cacheLock.unlock()
-            completion((current: entry.current, max: entry.max))
-            return
-        }
-        cacheLock.unlock()
-
-        operationQueues.queue(for: displayID).async {
-            for attempt in 0..<3 {
-                if let r = self.readSynchronous(displayID: displayID, command: command) {
-                    self.cacheLock.lock()
-                    if self.vcpCache[displayID] == nil { self.vcpCache[displayID] = [:] }
-                    self.vcpCache[displayID]![command] = VCPCacheEntry(
-                        current: r.current, max: r.max, timestamp: Date()
-                    )
-                    self.cacheLock.unlock()
-                    completion(r)
-                    return
-                }
-                if attempt < 2 { Thread.sleep(forTimeInterval: 0.05) }
-            }
-            Self.log.notice("read \(Self.hex(command), privacy: .public) display \(displayID, privacy: .public): no valid reply in 3 attempts")
-            completion(nil)
-        }
-    }
-
     // MARK: - Input select (#196)
 
     /// The monitor's current input from a validated read, or nil. Never from the cache:
@@ -959,6 +901,109 @@ final class DDCService: ObservableObject, @unchecked Sendable {
                 }
                 continuation.resume(returning: result)
             }
+        }
+    }
+}
+
+// MARK: - Public Async API (with retry)
+
+// In an extension to keep the class body under swiftlint's type_body_length.
+extension DDCService {
+    /// Asynchronously write a VCP value, retrying up to 3 times.
+    /// Invalidates the cache for the written VCP code on success.
+    func writeAsync(
+        displayID: CGDirectDisplayID,
+        command: UInt8,
+        value: UInt16,
+        completion: (@Sendable (Bool) -> Void)? = nil
+    ) {
+        if Self.isOff(displayID) { completion?(false); return }
+        operationQueues.queue(for: displayID).async {
+            for attempt in 0..<3 {
+                if self.writeSynchronous(displayID: displayID, command: command, value: value) {
+                    // Invalidate cached value so next read reflects the new setting.
+                    self.cacheLock.lock()
+                    self.vcpCache[displayID]?[command] = nil
+                    self.cacheLock.unlock()
+                    Self.log.debug("write \(Self.hex(command), privacy: .public)=\(value, privacy: .public) display \(displayID, privacy: .public): ok (attempt \(attempt + 1, privacy: .public))")
+                    completion?(true)
+                    return
+                }
+                if attempt < 2 { Thread.sleep(forTimeInterval: 0.05) }
+            }
+            Self.log.error("write \(Self.hex(command), privacy: .public)=\(value, privacy: .public) display \(displayID, privacy: .public): failed all 3 attempts")
+            completion?(false)
+        }
+    }
+
+    /// Asynchronously read a VCP value.
+    /// Returns a cached result if available and not expired (5-second TTL).
+    func readAsync(
+        displayID: CGDirectDisplayID,
+        command: UInt8,
+        completion: @escaping @Sendable ((current: UInt16, max: UInt16)?) -> Void
+    ) {
+        if Self.isOff(displayID) { completion(nil); return }
+        // Fast path: return cached value if still fresh
+        cacheLock.lock()
+        if let entry = vcpCache[displayID]?[command], !entry.isExpired {
+            cacheLock.unlock()
+            completion((current: entry.current, max: entry.max))
+            return
+        }
+        cacheLock.unlock()
+
+        operationQueues.queue(for: displayID).async {
+            for attempt in 0..<3 {
+                if let r = self.readSynchronous(displayID: displayID, command: command) {
+                    self.cacheLock.lock()
+                    if self.vcpCache[displayID] == nil { self.vcpCache[displayID] = [:] }
+                    self.vcpCache[displayID]![command] = VCPCacheEntry(
+                        current: r.current, max: r.max, timestamp: Date()
+                    )
+                    self.cacheLock.unlock()
+                    completion(r)
+                    return
+                }
+                if attempt < 2 { Thread.sleep(forTimeInterval: 0.05) }
+            }
+            Self.log.notice("read \(Self.hex(command), privacy: .public) display \(displayID, privacy: .public): no valid reply in 3 attempts")
+            completion(nil)
+        }
+    }
+}
+
+// MARK: - Hardware Control switch (#346)
+
+extension DDCService {
+    /// Display UUIDs the user turned DDC off for (Hardware Control on the display's page):
+    /// Crisp sends them nothing, also at launch and reconnect, for a hub whose DDC path
+    /// blanks or drops the display at a single request (#346).
+    static let offKey = "crisp.ddcOffDisplayUUIDs"
+
+    static func isOff(_ displayID: CGDirectDisplayID) -> Bool {
+        guard let off = UserDefaults.standard.stringArray(forKey: offKey), !off.isEmpty,
+              let cfUUID = CGDisplayCreateUUIDFromDisplayID(displayID),
+              let uuid = CFUUIDCreateString(nil, cfUUID.takeRetainedValue()) as String? else { return false }
+        return off.contains(uuid)
+    }
+
+    /// Turns DDC off or back on for one display. Off: brightness goes to software and the
+    /// volume and input controls hide. On: the next reads probe the display again.
+    @MainActor
+    func setOff(_ off: Bool, for display: DisplayInfo) {
+        var uuids = Set(UserDefaults.standard.stringArray(forKey: Self.offKey) ?? [])
+        if off { uuids.insert(display.displayUUID) } else { uuids.remove(display.displayUUID) }
+        UserDefaults.standard.set(uuids.sorted(), forKey: Self.offKey)
+        display.ddcOff = off
+        Self.log.notice("display \(display.displayID, privacy: .public): DDC turned \(off ? "off" : "on", privacy: .public) by the user")
+        clearCache(for: display.displayID)
+        BrightnessService.shared.ddcOffChanged(off, for: display)
+        if off {
+            display.volumeSupported = false
+        } else {
+            VolumeService.shared.refreshVolume(for: display)
+            Task { await InputSwitchService.shared.refreshInput(display) }
         }
     }
 }

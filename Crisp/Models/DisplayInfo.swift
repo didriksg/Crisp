@@ -27,6 +27,8 @@ class DisplayInfo: ObservableObject, Identifiable {
     @Published var volume: Double = 0
     /// True once a DDC read of VCP 0x62 succeeded. Gates the volume slider and key routing.
     @Published var volumeSupported: Bool = false
+    /// The Hardware Control switch turned off: Crisp sends this display no DDC (#346).
+    @Published var ddcOff: Bool = false
     @Published var availableModes: [DisplayMode]
     @Published var currentDisplayMode: DisplayMode?
     @Published var ddcValues: [UInt8: UInt16?] = [:]
@@ -81,6 +83,7 @@ class DisplayInfo: ObservableObject, Identifiable {
         self.isMain = CGDisplayIsMain(displayID) != 0
         self.isOnline = CGDisplayIsOnline(displayID) != 0
         self.isEnabled = CGDisplayIsActive(displayID) != 0
+        self.ddcOff = DDCService.isOff(displayID)
         self.bounds = CGDisplayBounds(displayID)
         self.pixelWidth = CGDisplayPixelsWide(displayID)
         self.pixelHeight = CGDisplayPixelsHigh(displayID)
