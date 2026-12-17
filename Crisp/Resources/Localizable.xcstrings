@@ -3295,6 +3295,38 @@
         }
       }
     },
+    "Show in Menu Bar" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在菜单栏中显示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在選單列中顯示"
+          }
+        }
+      }
+    },
+    "Crisp works from the menu bar, one click from your displays." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crisp 在菜单栏中使用，一键即可调整显示器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crisp 在選單列中使用，按一下即可調整顯示器。"
+          }
+        }
+      }
+    },
     "Combined speaker volume" : {
       "localizations" : {
         "zh-Hans" : {
