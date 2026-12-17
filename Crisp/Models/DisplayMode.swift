@@ -49,7 +49,7 @@ struct DisplayMode: Identifiable, Equatable {
         }
 
         let maxPixelWidth = nativePixelWidth(from: rawModes)
-        let variableIDs = VariableRefreshModes.variableModeIDs(from: cgsModeRecords(for: displayID))
+        let variableIDs = variableModeIDs(for: displayID)
 
         var seen = Set<Int32>()
         var modes: [DisplayMode] = rawModes.compactMap { mode -> DisplayMode? in
@@ -96,6 +96,20 @@ struct DisplayMode: Identifiable, Equatable {
             if lhs.isHiDPI != rhs.isHiDPI { return lhs.isHiDPI }
             return false
         }
+    }
+
+    /// WindowServer's own per-mode VRR answer, the one System Settings shows. Resolved
+    /// through dlsym: a private SkyLight call, absent on some macOS versions.
+    private static let isDisplayModeVRR: (@convention(c) (CGDirectDisplayID, Int32) -> Bool)? = {
+        guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
+              let sym = dlsym(skyLight, "SLSIsDisplayModeVRR") else { return nil }
+        return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, Int32) -> Bool).self)
+    }()
+
+    /// IDs of the variable-refresh twins on this display (see VariableRefreshModes).
+    private static func variableModeIDs(for displayID: CGDirectDisplayID) -> Set<Int32> {
+        let isVRR = isDisplayModeVRR.map { call in { (id: Int32) in call(displayID, id) } }
+        return VariableRefreshModes.variableModeIDs(from: cgsModeRecords(for: displayID), isVRR: isVRR)
     }
 
     /// The raw CGS mode table reduced to what the VRR detector needs.
@@ -162,7 +176,7 @@ struct DisplayMode: Identifiable, Equatable {
         let ph = mode.pixelHeight
         let refresh = mode.refreshRate
         let modeID = mode.ioDisplayModeID
-        let variableIDs = VariableRefreshModes.variableModeIDs(from: cgsModeRecords(for: displayID))
+        let variableIDs = variableModeIDs(for: displayID)
 
         return DisplayMode(
             id: modeID,

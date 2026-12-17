@@ -4,10 +4,12 @@ import XCTest
 /// compiles directly into this test target, so no `@testable import Crisp` is needed.
 final class BrightnessControlRouteTests: XCTestCase {
     private func row(
-        choseSoftware: Bool = false, hdr: Bool = false, ddcAvailable: Bool?, ddcReachable: Bool = false
+        choseSoftware: Bool = false, ddcOff: Bool = false, hdr: Bool = false, ddcAvailable: Bool?,
+        ddcReachable: Bool = false
     ) -> BrightnessControlRoute.Row {
         BrightnessControlRoute.row(
-            choseSoftware: choseSoftware, hdr: hdr, ddcAvailable: ddcAvailable, ddcReachable: ddcReachable
+            choseSoftware: choseSoftware, ddcOff: ddcOff, hdr: hdr, ddcAvailable: ddcAvailable,
+            ddcReachable: ddcReachable
         )
     }
 
@@ -46,5 +48,12 @@ final class BrightnessControlRouteTests: XCTestCase {
     func testHDRShowsSoftwareAndLocksHardware() {
         XCTAssertEqual(row(hdr: true, ddcAvailable: true, ddcReachable: true),
                        .init(visible: true, shown: .software, hardwareSelectable: false, fallback: false))
+    }
+
+    /// DDC turned off for the display (#346): software is the only route, so no row,
+    /// even on a monitor that answered DDC before.
+    func testDDCOffHidesRowOnSoftware() {
+        XCTAssertEqual(row(ddcOff: true, ddcAvailable: true, ddcReachable: true),
+                       .init(visible: false, shown: .software, hardwareSelectable: false, fallback: false))
     }
 }

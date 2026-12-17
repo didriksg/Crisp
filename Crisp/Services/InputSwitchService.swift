@@ -49,7 +49,7 @@ final class InputSwitchService: ObservableObject {
     /// onto software brightness (acks-but-ignores brightness writes) can
     /// still take input-switch writes just fine.
     func isAvailable(for display: DisplayInfo) -> Bool {
-        guard !display.isBuiltin, !display.hasNativeBrightness else { return false }
+        guard !display.isBuiltin, !display.hasNativeBrightness, !display.ddcOff else { return false }
         let uuid = display.displayUUID
         return store.hasState(uuid) || listed[uuid]?.isEmpty == false
             || BrightnessService.shared.isDDCAvailable(for: display.displayID) == true
@@ -64,7 +64,7 @@ final class InputSwitchService: ObservableObject {
 
     /// Reads the current input unless the user marked or reset this display.
     func refreshInput(_ display: DisplayInfo) async {
-        guard !display.isBuiltin, !display.hasNativeBrightness else { return }
+        guard !display.isBuiltin, !display.hasNativeBrightness, !display.ddcOff else { return }
         let uuid = display.displayUUID
         guard store.shouldRead(uuid) else { return }
         if let current = await DDCService.shared.readInput(displayID: display.displayID) {
