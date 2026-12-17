@@ -604,7 +604,11 @@ final class BrightnessService: @unchecked Sendable {
         }
     }
 
-    private func writeDDCBrightnessCoalesced(percent: Double, for displayID: CGDirectDisplayID) {
+    private func writeDDCBrightnessCoalesced(
+        percent: Double,
+        for displayID: CGDirectDisplayID,
+        preview: Bool = true
+    ) {
         // Single choke point for every DDC brightness write: routes the full
         // range to gamma while the monitor is in HDR mode or the user forced
         // software brightness for it. DDC resumes automatically when HDR goes
@@ -623,7 +627,7 @@ final class BrightnessService: @unchecked Sendable {
 
         let ddcStatus = ddcAvailableLock.withLock { ddcAvailable[displayID] }
         queue.async { [weak self] in
-            guard let self else { return }
+            guard let self, preview else { return }
             let isLatest = self.ddcPumpLock.withLock {
                 self.ddcOperationGeneration.isLatestRequest(token, for: displayID)
             }
@@ -788,7 +792,7 @@ final class BrightnessService: @unchecked Sendable {
         }
         if outcome.streak == 3 {
             Self.brightnessRouteChanged()
-            Self.log.notice("display \(displayID, privacy: .public): 3 consecutive DDC brightness writes failed, brightness now software gamma until reconnect")
+            Self.log.notice("display \(displayID, privacy: .public): 3 consecutive DDC brightness writes failed, brightness now software gamma")
         }
         queue.async {
             let isLatest = self.ddcPumpLock.withLock {
@@ -943,7 +947,9 @@ final class BrightnessService: @unchecked Sendable {
 
     /// Re-applies the software brightness for a display after wake or hot-plug.
     /// Checks in-memory factor first, falls back to UserDefaults. No-op if no
-    /// saved factor < 1.0 exists.
+    /// saved factor < 1.0 exists, or if hardware DDC is already confirmed above
+    /// the low-brightness blend threshold.
+    @MainActor
     func reapplySoftwareBrightnessIfNeeded(for display: DisplayInfo) {
         // Skip Apple externals (issue #169): a saved gamma dim factor from a
         // past fallback would stack on the real backlight with nothing to clear it.
@@ -952,6 +958,13 @@ final class BrightnessService: @unchecked Sendable {
         let inMemory = softwareBrightnessLock.withLock { softwareBrightnessFactors[displayID] }
         let factor = inMemory ?? loadSoftwareBrightness(for: displayID)
         guard let f = factor, f < 1.0 else { return }
+        // Don't re-stack a stale fallback dim onto a display already confirmed on DDC.
+        let activeSoftwareRoute = ddcAvailableLock.withLock {
+            ddcAvailable[displayID] != true
+                || hdrDimmedDisplays.contains(displayID)
+                || forcedSoftwareUUIDs.contains(display.displayUUID)
+        }
+        guard activeSoftwareRoute || display.brightness < gammaBlendThreshold else { return }
         // Populate in-memory cache if loaded from disk
         if inMemory == nil {
             softwareBrightnessLock.withLock { softwareBrightnessFactors[displayID] = f }
@@ -1261,6 +1274,35 @@ extension BrightnessService {
         var green = values
         var blue = values
         CGSetDisplayTransferByTable(displayID, UInt32(size), &red, &green, &blue)
+    }
+}
+
+// MARK: - Brightness recovery
+
+extension BrightnessService {
+    /// Reuses the existing wake/connect passes and coalescing writer: only a
+    /// successful hardware write clears fallback gamma (including leftover
+    /// dimming above the low-brightness blend threshold).
+    @MainActor
+    func retryDDCBrightnessIfNeeded(for display: DisplayInfo) {
+        let id = display.displayID
+        guard !display.hasNativeBrightness,
+              !VirtualDisplayService.shared.isVirtualDisplay(id),
+              DisplayManagerAccessor.shared.displays.contains(where: { $0 === display }) else { return }
+        let state = ddcAvailableLock.withLock {
+            (hdrDimmedDisplays.contains(id), forcedSoftwareUUIDs.contains(display.displayUUID), ddcAvailable[id])
+        }
+        let savedSoftware = currentSoftwareBrightness(for: id) ?? loadSoftwareBrightness(for: id)
+        guard BrightnessControlRoute.shouldRetryDDC(
+            brightness: display.brightness,
+            gammaBlendThreshold: gammaBlendThreshold,
+            choseSoftware: state.1,
+            hdr: state.0,
+            ddcAvailable: state.2,
+            softwareFactor: savedSoftware
+        ) else { return }
+        Self.log.notice("display \(id, privacy: .public): retrying DDC brightness after wake or connection")
+        writeDDCBrightnessCoalesced(percent: display.brightness, for: id, preview: false)
     }
 }
 
