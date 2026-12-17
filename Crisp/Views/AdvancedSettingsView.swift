@@ -276,7 +276,7 @@ struct AdvancedKeyboardTab: View {
                 recorder("Volume Up", .volumeUp)
                 recorder("Volume Down", .volumeDown)
                 recorder("Mute", .mute)
-                caption("Presses the volume keys for the selected sound output. Needs Accessibility, like the brightness keys.")
+                caption("Presses the volume keys for the selected sound output. Needs the same access as the brightness keys.")
             }
         }
         .formStyle(.grouped)
