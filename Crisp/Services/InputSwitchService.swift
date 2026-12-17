@@ -48,7 +48,7 @@ final class InputSwitchService: ObservableObject {
     /// onto software brightness (acks-but-ignores brightness writes) can
     /// still take input-switch writes just fine.
     func isAvailable(for display: DisplayInfo) -> Bool {
-        guard !display.isBuiltin, !display.hasNativeBrightness else { return false }
+        guard !display.isBuiltin, !display.hasNativeBrightness, !display.ddcOff else { return false }
         let uuid = display.displayUUID
         return macInput[uuid] != nil || listed[uuid]?.isEmpty == false
             || BrightnessService.shared.isDDCAvailable(for: display.displayID) == true
@@ -58,7 +58,7 @@ final class InputSwitchService: ObservableObject {
 
     /// Reads the current input. A read that succeeds replaces a mark.
     func refreshInput(_ display: DisplayInfo) async {
-        guard !display.isBuiltin, !display.hasNativeBrightness else { return }
+        guard !display.isBuiltin, !display.hasNativeBrightness, !display.ddcOff else { return }
         if let current = await DDCService.shared.readInput(displayID: display.displayID) {
             setMacInput(current, for: display.displayUUID, marked: false)
         }

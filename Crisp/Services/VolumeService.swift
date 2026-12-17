@@ -83,7 +83,7 @@ final class VolumeService: ObservableObject {
     /// adopts the monitor's level, failure leaves the feature hidden. Safe to
     /// re-run on every refresh; a monitor answering late heals next pass.
     func refreshVolume(for display: DisplayInfo) {
-        guard !display.isBuiltin, !disabled.contains(display.displayUUID) else { return }
+        guard !display.isBuiltin, !display.ddcOff, !disabled.contains(display.displayUUID) else { return }
         // Seed from memory (or the user's force override) so a failed probe
         // can't hide the feature; the read below still adopts the monitor's
         // current level whenever it works.

@@ -574,11 +574,21 @@ private struct AdvancedDisplayPage: View {
                     .id(screenChanges)
             }
             Section("Connection") {
+                // Shown only where DDC can reach the display (a DisplayLink dock has none).
+                if !display.isBuiltin,
+                   display.ddcOff || BrightnessService.shared.brightnessControlRow(for: display).visible {
+                    // swiftlint:disable:next line_length - localized literal, splitting would change its catalog key
+                    CenteredToggle(title: "Hardware Control (DDC)", detail: Text("Brightness, volume and input over the cable. Turn off if this display blanks or drops out when Crisp starts, as it can behind some USB-C hubs."),
+                                   isOn: Binding(
+                        get: { !display.ddcOff },
+                        set: { DDCService.shared.setOff(!$0, for: display) }
+                    ))
+                }
                 AdvancedInputPicker(display: display)
                 // A display stops being main only when another one becomes main.
                 Toggle("Main Display", isOn: Binding(get: { display.isMain }, set: { if $0 { makeMain() } }))
                     .disabled(display.isMain)
-                if !display.isBuiltin {
+                if !display.isBuiltin, !display.ddcOff {
                     // On for a monitor that never answers the 0x62 probe read forces write-only
                     // volume (#57); off stops volume commands to a monitor whose DDC stops after
                     // repeated volume writes (#245). Shown whatever Show Volume Sliders says:
