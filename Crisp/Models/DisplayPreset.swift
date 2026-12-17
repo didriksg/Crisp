@@ -26,9 +26,17 @@ struct DisplayPresetEntry: Codable, Identifiable {
     var connected: Bool? = nil
     /// The display's color (#226). nil = not included.
     var color: PresetColor? = nil
+    /// Canonical preset UUID of the hardware mirror master, or "" when explicitly unmirrored.
+    /// nil = not included (presets saved before mirror capture, or Arrangement excluded).
+    var mirrorSourceUUID: String? = nil
 
     var stableDisplayUUID: String {
         CrispVirtualDisplayIdentity.canonicalUUID(displayUUID)
+    }
+
+    var stableMirrorSourceUUID: String? {
+        guard let mirrorSourceUUID else { return nil }
+        return mirrorSourceUUID.isEmpty ? "" : CrispVirtualDisplayIdentity.canonicalUUID(mirrorSourceUUID)
     }
 
     func matchesDisplay(uuid: String) -> Bool {
@@ -40,7 +48,7 @@ struct DisplayPresetEntry: Codable, Identifiable {
         switch capture {
         case .resolution: width = nil; height = nil; isHiDPI = nil; refreshRate = nil
         case .brightness: brightness = nil
-        case .arrangement: arrangementX = nil; arrangementY = nil
+        case .arrangement: arrangementX = nil; arrangementY = nil; mirrorSourceUUID = nil
         case .imageAdjustment: imageAdjustment = nil
         case .hdr: hdr = nil
         case .connection: connected = nil
@@ -66,7 +74,7 @@ struct DisplayPreset: Codable, Identifiable {
     // Which attributes this preset controls (derived from whether any entry stores one).
     var includesResolution: Bool { displays.contains { $0.width != nil } }
     var includesBrightness: Bool { displays.contains { $0.brightness != nil } }
-    var includesArrangement: Bool { displays.contains { $0.arrangementX != nil } }
+    var includesArrangement: Bool { displays.contains { $0.arrangementX != nil || $0.mirrorSourceUUID != nil } }
     var includesImageAdjustment: Bool { displays.contains { $0.imageAdjustment != nil } }
     var includesHDR: Bool { displays.contains { $0.hdr != nil } }
     var includesConnection: Bool { displays.contains { $0.connected != nil } }
@@ -137,6 +145,52 @@ extension DisplayPreset {
                 plan.reconnect.append(entry.stableDisplayUUID)
             } else if entry.connected == false, online.contains(entry.stableDisplayUUID) {
                 plan.disconnect.append(entry.stableDisplayUUID)
+            }
+        }
+        return plan
+    }
+}
+
+/// Hardware mirror changes a preset's Arrangement capture applies: only displays whose mirror
+/// state differs from now, ignoring offline or self-referential targets.
+struct PresetMirrorPlan: Equatable {
+    struct Link: Equatable {
+        let targetUUID: String
+        let sourceUUID: String
+    }
+
+    var unmirror: [String] = []
+    var mirror: [Link] = []
+}
+
+extension DisplayPreset {
+    /// `online` are the lit displays' canonical UUIDs; `currentMirrors` maps each hardware-mirrored
+    /// display's canonical UUID to its current master's canonical UUID.
+    func mirrorPlan(online: Set<String>, currentMirrors: [String: String]) -> PresetMirrorPlan {
+        var plan = PresetMirrorPlan()
+        let online = Set(online.map(CrispVirtualDisplayIdentity.canonicalUUID))
+        var normalizedMirrors: [String: String] = [:]
+        for (target, source) in currentMirrors {
+            normalizedMirrors[CrispVirtualDisplayIdentity.canonicalUUID(target)] =
+                CrispVirtualDisplayIdentity.canonicalUUID(source)
+        }
+        for entry in displays {
+            guard entry.connected != false,
+                  let desired = entry.stableMirrorSourceUUID,
+                  online.contains(entry.stableDisplayUUID) else { continue }
+            let target = entry.stableDisplayUUID
+            let current = normalizedMirrors[target]
+            if desired.isEmpty {
+                if current != nil {
+                    plan.unmirror.append(target)
+                }
+            } else if desired != target, online.contains(desired) {
+                if current != desired {
+                    if current != nil {
+                        plan.unmirror.append(target)
+                    }
+                    plan.mirror.append(.init(targetUUID: target, sourceUUID: desired))
+                }
             }
         }
         return plan
