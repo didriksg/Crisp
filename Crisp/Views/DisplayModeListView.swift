@@ -143,14 +143,16 @@ final class DisplayModeController: ObservableObject {
             // External: drop standalone 1x oddballs and off-aspect compat sizes that
             // clutter the list. Keep native, the HiDPI ladder, low-res twins, and current.
             if group.isHiDPI || group.isDefault || group.isLowResolution { return true }
-            // Non-retina scaled sizes past the HiDPI ladder's cap (#65): WindowServer
-            // refuses scaled backings above a per-display limit, so these exist only as 1x
-            // modes and are what System Settings offers there.
+            // Non-retina scaled sizes past the HiDPI ladder's cap (#65), plus any mode
+            // matching the physical panel dimensions as a safety net if nativeAspect is skewed.
             // Measured: see docs/ui-notes.md (DisplayModeListView: beyond-cap resolutions)
-            if group.width > maxEligibleHiDPIWidth,
-               DisplayModeGeometry.matchesNativeAspect(
-                   width: group.width, height: group.height,
-                   nativeAspect: Double(nativeW) / Double(nativeH)) {
+            if DisplayModeGeometry.shouldKeepBeyondCapOneXGroup(
+                width: group.width,
+                height: group.height,
+                maxEligibleHiDPIWidth: maxEligibleHiDPIWidth,
+                nativeAspect: Double(nativeW) / Double(nativeH),
+                physicalSize: display.physicalSizeInModeSpace
+            ) {
                 return true
             }
             return group.modes.contains { $0.id == currentMode?.id }
