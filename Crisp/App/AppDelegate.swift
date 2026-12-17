@@ -1132,7 +1132,7 @@ extension AppDelegate {
     }
 
     /// Closes the panel (if open) and shows Advanced Settings. Used by the Settings
-    /// row, Cmd-, on the panel, and the app menu Settings item.
+    /// row, Cmd-, on the panel, the app menu item, and a reopen of the app.
     func openAdvancedSettings() {
         closePanel()
         // Finish the key-equivalent / click before activating: doing it in the same

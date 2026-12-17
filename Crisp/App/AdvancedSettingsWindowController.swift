@@ -185,3 +185,13 @@ private final class AdvancedSettingsWindow: NSWindow {
         return super.performKeyEquivalent(with: event)
     }
 }
+
+extension AppDelegate {
+    /// Crisp opened again from Finder, Spotlight or the Dock while running (#345):
+    /// with the menu bar icon hidden, this is the only way back in. The flag is
+    /// always true, since the closed panel stays ordered in at alpha 0.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openAdvancedSettings()
+        return false
+    }
+}
