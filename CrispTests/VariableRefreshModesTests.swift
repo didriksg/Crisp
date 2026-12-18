@@ -86,6 +86,44 @@ final class VariableRefreshModesTests: XCTestCase {
         XCTAssertEqual(ids, [680, 727])
     }
 
+    /// SDM27U9M2*30 at 3008x1692 HiDPI, 160Hz: WindowServer marks the higher id variable,
+    /// so the order guess (lower id) swapped the Variable and 160Hz rows.
+    func testWindowServerAnswerBeatsOrderRule() {
+        let records = [
+            record(222, 3008, 1692, freq: 160, density: 2.0),
+            record(225, 3008, 1692, freq: 160, density: 2.0)
+        ]
+        XCTAssertEqual(VariableRefreshModes.variableModeIDs(from: records), [222])
+        XCTAssertEqual(VariableRefreshModes.variableModeIDs(from: records, isVRR: { $0 == 225 }), [225])
+    }
+
+    /// WindowServer's answer beats the safe|default flag rule too.
+    func testWindowServerAnswerBeatsFlagRule() {
+        let ids = VariableRefreshModes.variableModeIDs(from: [
+            record(680, 2560, 1440, freq: 180, flags: 0x0200_0001),
+            record(681, 2560, 1440, freq: 180, flags: 0x0200_0007)
+        ], isVRR: { $0 == 681 })
+        XCTAssertEqual(ids, [681])
+    }
+
+    /// An answer that marks both twins or neither settles nothing: fall back to the guess.
+    func testAmbiguousWindowServerAnswerFallsBack() {
+        let records = [
+            record(386, 1920, 1080, freq: 180),
+            record(387, 1920, 1080, freq: 180)
+        ]
+        XCTAssertEqual(VariableRefreshModes.variableModeIDs(from: records, isVRR: { _ in true }), [386])
+        XCTAssertEqual(VariableRefreshModes.variableModeIDs(from: records, isVRR: { _ in false }), [386])
+    }
+
+    /// WindowServer marking a lone mode VRR does not make a pair of it.
+    func testWindowServerAnswerNeedsAPair() {
+        let ids = VariableRefreshModes.variableModeIDs(from: [
+            record(226, 3008, 1692, freq: 144)
+        ], isVRR: { _ in true })
+        XCTAssertEqual(ids, [])
+    }
+
     func testEmptyInputProducesNothing() {
         XCTAssertEqual(VariableRefreshModes.variableModeIDs(from: []), [])
     }
