@@ -127,16 +127,21 @@ struct AdvancedGeneralTab: View {
                     }
                 }
             }
-            Section("Menu Bar") {
-                if showsSwitches {
+            if showsSwitches {
+                Section("Menu Bar") {
                     CenteredToggle(title: "Show Connection Switches",
                                    detail: Text("A switch on each display row that disconnects it"),
                                    isOn: $settings.showConnectionSwitches)
                 }
-                if !KeepAwakeService.isDisabledByPolicy {
-                    CenteredToggle(title: "Keep Awake in Menu Bar",
+            }
+            if !KeepAwakeService.isDisabledByPolicy {
+                Section("Keep Awake") {
+                    CenteredToggle(title: "Show in Menu Bar",
                                    detail: Text("Click the cup to turn Keep Awake on or off, right-click it for a time limit"),
                                    isOn: $settings.showKeepAwakeInMenuBar)
+                    CenteredToggle(title: "Keep Displays On",
+                                   detail: Text("Off, the Mac stays awake and the displays still sleep on their normal timer"),
+                                   isOn: $settings.keepAwakeDisplaysOn)
                 }
             }
             if CrispctlInstaller.isAvailable {
