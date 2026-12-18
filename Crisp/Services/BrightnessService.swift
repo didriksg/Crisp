@@ -541,7 +541,11 @@ final class BrightnessService: @unchecked Sendable {
                 var user: Float = 0
                 guard get(displayID, &user) == 0 else { return }
                 let brightness = Double(user) * 100.0
-                DispatchQueue.main.async { display?.brightness = brightness }
+                DispatchQueue.main.async {
+                    guard let display else { return }
+                    display.brightness = brightness
+                    BrightnessBoostService.shared.syncOverlay(for: display)
+                }
             }
         }
     }
