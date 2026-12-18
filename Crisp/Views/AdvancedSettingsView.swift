@@ -579,11 +579,21 @@ private struct AdvancedDisplayPage: View {
                     .id(screenChanges)
             }
             Section("Connection") {
+                // Shown only where DDC can reach the display (a DisplayLink dock has none).
+                if !display.isBuiltin,
+                   display.ddcOff || BrightnessService.shared.brightnessControlRow(for: display).visible {
+                    // swiftlint:disable:next line_length - localized literal, splitting would change its catalog key
+                    CenteredToggle(title: "Hardware Control (DDC)", detail: Text("Brightness, volume and input over the cable. Turn off if this display blanks or drops out when Crisp starts, as it can behind some USB-C hubs."),
+                                   isOn: Binding(
+                        get: { !display.ddcOff },
+                        set: { DDCService.shared.setOff(!$0, for: display) }
+                    ))
+                }
                 AdvancedInputPicker(display: display)
                 // A display stops being main only when another one becomes main.
                 Toggle("Main Display", isOn: Binding(get: { display.isMain }, set: { if $0 { makeMain() } }))
                     .disabled(display.isMain)
-                if !display.isBuiltin {
+                if !display.isBuiltin, !display.ddcOff {
                     // On for a monitor that never answers the 0x62 probe read forces write-only
                     // volume (#57); off stops volume commands to a monitor whose DDC stops after
                     // repeated volume writes (#245). Shown whatever Show Volume Sliders says:
@@ -686,9 +696,13 @@ private struct AdvancedInputPicker: View {
     var body: some View {
         if service.isAvailable(for: display) {
             CenteredRow(title: "Input", detail: detail) {
-                Picker("Input", selection: Binding(get: { service.macInput[uuid] }, set: { if let value = $0 { choose(value) } })) {
+                Picker("Input", selection: Binding(get: { service.macInput[uuid] }, set: { if let value = $0 { pick(value) } })) {
                     if service.macInput[uuid] == nil { Text("").tag(UInt16?.none) }
                     ForEach(service.options(for: display), id: \.self) { Text(verbatim: inputLabel($0)).tag(Optional($0)) }
+                    if service.offersChoosingAgain(for: display) {
+                        Divider()
+                        Text("Choose Again…").tag(Optional(Self.chooseAgainTag))
+                    }
                 }
                 .labelsHidden()
                 .fixedSize()
@@ -698,17 +712,28 @@ private struct AdvancedInputPicker: View {
                 await service.refreshInput(display)
                 await service.readListIfNeeded(display)
             }
-            if service.markedByUser.contains(uuid) {
-                LabeledContent("") {
-                    Button("Choose Again") { service.forgetMark(for: display) }.buttonStyle(.link)
-                }
-            }
+        }
+    }
+
+    /// Menu tag for Choose Again. No input uses 0xFFFF (the codes in the DDC standard are below 0x20).
+    private static let chooseAgainTag: UInt16 = .max
+
+    private func pick(_ value: UInt16) {
+        if value == Self.chooseAgainTag {
+            service.forgetMark(for: display)
+            message = nil
+        } else {
+            choose(value)
         }
     }
 
     private var detail: Text {
         if let message { return Text(message).foregroundColor(.red) }
-        if service.macInput[uuid] == nil { return Text("Crisp could not read which input this Mac is on. Choose it once.") }
+        if service.macInput[uuid] == nil {
+            return service.markedByUser.contains(uuid)
+                ? Text("Choose which input this Mac is on.")
+                : Text("Crisp could not read which input this Mac is on. Choose it once.")
+        }
         if PhysicalDisplayToggleService.shared.wouldLeaveNoActiveDisplay(display.displayID) {
             return Text("This is the only display, so it stays connected while it shows the other input.")
         }
@@ -719,6 +744,7 @@ private struct AdvancedInputPicker: View {
         guard !pending, value != service.macInput[uuid] else { return }
         guard service.macInput[uuid] != nil else {
             service.mark(value, for: display)
+            message = nil
             return
         }
         pending = true

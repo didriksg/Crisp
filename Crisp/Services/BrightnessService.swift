@@ -355,7 +355,7 @@ final class BrightnessService: @unchecked Sendable {
             let knownUnavailable: Bool = ddcAvailableLock.withLock {
                 ddcAvailable[displayID] == false
             }
-            if knownUnavailable {
+            if knownUnavailable || display.ddcOff {
                 return
             }
 
@@ -541,7 +541,11 @@ final class BrightnessService: @unchecked Sendable {
                 var user: Float = 0
                 guard get(displayID, &user) == 0 else { return }
                 let brightness = Double(user) * 100.0
-                DispatchQueue.main.async { display?.brightness = brightness }
+                DispatchQueue.main.async {
+                    guard let display else { return }
+                    display.brightness = brightness
+                    BrightnessBoostService.shared.syncOverlay(for: display)
+                }
             }
         }
     }
@@ -1117,9 +1121,25 @@ extension BrightnessService {
 
     // MARK: - Forced Software Route (user-set, uuid-persisted)
 
+    /// The user's Software choice, or DDC turned off for the display (#346).
     private func isSoftwareForced(displayID: CGDirectDisplayID) -> Bool {
+        if DDCService.isOff(displayID) { return true }
         guard let uuid = Self.displayUUIDString(for: displayID) else { return false }
         return ddcAvailableLock.withLock { forcedSoftwareUUIDs.contains(uuid) }
+    }
+
+    /// DDC turned off or on for the display: moves brightness between hardware and
+    /// software like the Brightness Control row, unless the user already chose Software.
+    @MainActor
+    func ddcOffChanged(_ off: Bool, for display: DisplayInfo) {
+        invalidateDDCTopology(for: [display.displayID])
+        let choseSoftware = ddcAvailableLock.withLock { forcedSoftwareUUIDs.contains(display.displayUUID) }
+        if choseSoftware {
+            display.objectWillChange.send()
+            Self.brightnessRouteChanged()
+        } else {
+            applyRoute(software: off, for: display)
+        }
     }
 
     @MainActor
@@ -1134,6 +1154,13 @@ extension BrightnessService {
         }
         UserDefaults.standard.set(Array(uuids), forKey: Self.forcedSoftwareKey)
         Self.log.notice("display \(display.displayID, privacy: .public): software brightness forced \(on ? "on" : "off", privacy: .public)")
+        // DDC off keeps the display on software whatever the row says (#346).
+        guard !display.ddcOff else { return }
+        applyRoute(software: on, for: display)
+    }
+
+    @MainActor
+    private func applyRoute(software on: Bool, for display: DisplayInfo) {
         // Invalidate any in-flight coalesced DDC write so a stale hardware
         // write can't land after the route flip.
         ddcPumpLock.withLock { _ = ddcOperationGeneration.nextRequest(for: display.displayID) }
@@ -1191,6 +1218,7 @@ extension BrightnessService {
         return ddcAvailableLock.withLock {
             BrightnessControlRoute.row(
                 choseSoftware: forcedSoftwareUUIDs.contains(display.displayUUID),
+                ddcOff: display.ddcOff,
                 hdr: hdrDimmedDisplays.contains(id),
                 ddcAvailable: ddcAvailable[id],
                 ddcReachable: hasChannel || ddcAnswered.contains(id)

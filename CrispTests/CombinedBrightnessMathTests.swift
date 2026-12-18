@@ -109,15 +109,119 @@ final class CombinedBrightnessMathTests: XCTestCase {
         )
     }
 
-    func testMissingMetadataFallsBackToProportionalMapping() {
+    func testMissingMetadataFallsBackToProportionalSDRMapping() {
         XCTAssertEqual(
             CombinedBrightnessMath.targetBrightness(
                 combined: 50,
-                maxBrightness: 160,
+                maxBrightness: 100,
                 displayMaxNits: nil,
                 referenceMaxNits: nil
             ),
-            80,
+            50,
+            accuracy: 0.001
+        )
+        // Extra Brightness expands maxBrightness past 100%, but Combined 0...100%
+        // stays in the normal SDR range instead of scaling into boost.
+        XCTAssertEqual(
+            CombinedBrightnessMath.targetBrightness(
+                combined: 50,
+                maxBrightness: 200,
+                displayMaxNits: nil,
+                referenceMaxNits: nil
+            ),
+            50,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(
+            CombinedBrightnessMath.targetBrightness(
+                combined: 100,
+                maxBrightness: 200,
+                displayMaxNits: nil,
+                referenceMaxNits: nil
+            ),
+            100,
+            accuracy: 0.001
+        )
+    }
+
+    func testExtraBrightnessPreservesLuminanceMatching() {
+        XCTAssertEqual(
+            CombinedBrightnessMath.targetBrightness(
+                combined: 50,
+                maxBrightness: 200,
+                displayMaxNits: 300,
+                referenceMaxNits: 400
+            ),
+            66.667,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(
+            CombinedBrightnessMath.controlValue(
+                brightness: 66.667,
+                maxBrightness: 200,
+                displayMaxNits: 300,
+                referenceMaxNits: 400
+            ),
+            50,
+            accuracy: 0.001
+        )
+    }
+
+    func testExtraBrightnessControlValueUsesSDRScaleAndClampsBoost() {
+        XCTAssertEqual(
+            CombinedBrightnessMath.controlValue(
+                brightness: 100,
+                maxBrightness: 200,
+                displayMaxNits: nil,
+                referenceMaxNits: nil
+            ),
+            100,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(
+            CombinedBrightnessMath.controlValue(
+                brightness: 150,
+                maxBrightness: 200,
+                displayMaxNits: nil,
+                referenceMaxNits: nil
+            ),
+            100,
+            accuracy: 0.001
+        )
+    }
+
+    func testForcedSoftwareWithoutMetadataStaysInSDRWithExtraBrightness() {
+        XCTAssertEqual(
+            CombinedBrightnessMath.forcedSoftwareTargetBrightness(
+                combined: 25,
+                maxBrightness: 200,
+                displayMaxNits: nil,
+                referenceMaxNits: nil
+            ),
+            50,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(
+            CombinedBrightnessMath.forcedSoftwareTargetBrightness(
+                combined: 100,
+                maxBrightness: 200,
+                displayMaxNits: nil,
+                referenceMaxNits: nil
+            ),
+            100,
+            accuracy: 0.001
+        )
+    }
+
+    func testNonFiniteCombinedTargetReturnsZero() {
+        XCTAssertEqual(
+            CombinedBrightnessMath.targetBrightness(
+                combined: .nan,
+                maxBrightness: 200,
+                displayMaxNits: nil,
+                referenceMaxNits: nil
+            ),
+            0,
             accuracy: 0.001
         )
     }

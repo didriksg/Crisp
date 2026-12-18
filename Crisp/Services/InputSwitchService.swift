@@ -18,11 +18,10 @@ final class InputSwitchService: ObservableObject {
     /// Displays whose capabilities string is being read now.
     @Published private(set) var reading: Set<String> = []
     private var readTasks: [String: Task<Void, Never>] = [:]
-    /// The input this Mac is on, by display uuid: from the last validated read, or
-    /// marked by the user on a monitor whose reads fail.
-    @Published private(set) var macInput: [String: UInt16]
-    /// Displays whose macInput the user marked, so the list offers to mark it again.
-    @Published private(set) var markedByUser: Set<String>
+    /// The input this Mac is on, and which displays the user marked or reset.
+    @Published private var store: MacInputStore
+    var macInput: [String: UInt16] { store.inputs }
+    var markedByUser: Set<String> { store.marked }
 
     private let listedKey = "crisp.InputSourcesListed"
     private let macInputKey = "crisp.InputMacSource"
@@ -31,8 +30,10 @@ final class InputSwitchService: ObservableObject {
     private init() {
         let defaults = UserDefaults.standard
         listed = Self.load(defaults.dictionary(forKey: listedKey))
-        macInput = (defaults.dictionary(forKey: macInputKey) as? [String: Int] ?? [:]).compactMapValues(UInt16.init(exactly:))
-        markedByUser = Set(defaults.stringArray(forKey: markedKey) ?? [])
+        let inputs = (defaults.dictionary(forKey: macInputKey) as? [String: Int] ?? [:])
+            .compactMapValues(UInt16.init(exactly:))
+        let marked = Set(defaults.stringArray(forKey: markedKey) ?? [])
+        store = MacInputStore(inputs: inputs, marked: marked)
     }
 
     // MARK: - Queries
@@ -48,19 +49,26 @@ final class InputSwitchService: ObservableObject {
     /// onto software brightness (acks-but-ignores brightness writes) can
     /// still take input-switch writes just fine.
     func isAvailable(for display: DisplayInfo) -> Bool {
-        guard !display.isBuiltin, !display.hasNativeBrightness else { return false }
+        guard !display.isBuiltin, !display.hasNativeBrightness, !display.ddcOff else { return false }
         let uuid = display.displayUUID
-        return macInput[uuid] != nil || listed[uuid]?.isEmpty == false
+        return store.hasState(uuid) || listed[uuid]?.isEmpty == false
             || BrightnessService.shared.isDDCAvailable(for: display.displayID) == true
+    }
+
+    /// Whether the list offers Choose Again: whenever this display has a stored input.
+    func offersChoosingAgain(for display: DisplayInfo) -> Bool {
+        store.canChooseAgain(display.displayUUID)
     }
 
     // MARK: - Reads
 
-    /// Reads the current input. A read that succeeds replaces a mark.
+    /// Reads the current input unless the user marked or reset this display.
     func refreshInput(_ display: DisplayInfo) async {
-        guard !display.isBuiltin, !display.hasNativeBrightness else { return }
+        guard !display.isBuiltin, !display.hasNativeBrightness, !display.ddcOff else { return }
+        let uuid = display.displayUUID
+        guard store.shouldRead(uuid) else { return }
         if let current = await DDCService.shared.readInput(displayID: display.displayID) {
-            setMacInput(current, for: display.displayUUID, marked: false)
+            if store.recordRead(current, for: uuid) { saveMacInput() }
         }
     }
 
@@ -95,14 +103,11 @@ final class InputSwitchService: ObservableObject {
     // MARK: - User changes
 
     func mark(_ value: UInt16, for display: DisplayInfo) {
-        setMacInput(value, for: display.displayUUID, marked: true)
+        if store.mark(value, for: display.displayUUID) { saveMacInput() }
     }
 
     func forgetMark(for display: DisplayInfo) {
-        let uuid = display.displayUUID
-        macInput[uuid] = nil
-        markedByUser.remove(uuid)
-        saveMacInput()
+        if store.forget(display.displayUUID) { saveMacInput() }
     }
 
     enum SwitchError: Error, CustomStringConvertible {
@@ -124,10 +129,11 @@ final class InputSwitchService: ObservableObject {
     func switchInput(_ display: DisplayInfo, to value: UInt16) async -> Result<Bool, SwitchError> {
         let uuid = display.displayUUID
         let displayID = display.displayID
-        if let current = await DDCService.shared.readInput(displayID: displayID) {
-            setMacInput(current, for: uuid, marked: false)
+        if store.shouldRead(uuid),
+           let current = await DDCService.shared.readInput(displayID: displayID) {
+            if store.recordRead(current, for: uuid) { saveMacInput() }
         }
-        guard let returnInput = macInput[uuid] else { return .failure(.macInputUnknown) }
+        guard let returnInput = store.inputs[uuid] else { return .failure(.macInputUnknown) }
         guard value != returnInput else { return .success(false) }
         guard await DDCService.shared.writeInput(displayID: displayID, value: value) else {
             return .failure(.writeFailed)
@@ -170,16 +176,9 @@ final class InputSwitchService: ObservableObject {
         return ids.prefix(Int(count)).first { DisplayInfo.cgDisplayUUID($0) == uuid }
     }
 
-    private func setMacInput(_ value: UInt16, for uuid: String, marked: Bool) {
-        guard macInput[uuid] != value || markedByUser.contains(uuid) != marked else { return }
-        macInput[uuid] = value
-        if marked { markedByUser.insert(uuid) } else { markedByUser.remove(uuid) }
-        saveMacInput()
-    }
-
     private func saveMacInput() {
-        UserDefaults.standard.set(macInput.mapValues(Int.init), forKey: macInputKey)
-        UserDefaults.standard.set(Array(markedByUser), forKey: markedKey)
+        UserDefaults.standard.set(store.inputs.mapValues(Int.init), forKey: macInputKey)
+        UserDefaults.standard.set(Array(store.marked), forKey: markedKey)
     }
 
     private func save(_ values: [String: [UInt16]], forKey key: String) {

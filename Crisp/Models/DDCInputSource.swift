@@ -137,3 +137,47 @@ enum DDCCapabilities {
         return Array(reply[5..<(length + 2)])
     }
 }
+
+/// Stored "which input this Mac is on" state by display UUID. A user mark always
+/// wins over subsequent or in-flight DDC reads, and forgetting a stored value
+/// blocks automatic reads until the user picks again so a monitor that reports the
+/// wrong input cannot overwrite the user's choice.
+struct MacInputStore: Equatable, Sendable {
+    var inputs: [String: UInt16] = [:]
+    var marked: Set<String> = []
+
+    /// Whether automatic VCP 0x60 reads are allowed for this display.
+    func shouldRead(_ uuid: String) -> Bool { !marked.contains(uuid) }
+
+    /// Whether the UI should offer Choose Again (whenever an input is stored).
+    func canChooseAgain(_ uuid: String) -> Bool { inputs[uuid] != nil }
+
+    /// Whether InputSwitchService still holds state for this display (either a
+    /// known input or an active user override awaiting a pick).
+    func hasState(_ uuid: String) -> Bool { inputs[uuid] != nil || marked.contains(uuid) }
+
+    /// Stores a value read from DDC unless the user has marked or reset this display.
+    @discardableResult
+    mutating func recordRead(_ value: UInt16, for uuid: String) -> Bool {
+        guard !marked.contains(uuid), inputs[uuid] != value else { return false }
+        inputs[uuid] = value
+        return true
+    }
+
+    /// Stores a user-chosen input and locks out DDC reads for this display.
+    @discardableResult
+    mutating func mark(_ value: UInt16, for uuid: String) -> Bool {
+        guard inputs[uuid] != value || !marked.contains(uuid) else { return false }
+        inputs[uuid] = value
+        marked.insert(uuid)
+        return true
+    }
+
+    /// Clears the stored input and locks out DDC reads until the user picks again.
+    @discardableResult
+    mutating func forget(_ uuid: String) -> Bool {
+        let removed = inputs.removeValue(forKey: uuid) != nil
+        let inserted = marked.insert(uuid).inserted
+        return removed || inserted
+    }
+}

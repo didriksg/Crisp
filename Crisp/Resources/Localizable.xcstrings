@@ -3311,6 +3311,70 @@
         }
       }
     },
+    "Choose Again…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新选择…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新選擇…"
+          }
+        }
+      }
+    },
+    "Choose which input this Mac is on." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择这台 Mac 使用的输入源。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請選擇這台 Mac 使用的輸入來源。"
+          }
+        }
+      }
+    },
+    "Hardware Control (DDC)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "硬件控制 (DDC)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "硬體控制 (DDC)"
+          }
+        }
+      }
+    },
+    "Brightness, volume and input over the cable. Turn off if this display blanks or drops out when Crisp starts, as it can behind some USB-C hubs." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过线缆控制亮度、音量和输入源。如果 Crisp 启动时此显示器黑屏或断开（某些 USB-C 扩展坞会这样），请关闭此项。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過連接線控制亮度、音量和輸入來源。如果 Crisp 啟動時此顯示器黑畫面或中斷連線（某些 USB-C 集線器會這樣），請關閉此項目。"
+          }
+        }
+      }
+    },
     "Keep Displays On" : {
       "localizations" : {
         "zh-Hans" : {
