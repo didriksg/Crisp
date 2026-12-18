@@ -1030,6 +1030,43 @@ final class PhysicalDisplayToggleService: ObservableObject {
     }
 }
 
+// MARK: - Built-in display shortcut
+
+extension PhysicalDisplayToggleService {
+    var canToggleBuiltin: Bool {
+        BuiltinDisplayToggle.isAvailable(in: builtinToggleState, hasBattery: Self.hasBattery)
+    }
+
+    private var builtinToggleState: BuiltinDisplayToggle.State {
+        .init(
+            isSupported: isSupported,
+            connected: displayManager?.displays.map { .init(uuid: $0.displayUUID, isBuiltin: $0.isBuiltin) } ?? [],
+            disconnected: disconnected.map { .init(uuid: $0.uuid, isBuiltin: $0.isBuiltin) }
+        )
+    }
+
+    /// Toggles the built-in panel even when it is absent from the live display list.
+    /// Decide inside the queue so earlier connection changes have finished first.
+    /// A reconnect is a user action, so Auto-Disconnect stays off until the next undock.
+    @discardableResult
+    func toggleBuiltin() async -> Result<Void, ToggleError> {
+        await BuiltinDisplayToggle.run(in: connectionQueue, state: {
+            self.builtinToggleState
+        }, perform: { action in
+            switch action {
+            case .unsupported: return .failure(.unsupportedPlatform)
+            case .notFound: return .failure(.displayNotFound)
+            case .reconnect(let uuid): return await self.performReconnect(uuid: uuid, byUser: true)
+            case .disconnect(let uuid):
+                guard let display = self.displayManager?.displays.first(where: { $0.displayUUID == uuid }) else {
+                    return .failure(.displayNotFound)
+                }
+                return await self.performDisconnect(display, returnInput: nil, fromPreset: false)
+            }
+        })
+    }
+}
+
 // MARK: - Late commits
 
 extension PhysicalDisplayToggleService {
