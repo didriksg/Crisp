@@ -363,4 +363,153 @@ final class CombinedBrightnessMathTests: XCTestCase {
             )
         }
     }
+
+    // MARK: - Multi-Display Group Mapping (#366)
+
+    func testGroupLuminanceMatchingMatchesBuiltinAndExternalsWithinSDR() {
+        let builtin = CombinedBrightnessMath.DisplayState(
+            isBuiltin: true,
+            brightness: 150,
+            maxBrightness: 200,
+            nominalMaxNits: 500,
+            usesGammaCurve: false
+        )
+        let external = CombinedBrightnessMath.DisplayState(
+            isBuiltin: false,
+            brightness: 50,
+            maxBrightness: 100,
+            nominalMaxNits: 300,
+            usesGammaCurve: false
+        )
+        let states = [builtin, external]
+
+        let refNits = CombinedBrightnessMath.referenceMaxNits(for: states, matchByLuminance: true)
+        XCTAssertEqual(refNits ?? 0, 300, accuracy: 0.001)
+        XCTAssertEqual(
+            CombinedBrightnessMath.groupControlValue(for: states, matchByLuminance: true),
+            50,
+            accuracy: 0.001
+        )
+
+        // Stepping up to 100% caps externals at 100% and keeps the built-in at matched SDR linear nits.
+        XCTAssertEqual(
+            CombinedBrightnessMath.groupTarget(
+                combined: 100,
+                for: external,
+                referenceMaxNits: refNits,
+                matchByLuminance: true,
+                builtinAdjustment: 1.0,
+                supportsBuiltinLinear: true
+            ),
+            .brightness(100)
+        )
+        XCTAssertEqual(
+            CombinedBrightnessMath.groupTarget(
+                combined: 100,
+                for: builtin,
+                referenceMaxNits: refNits,
+                matchByLuminance: true,
+                builtinAdjustment: 1.0,
+                supportsBuiltinLinear: true
+            ),
+            .builtinLinear(0.6)
+        )
+    }
+
+    func testGroupWithoutLuminanceMatchingSetsSamePercentageOnEveryDisplay() {
+        let builtin = CombinedBrightnessMath.DisplayState(
+            isBuiltin: true,
+            brightness: 40,
+            maxBrightness: 200,
+            nominalMaxNits: 500,
+            usesGammaCurve: false
+        )
+        let ddcExternal = CombinedBrightnessMath.DisplayState(
+            isBuiltin: false,
+            brightness: 60,
+            maxBrightness: 100,
+            nominalMaxNits: 300,
+            usesGammaCurve: false
+        )
+        let softwareExternal = CombinedBrightnessMath.DisplayState(
+            isBuiltin: false,
+            brightness: 80,
+            maxBrightness: 100,
+            nominalMaxNits: 400,
+            usesGammaCurve: true
+        )
+        let states = [builtin, ddcExternal, softwareExternal]
+
+        let refNits = CombinedBrightnessMath.referenceMaxNits(for: states, matchByLuminance: false)
+        XCTAssertNil(refNits)
+        // Externals average (60 + 80) / 2 = 70% without applying the gamma square when matching is off.
+        XCTAssertEqual(
+            CombinedBrightnessMath.groupControlValue(for: states, matchByLuminance: false),
+            70,
+            accuracy: 0.001
+        )
+
+        // Every screen (built-in, DDC external, software external) takes the exact same percentage.
+        for state in states {
+            XCTAssertEqual(
+                CombinedBrightnessMath.groupTarget(
+                    combined: 75,
+                    for: state,
+                    referenceMaxNits: refNits,
+                    matchByLuminance: false,
+                    builtinAdjustment: 1.0,
+                    supportsBuiltinLinear: true
+                ),
+                .brightness(75)
+            )
+        }
+    }
+
+    func testGroupLuminanceMatchingUsesGammaCurveForSoftwareExternal() {
+        let ddc = CombinedBrightnessMath.DisplayState(
+            isBuiltin: false,
+            brightness: 50,
+            maxBrightness: 100,
+            nominalMaxNits: 400,
+            usesGammaCurve: false
+        )
+        let software = CombinedBrightnessMath.DisplayState(
+            isBuiltin: false,
+            brightness: 50,
+            maxBrightness: 100,
+            nominalMaxNits: 400,
+            usesGammaCurve: true
+        )
+        let states = [ddc, software]
+        let refNits = CombinedBrightnessMath.referenceMaxNits(for: states, matchByLuminance: true)
+        XCTAssertEqual(refNits ?? 0, 400, accuracy: 0.001)
+        // DDC 50% -> 50 combined, software 50% -> 25 combined (0.5^2); average = 37.5.
+        XCTAssertEqual(
+            CombinedBrightnessMath.groupControlValue(for: states, matchByLuminance: true),
+            37.5,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(
+            CombinedBrightnessMath.groupTarget(
+                combined: 25,
+                for: ddc,
+                referenceMaxNits: refNits,
+                matchByLuminance: true,
+                builtinAdjustment: 1.0,
+                supportsBuiltinLinear: true
+            ),
+            .brightness(25)
+        )
+        XCTAssertEqual(
+            CombinedBrightnessMath.groupTarget(
+                combined: 25,
+                for: software,
+                referenceMaxNits: refNits,
+                matchByLuminance: true,
+                builtinAdjustment: 1.0,
+                supportsBuiltinLinear: true
+            ),
+            .brightness(50)
+        )
+    }
 }

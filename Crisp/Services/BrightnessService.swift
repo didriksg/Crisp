@@ -518,7 +518,8 @@ final class BrightnessService: @unchecked Sendable {
     func setBuiltinLinearBrightnessSmooth(
         _ linearBrightness: Double,
         for display: DisplayInfo,
-        duration: TimeInterval = 0.20
+        duration: TimeInterval = 0.20,
+        onSettled: (@MainActor @Sendable (Double) -> Void)? = nil
     ) {
         guard display.isBuiltin, let set = _DSSetLinearBrightness else { return }
         let displayID = display.displayID
@@ -533,7 +534,7 @@ final class BrightnessService: @unchecked Sendable {
             to: target,
             steps: max(8, Int(duration / 0.016)),
             duration: duration
-        ) { [weak self, weak display] value, _ in
+        ) { [weak self, weak display] value, isLast in
             // The private DisplayServices calls are IPC: keep them off the main
             // thread like the single-shot path above, publish the read-back on main.
             self?.queue.async {
@@ -545,6 +546,7 @@ final class BrightnessService: @unchecked Sendable {
                     guard let display else { return }
                     display.brightness = brightness
                     BrightnessBoostService.shared.syncOverlay(for: display)
+                    if isLast { onSettled?(brightness) }
                 }
             }
         }
