@@ -168,6 +168,7 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             case .arrangement:
                 e.arrangementX = live.bounds.origin.x
                 e.arrangementY = live.bounds.origin.y
+                e.mirrorSourceUUID = mirrorSourceUUID(of: live, in: displays)
             case .imageAdjustment:
                 e.imageAdjustment = imageAdjustment(of: live)
             case .hdr:
@@ -200,19 +201,29 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             applyingPresetID = nil
         }
 
+        await unmirrorBeforeReconfigure(of: preset)
+
         guard let displays = await applyConnection(of: preset) else {
             activePresetID = nil
             return
         }
 
+        let onlineUUIDs = Set(displays.filter(\.isOnline).map {
+            CrispVirtualDisplayIdentity.canonicalUUID($0.presetUUID)
+        })
+
         for entry in preset.displays {
             guard let display = displays.first(where: { entry.matchesDisplay(uuid: $0.presetUUID) }),
                   display.isOnline else { continue }
             let displayID = display.displayID
+            let willMirrorMaster = entry.stableMirrorSourceUUID.map {
+                !$0.isEmpty && $0 != entry.stableDisplayUUID && onlineUUIDs.contains($0)
+            } ?? false
 
-            // Resolution applies only when the preset includes it (width present); the
-            // built-in is driven too, resolving to the alreadyActive no-op if unchanged.
-            if let w = entry.width, let h = entry.height, let route = entry.resolutionRoute(
+            // Resolution applies only when the preset includes it (width present); skipped
+            // for hardware-mirror slaves because mirroring adopts the master's resolution.
+            if !willMirrorMaster,
+               let w = entry.width, let h = entry.height, let route = entry.resolutionRoute(
                 modes: display.availableModes.map { ($0.width, $0.height, $0.isHiDPI) },
                 mirrorStops: MirroredModeService.beyondCapStops(for: display)
             ) {
@@ -280,7 +291,9 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             }
 
             // Int(exactly:) is nil for NaN, infinity and out-of-range values, where Int() traps.
-            if let x = entry.arrangementX.flatMap({ Int(exactly: $0.rounded()) }),
+            // Skip positioning hardware-mirror slaves so WindowServer keeps them mirrored.
+            if !willMirrorMaster,
+               let x = entry.arrangementX.flatMap({ Int(exactly: $0.rounded()) }),
                let y = entry.arrangementY.flatMap({ Int(exactly: $0.rounded()) }) {
                 _ = await ArrangementService.shared.setPosition(
                     x: x, y: y, for: displayID
@@ -293,8 +306,83 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         }
 
         await applyVirtualRefreshRates(of: preset, displays: displays)
+        await applyMirroring(of: preset, displays: displays)
         activePresetID = preset.id
         // DisplayManager is not a singleton; callers with a DisplayManager ref can call refreshDisplays().
+    }
+
+    /// Breaks hardware mirrors that would block disconnecting a master or changing a display's
+    /// mode/master. Skips Crisp's internal #65 beyond-cap mirrors (handled by MirroredModeService).
+    private func unmirrorBeforeReconfigure(of preset: DisplayPreset) async {
+        let displays = DisplayManagerAccessor.shared.displays
+        let virtual = VirtualDisplayService.shared
+        let toggle = PhysicalDisplayToggleService.shared
+        let inactiveVirtual = virtual.configs.filter { !virtual.isActive($0.id) }.map(\.displayUUID)
+        let connPlan = preset.connectionPlan(
+            online: Set(displays.filter(\.isOnline).map(\.presetUUID)),
+            disconnected: Set(toggle.disconnected.map(\.uuid) + inactiveVirtual)
+        )
+        let disconnecting = Set(connPlan.disconnect)
+        let currentMirrors = currentHardwareMirrors(in: displays)
+
+        for display in displays where display.isOnline {
+            let uuid = CrispVirtualDisplayIdentity.canonicalUUID(display.presetUUID)
+            guard let sourceUUID = currentMirrors[uuid] else { continue }
+            let entry = preset.displays.first { $0.matchesDisplay(uuid: uuid) }
+            let desired = entry?.stableMirrorSourceUUID
+            let shouldBreak = disconnecting.contains(uuid)
+                || disconnecting.contains(sourceUUID)
+                || (desired != nil && desired != sourceUUID)
+            if shouldBreak {
+                _ = await MirrorService.shared.disableMirror(displayID: display.displayID)
+            }
+        }
+    }
+
+    private func applyMirroring(of preset: DisplayPreset, displays: [DisplayInfo]) async {
+        let onlineDisplays = displays.filter(\.isOnline)
+        let onlineUUIDs = Set(onlineDisplays.map(\.presetUUID))
+        let plan = preset.mirrorPlan(
+            online: onlineUUIDs,
+            currentMirrors: currentHardwareMirrors(in: onlineDisplays)
+        )
+        let byUUID = Dictionary(
+            onlineDisplays.map { (CrispVirtualDisplayIdentity.canonicalUUID($0.presetUUID), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        for uuid in plan.unmirror {
+            guard let display = byUUID[uuid] else { continue }
+            if await MirrorService.shared.disableMirror(displayID: display.displayID) {
+                display.currentDisplayMode = DisplayMode.currentMode(for: display.displayID)
+            }
+        }
+        for link in plan.mirror {
+            guard let target = byUUID[link.targetUUID],
+                  let source = byUUID[link.sourceUUID] else { continue }
+            if await MirrorService.shared.enableMirror(source: source.displayID, target: target.displayID) {
+                target.currentDisplayMode = DisplayMode.currentMode(for: target.displayID)
+            }
+        }
+    }
+
+    /// Returns the hardware mirror master's canonical preset UUID, or "" when unmirrored (or when
+    /// mirrored only by Crisp's internal #65 beyond-cap HiDPI helper).
+    private func mirrorSourceUUID(of display: DisplayInfo, in displays: [DisplayInfo]) -> String {
+        if MirroredModeService.shared.isActive(for: display.displayID) { return "" }
+        guard let sourceID = MirrorService.shared.mirrorSource(for: display.displayID),
+              let source = displays.first(where: { $0.displayID == sourceID }) else { return "" }
+        return CrispVirtualDisplayIdentity.canonicalUUID(source.presetUUID)
+    }
+
+    private func currentHardwareMirrors(in displays: [DisplayInfo]) -> [String: String] {
+        var result: [String: String] = [:]
+        for display in displays where display.isOnline {
+            let source = mirrorSourceUUID(of: display, in: displays)
+            if !source.isEmpty {
+                result[CrispVirtualDisplayIdentity.canonicalUUID(display.presetUUID)] = source
+            }
+        }
+        return result
     }
 
     private func applyVirtualRefreshRates(of preset: DisplayPreset, displays: [DisplayInfo]) async {
@@ -377,7 +465,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
                 imageAdjustment: includeImageAdjustment ? imageAdjustment(of: display) : nil,
                 hdr: includeHDR ? hdr(of: display) : nil,
                 connected: includeConnection ? true : nil,
-                color: includeColor ? color(of: display) : nil
+                color: includeColor ? color(of: display) : nil,
+                mirrorSourceUUID: includeArrangement ? mirrorSourceUUID(of: display, in: displays) : nil
             )
         }
         if includeConnection { entries += offEntries(excluding: entries) }
@@ -468,6 +557,7 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         let disconnected = Set((PhysicalDisplayToggleService.shared.disconnected.map(\.uuid)
             + virtual.configs.filter { !virtual.isActive($0.id) }.map(\.displayUUID))
             .map(CrispVirtualDisplayIdentity.canonicalUUID))
+        let currentMirrors = currentHardwareMirrors(in: displays)
         for preset in presets {
             // Match is resolution-defined; brightness/arrangement-only presets don't participate.
             guard preset.includesResolution else { continue }
@@ -475,6 +565,11 @@ final class PresetService: ObservableObject, @unchecked Sendable {
                 if entry.connected == false { return disconnected.contains(entry.stableDisplayUUID) }
                 guard let display = displays.first(where: { entry.matchesDisplay(uuid: $0.presetUUID) }),
                       display.isOnline else { return false }
+                if let desiredMirror = entry.stableMirrorSourceUUID {
+                    let actualMirror = currentMirrors[entry.stableDisplayUUID] ?? ""
+                    guard actualMirror == desiredMirror else { return false }
+                    if !desiredMirror.isEmpty { return true }
+                }
                 // Entry without a resolution doesn't gate on it
                 guard let w = entry.width, let h = entry.height else { return true }
                 let mode = display.currentDisplayMode

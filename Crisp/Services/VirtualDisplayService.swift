@@ -265,13 +265,13 @@ final class VirtualDisplayService: ObservableObject, @unchecked Sendable {
         }
         guard let displayID = activeDisplayObjects[configID]?.displayID else { return true }
         var count: UInt32 = 0
-        guard CGGetActiveDisplayList(0, nil, &count) == .success else { return false }
+        guard CGGetOnlineDisplayList(0, nil, &count) == .success else { return false }
         var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        guard CGGetActiveDisplayList(count, &displays, &count) == .success,
+        guard CGGetOnlineDisplayList(count, &displays, &count) == .success,
               displays.prefix(Int(count)).contains(where: { $0 != displayID }) else { return false }
         destroy(configID: configID)
         await waitForDisplayOffline(displayID)
-        return CGDisplayIsOnline(displayID) == 0
+        return !isDisplayOnline(displayID)
     }
 
     @discardableResult
@@ -337,12 +337,16 @@ final class VirtualDisplayService: ObservableObject, @unchecked Sendable {
 
     /// Bounded wait for a torn-down virtual display to leave the online list: dropping the
     /// strong reference starts async teardown, but WindowServer finishes on its own time.
-    private func waitForDisplayOffline(_ displayID: CGDirectDisplayID) async {
+    private func isDisplayOnline(_ displayID: CGDirectDisplayID) -> Bool {
         var count: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &count)
+        guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return false }
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetOnlineDisplayList(count, &ids, &count)
-        guard ids.contains(displayID) else { return }
+        guard CGGetOnlineDisplayList(count, &ids, &count) == .success else { return false }
+        return ids.prefix(Int(count)).contains(displayID)
+    }
+
+    private func waitForDisplayOffline(_ displayID: CGDirectDisplayID) async {
+        guard isDisplayOnline(displayID) else { return }
         await ReconfigEvents.shared.next(for: displayID, matching: .removeFlag, timeout: 1.5)
     }
 
