@@ -66,13 +66,17 @@ struct InputBodyBlock: View {
             }
 
             if service.macInput[uuid] == nil {
-                Text("Crisp could not read which input this Mac is on. Choose it once.").caption()
+                if service.markedByUser.contains(uuid) {
+                    Text("Choose which input this Mac is on.").caption()
+                } else {
+                    Text("Crisp could not read which input this Mac is on. Choose it once.").caption()
+                }
             } else if PhysicalDisplayToggleService.shared.wouldLeaveNoActiveDisplay(display.displayID) {
                 Text("This is the only display, so it stays connected while it shows the other input.").caption()
             } else {
                 Text("Another input disconnects this display. Reconnect it here to switch back.").caption()
             }
-            if service.markedByUser.contains(uuid) {
+            if service.offersChoosingAgain(for: display) {
                 Button("Choose Again") { service.forgetMark(for: display) }
                     .buttonStyle(.link)
                     .font(.caption)
@@ -90,9 +94,10 @@ struct InputBodyBlock: View {
     }
 
     private func choose(_ value: UInt16) {
-        guard pending == nil else { return }
+        guard pending == nil, value != service.macInput[uuid] else { return }
         guard service.macInput[uuid] != nil else {
             service.mark(value, for: display)
+            message = nil
             return
         }
         pending = value
