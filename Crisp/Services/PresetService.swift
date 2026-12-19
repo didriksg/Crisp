@@ -29,6 +29,13 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         noteManualChange()
     }
 
+    /// Night Shift switched in Crisp outside a preset: only a preset that controls it stops
+    /// being the active one, so the switch does not uncheck presets it never touched.
+    func noteNightShiftChange() {
+        guard let id = activePresetID, presets.first(where: { $0.id == id })?.nightShift != nil else { return }
+        noteManualChange()
+    }
+
     private let filename = "presets.json"
 
     private init() {
@@ -108,9 +115,11 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             includeImageAdjustment: existing.includesImageAdjustment,
             includeHDR: existing.includesHDR,
             includeConnection: existing.includesConnection,
-            includeColor: existing.includesColor
+            includeColor: existing.includesColor,
+            includeNightShift: existing.includes(.nightShift)
         )
         presets[index].displays = captured.displays
+        presets[index].nightShift = captured.nightShift
         savePresets()
         // The preset now matches the current state by definition.
         activePresetID = id
@@ -136,6 +145,12 @@ final class PresetService: ObservableObject, @unchecked Sendable {
     /// back on re-captures the live value. An offline display can't be re-captured.
     func setCapture(id: UUID, _ capture: PresetCapture, included: Bool) {
         guard let index = presets.firstIndex(where: { $0.id == id }) else { return }
+        if capture == .nightShift {
+            presets[index].nightShift = included ? CoreBrightnessService.shared.nightShiftEnabled : nil
+            savePresets()
+            if activePresetID == id { activePresetID = nil }
+            return
+        }
         let displays = DisplayManagerAccessor.shared.displays
         presets[index].displays = presets[index].displays.map { entry in
             var e = entry
@@ -156,27 +171,7 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             guard let live = displays.first(where: { entry.matchesDisplay(uuid: $0.presetUUID) && $0.isOnline }) else {
                 return e
             }
-            switch capture {
-            case .resolution:
-                let mode = live.currentDisplayMode
-                e.width = mode?.width ?? live.pixelWidth
-                e.height = mode?.height ?? live.pixelHeight
-                e.isHiDPI = mode?.isHiDPI ?? false
-                e.refreshRate = mode?.refreshRate
-            case .brightness:
-                e.brightness = live.brightness / 100.0
-            case .arrangement:
-                e.arrangementX = live.bounds.origin.x
-                e.arrangementY = live.bounds.origin.y
-            case .imageAdjustment:
-                e.imageAdjustment = imageAdjustment(of: live)
-            case .hdr:
-                e.hdr = hdr(of: live)
-            case .connection:
-                e.connected = true
-            case .color:
-                e.color = color(of: live)
-            }
+            recapture(capture, from: live, into: &e)
             return e
         }
         if capture == .connection, included {
@@ -186,6 +181,33 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         // What the preset controls changed; it no longer cleanly represents the
         // last-applied state.
         if activePresetID == id { activePresetID = nil }
+    }
+
+    /// Stores a display's live value for one capture in its preset entry.
+    private func recapture(_ capture: PresetCapture, from live: DisplayInfo, into e: inout DisplayPresetEntry) {
+        switch capture {
+        case .resolution:
+            let mode = live.currentDisplayMode
+            e.width = mode?.width ?? live.pixelWidth
+            e.height = mode?.height ?? live.pixelHeight
+            e.isHiDPI = mode?.isHiDPI ?? false
+            e.refreshRate = mode?.refreshRate
+        case .brightness:
+            e.brightness = live.brightness / 100.0
+        case .arrangement:
+            e.arrangementX = live.bounds.origin.x
+            e.arrangementY = live.bounds.origin.y
+        case .imageAdjustment:
+            e.imageAdjustment = imageAdjustment(of: live)
+        case .hdr:
+            e.hdr = hdr(of: live)
+        case .connection:
+            e.connected = true
+        case .color:
+            e.color = color(of: live)
+        case .nightShift:
+            break  // setCapture stores it on the preset
+        }
     }
 
     // MARK: - Apply
@@ -293,8 +315,17 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         }
 
         await applyVirtualRefreshRates(of: preset, displays: displays)
+        applyNightShift(preset.nightShift)
         activePresetID = preset.id
         // DisplayManager is not a singleton; callers with a DisplayManager ref can call refreshDisplays().
+    }
+
+    /// Night Shift is one setting for the whole Mac, so it is applied once per preset.
+    private func applyNightShift(_ nightShift: Bool?) {
+        let effects = CoreBrightnessService.shared
+        if let nightShift, effects.nightShiftAvailable, effects.nightShiftEnabled != nightShift {
+            effects.setNightShift(nightShift)
+        }
     }
 
     private func applyVirtualRefreshRates(of preset: DisplayPreset, displays: [DisplayInfo]) async {
@@ -360,7 +391,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
                              includeImageAdjustment: Bool = false,
                              includeHDR: Bool = false,
                              includeConnection: Bool = false,
-                             includeColor: Bool = false) -> DisplayPreset {
+                             includeColor: Bool = false,
+                             includeNightShift: Bool = false) -> DisplayPreset {
         let displays = DisplayManagerAccessor.shared.displays
         var entries: [DisplayPresetEntry] = displays.compactMap { display in
             guard display.isOnline else { return nil }
@@ -381,7 +413,9 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             )
         }
         if includeConnection { entries += offEntries(excluding: entries) }
-        return DisplayPreset(name: name, icon: icon, displays: entries)
+        var preset = DisplayPreset(name: name, icon: icon, displays: entries)
+        if includeNightShift { preset.nightShift = CoreBrightnessService.shared.nightShiftEnabled }
+        return preset
     }
 
     /// A display Crisp disconnected, not already in `entries`, stores only that it is off.
