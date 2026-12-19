@@ -512,4 +512,14 @@ final class CombinedBrightnessMathTests: XCTestCase {
             .brightness(50)
         )
     }
+
+    func testKeysStepEachDisplayInExtraBrightness() {
+        // A boosted screen: up must not pull it back to the combined scale (#382).
+        XCTAssertTrue(CombinedBrightnessMath.keysStepEachDisplay(levels: [150, 50], groupValue: 50, up: true))
+        XCTAssertTrue(CombinedBrightnessMath.keysStepEachDisplay(levels: [150, 50], groupValue: 50, up: false))
+        // Up at the top of the combined scale enters Extra Brightness.
+        XCTAssertTrue(CombinedBrightnessMath.keysStepEachDisplay(levels: [100, 100], groupValue: 100, up: true))
+        XCTAssertFalse(CombinedBrightnessMath.keysStepEachDisplay(levels: [100, 100], groupValue: 100, up: false))
+        XCTAssertFalse(CombinedBrightnessMath.keysStepEachDisplay(levels: [80, 50], groupValue: 50, up: true))
+    }
 }

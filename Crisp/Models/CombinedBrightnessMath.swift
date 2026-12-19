@@ -222,6 +222,13 @@ extension CombinedBrightnessMath {
         return min(100.0, max(0.0, total / Double(refs.count)))
     }
 
+    /// Extra Brightness lies past the combined scale's 100%, so the keys step each
+    /// screen on its own there: when a screen is boosted, or when up is pressed at
+    /// the top. Otherwise up would pull a boosted screen back into SDR.
+    static func keysStepEachDisplay(levels: [Double], groupValue: Double, up: Bool) -> Bool {
+        levels.contains { $0 > 100.0 } || (up && groupValue >= 100.0 - 0.001)
+    }
+
     /// Target brightness command for `state` at `combined` (0...100).
     /// Matched by luminance when `matchByLuminance` is on; same SDR percentage
     /// on every display when off.

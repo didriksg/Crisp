@@ -493,8 +493,7 @@ final class BrightnessKeyService: @unchecked Sendable {
     @MainActor
     private func adjustDisplays(_ displays: [DisplayInfo], up: Bool, fine: Bool = false) {
         let screens = NSScreen.screens
-        if displays.count > 1 {
-            adjustDisplaysCombined(displays, screens: screens, up: up, fine: fine)
+        if displays.count > 1, adjustDisplaysCombined(displays, screens: screens, up: up, fine: fine) {
             return
         }
         inFlightCombined = nil
@@ -517,13 +516,14 @@ final class BrightnessKeyService: @unchecked Sendable {
     /// same 0...100 combined scale as `CombinedBrightnessView`: luminance-matched
     /// when `matchBrightnessByLuminance` is on, or the same percentage on every
     /// screen when off (#366).
+    /// Returns false when the screens should step on their own instead (Extra Brightness).
     @MainActor
     private func adjustDisplaysCombined(
         _ displays: [DisplayInfo],
         screens: [NSScreen],
         up: Bool,
         fine: Bool
-    ) {
+    ) -> Bool {
         let service = BrightnessService.shared
         let matchByLuminance = SettingsService.shared.matchBrightnessByLuminance
         let states = displays.map { service.combinedDisplayState(for: $0, matchByLuminance: matchByLuminance) }
@@ -538,6 +538,11 @@ final class BrightnessKeyService: @unchecked Sendable {
             from = cached.value
         } else {
             from = CombinedBrightnessMath.groupControlValue(for: states, matchByLuminance: matchByLuminance)
+        }
+        let levels = displays.map { service.inFlightTarget(for: $0.displayID) ?? $0.brightness }
+        if CombinedBrightnessMath.keysStepEachDisplay(levels: levels, groupValue: from, up: up) {
+            inFlightCombined = nil
+            return false
         }
         let target = max(0.0, min(100.0, BrightnessKeySteps.next(from: from, up: up, fine: fine)))
         inFlightCombined = InFlightCombined(
@@ -568,6 +573,7 @@ final class BrightnessKeyService: @unchecked Sendable {
                 BrightnessHUDService.shared.show(brightness: hudLevel, on: screen)
             }
         }
+        return true
     }
 }
 
