@@ -358,6 +358,12 @@ final class BrightnessService: @unchecked Sendable {
             if knownUnavailable || display.ddcOff {
                 return
             }
+            // In HDR or on the user's Software choice the slider is the gamma level,
+            // and the monitor's 0x10 says nothing about it (#380).
+            let hdrDimmed = ddcAvailableLock.withLock { hdrDimmedDisplays.contains(displayID) }
+            if hdrDimmed || isSoftwareForced(displayID: displayID) {
+                return
+            }
 
             DDCService.shared.readAsync(
                 displayID: displayID,
