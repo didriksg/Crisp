@@ -5,26 +5,6 @@ import ApplicationServices
 import Combine
 import os.log
 
-/// Borderless key-capable panel for the menu bar UI (see CrispApp.swift for why
-/// AppDelegate owns it instead of MenuBarExtra). All resize animation lives in
-/// PanelCanvas (docs/panel-resize.md); the panel itself is just the shell.
-final class MenuPanel: NSPanel {
-    var onCancel: (() -> Void)?
-    /// Cmd-, opens Advanced Settings (same path as the Settings row).
-    var onOpenSettings: (() -> Void)?
-    override var canBecomeKey: Bool { true }
-    override func cancelOperation(_ sender: Any?) { onCancel?() }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-           event.charactersIgnoringModifiers == "," {
-            onOpenSettings?()
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-}
-
 @MainActor
 class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private static let log = Logger(subsystem: "com.crisp.app", category: "app")
@@ -932,7 +912,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         p.orderFrontRegardless()
         repairPanelSpaceIfStuck()
-        p.makeKey()
+        p.takeKey()
         isPanelShown = true
         // The panel carries brightness and volume on its own sliders, so the
         // OSD stays away while it is open.
@@ -1032,6 +1012,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             clickMonitor = nil
         }
         PressTap.stop()
+        p.handBackKey()
     }
 }
 
