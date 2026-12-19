@@ -53,7 +53,7 @@ SOFTWARE.
 - [@ekxs-dev](https://github.com/ekxs-dev) ([#274](https://github.com/didriksg/Crisp/pull/274))
 - [@temporaryna](https://github.com/temporaryna) ([#251](https://github.com/didriksg/Crisp/pull/251))
 - [@yao177](https://github.com/yao177) ([#284](https://github.com/didriksg/Crisp/pull/284))
-- [@mistjs20](https://github.com/mistjs20) ([#347](https://github.com/didriksg/Crisp/pull/347), [#363](https://github.com/didriksg/Crisp/pull/363))
+- [@mistjs20](https://github.com/mistjs20) ([#347](https://github.com/didriksg/Crisp/pull/347), [#363](https://github.com/didriksg/Crisp/pull/363), [#382](https://github.com/didriksg/Crisp/pull/382))
 - [@pravashkarki](https://github.com/pravashkarki) ([#351](https://github.com/didriksg/Crisp/pull/351), [#350](https://github.com/didriksg/Crisp/pull/350))
 - [@itjun](https://github.com/itjun) ([#338](https://github.com/didriksg/Crisp/pull/338))
 - [@kud](https://github.com/kud) ([#361](https://github.com/didriksg/Crisp/pull/361))

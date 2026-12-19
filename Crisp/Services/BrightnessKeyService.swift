@@ -475,6 +475,17 @@ final class BrightnessKeyService: @unchecked Sendable {
         }
     }
 
+    private struct InFlightCombined {
+        let value: Double
+        let expiresAt: DispatchTime
+        let displayIDs: [CGDirectDisplayID]
+        let matchByLuminance: Bool
+    }
+
+    /// Tracks the latest combined target during rapid key repeats so a held key
+    /// advances stop-by-stop instead of re-reading a mid-fade brightness value.
+    private var inFlightCombined: InFlightCombined?
+
     /// Moves each display to its next stop through BrightnessService's smooth
     /// fade, and shows the HUD. Backs every key mode and the shortcuts; `fine`
     /// is the quarter step Option+Shift asks for (a shortcut always moves a
@@ -482,6 +493,10 @@ final class BrightnessKeyService: @unchecked Sendable {
     @MainActor
     private func adjustDisplays(_ displays: [DisplayInfo], up: Bool, fine: Bool = false) {
         let screens = NSScreen.screens
+        if displays.count > 1, adjustDisplaysCombined(displays, screens: screens, up: up, fine: fine) {
+            return
+        }
+        inFlightCombined = nil
         for display in displays {
             // Step from the fade's target while one is running, not from the value
             // it is passing through, or a held key never gets past the first stop.
@@ -495,6 +510,70 @@ final class BrightnessKeyService: @unchecked Sendable {
                 BrightnessHUDService.shared.show(brightness: newBrightness / display.maxBrightness * 100.0, on: screen)
             }
         }
+    }
+
+    /// Steps multiple displays (All connected displays / Selected displays) on the
+    /// same 0...100 combined scale as `CombinedBrightnessView`: luminance-matched
+    /// when `matchBrightnessByLuminance` is on, or the same percentage on every
+    /// screen when off (#366).
+    /// Returns false when the screens should step on their own instead (Extra Brightness).
+    @MainActor
+    private func adjustDisplaysCombined(
+        _ displays: [DisplayInfo],
+        screens: [NSScreen],
+        up: Bool,
+        fine: Bool
+    ) -> Bool {
+        let service = BrightnessService.shared
+        let matchByLuminance = SettingsService.shared.matchBrightnessByLuminance
+        let states = displays.map { service.combinedDisplayState(for: $0, matchByLuminance: matchByLuminance) }
+        let refNits = CombinedBrightnessMath.referenceMaxNits(for: states, matchByLuminance: matchByLuminance)
+        let ids = displays.map(\.displayID)
+        let now = DispatchTime.now()
+        let from: Double
+        if let cached = inFlightCombined,
+           cached.displayIDs == ids,
+           cached.matchByLuminance == matchByLuminance,
+           now < cached.expiresAt {
+            from = cached.value
+        } else {
+            from = CombinedBrightnessMath.groupControlValue(for: states, matchByLuminance: matchByLuminance)
+        }
+        let levels = displays.map { service.inFlightTarget(for: $0.displayID) ?? $0.brightness }
+        if CombinedBrightnessMath.keysStepEachDisplay(levels: levels, groupValue: from, up: up) {
+            inFlightCombined = nil
+            return false
+        }
+        let target = max(0.0, min(100.0, BrightnessKeySteps.next(from: from, up: up, fine: fine)))
+        inFlightCombined = InFlightCombined(
+            value: target,
+            expiresAt: now + 0.35,
+            displayIDs: ids,
+            matchByLuminance: matchByLuminance
+        )
+
+        for display in displays {
+            let displayID = display.displayID
+            let displayMax = max(100.0, display.maxBrightness)
+            let hudLevel = service.applyCombinedSmooth(
+                target,
+                to: display,
+                referenceMaxNits: refNits,
+                matchByLuminance: matchByLuminance
+            ) { settled in
+                guard #available(macOS 26.0, *),
+                      let liveScreen = NSScreen.screens.first(where: {
+                          ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == displayID
+                      }) else { return }
+                BrightnessHUDService.shared.show(brightness: settled / displayMax * 100.0, on: liveScreen)
+            }
+            if let screen = screens.first(where: {
+                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == displayID
+            }) {
+                BrightnessHUDService.shared.show(brightness: hudLevel, on: screen)
+            }
+        }
+        return true
     }
 }
 

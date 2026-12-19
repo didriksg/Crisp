@@ -155,3 +155,124 @@ enum CombinedBrightnessMath {
         return percent / 100.0 * percent / externalGammaBlendThreshold
     }
 }
+
+// MARK: - Multi-Display Group Mapping
+
+extension CombinedBrightnessMath {
+    /// Snapshot of one display's brightness state and route for combined control
+    /// (shared by the Combined slider and multi-display brightness keys).
+    struct DisplayState: Equatable {
+        let isBuiltin: Bool
+        let brightness: Double
+        let maxBrightness: Double
+        let nominalMaxNits: Double?
+        let usesGammaCurve: Bool
+    }
+
+    /// Computed brightness command for one display at a given combined position (0...100).
+    enum DisplayTarget: Equatable {
+        case brightness(Double)
+        case builtinLinear(Double)
+    }
+
+    /// Externals define the shared scale when present; unlike the built-in panel,
+    /// their DDC percentage is already the combined control's reference.
+    static func referenceDisplays(in states: [DisplayState]) -> [DisplayState] {
+        let externals = states.filter { !$0.isBuiltin }
+        return externals.isEmpty ? states : externals
+    }
+
+    /// Average rated nits across reference displays when luminance matching is on,
+    /// or nil so every display takes the same percentage.
+    static func referenceMaxNits(
+        for states: [DisplayState],
+        matchByLuminance: Bool
+    ) -> Double? {
+        guard matchByLuminance else { return nil }
+        let values = referenceDisplays(in: states)
+            .compactMap(\.nominalMaxNits)
+            .filter { $0.isFinite && $0 > 0 }
+        guard !values.isEmpty else { return nil }
+        return values.reduce(0, +) / Double(values.count)
+    }
+
+    /// Current combined position (0...100) for a group of displays.
+    static func groupControlValue(
+        for states: [DisplayState],
+        matchByLuminance: Bool
+    ) -> Double {
+        let refs = referenceDisplays(in: states)
+        guard !refs.isEmpty else { return 50.0 }
+        let refNits = referenceMaxNits(for: states, matchByLuminance: matchByLuminance)
+        let total = refs.reduce(0.0) { sum, state in
+            if matchByLuminance && state.usesGammaCurve {
+                return sum + forcedSoftwareControlValue(
+                    brightness: state.brightness,
+                    displayMaxNits: state.nominalMaxNits,
+                    referenceMaxNits: refNits
+                )
+            }
+            return sum + controlValue(
+                brightness: state.brightness,
+                maxBrightness: state.maxBrightness,
+                displayMaxNits: state.nominalMaxNits,
+                referenceMaxNits: refNits
+            )
+        }
+        return min(100.0, max(0.0, total / Double(refs.count)))
+    }
+
+    /// Extra Brightness lies past the combined scale's 100%, so the keys step each
+    /// screen on its own there: when a screen is boosted, or when up is pressed at
+    /// the top. Otherwise up would pull a boosted screen back into SDR.
+    static func keysStepEachDisplay(levels: [Double], groupValue: Double, up: Bool) -> Bool {
+        levels.contains { $0 > 100.0 } || (up && groupValue >= 100.0 - 0.001)
+    }
+
+    /// Target brightness command for `state` at `combined` (0...100).
+    /// Matched by luminance when `matchByLuminance` is on; same SDR percentage
+    /// on every display when off.
+    static func groupTarget(
+        combined: Double,
+        for state: DisplayState,
+        referenceMaxNits: Double?,
+        matchByLuminance: Bool,
+        builtinAdjustment: Double,
+        supportsBuiltinLinear: Bool
+    ) -> DisplayTarget {
+        if state.isBuiltin {
+            if matchByLuminance,
+               supportsBuiltinLinear,
+               let ref = referenceMaxNits,
+               let builtinNits = state.nominalMaxNits,
+               builtinNits.isFinite, builtinNits > 0 {
+                return .builtinLinear(builtinLinearTarget(
+                    combined: combined,
+                    referenceMaxNits: ref,
+                    builtinMaxNits: builtinNits,
+                    adjustment: builtinAdjustment
+                ))
+            }
+            return .brightness(targetBrightness(
+                combined: combined,
+                maxBrightness: state.maxBrightness,
+                displayMaxNits: nil,
+                referenceMaxNits: nil
+            ))
+        }
+        if matchByLuminance && state.usesGammaCurve {
+            return .brightness(forcedSoftwareTargetBrightness(
+                combined: combined,
+                maxBrightness: state.maxBrightness,
+                displayMaxNits: state.nominalMaxNits,
+                referenceMaxNits: referenceMaxNits
+            ))
+        }
+        return .brightness(targetBrightness(
+            combined: combined,
+            maxBrightness: state.maxBrightness,
+            displayMaxNits: state.nominalMaxNits,
+            referenceMaxNits: referenceMaxNits
+        ))
+    }
+}
