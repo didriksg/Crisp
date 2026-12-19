@@ -539,6 +539,15 @@ final class DDCService: ObservableObject, @unchecked Sendable {
     /// behind it fail fast, and a hold before an enable or disable waits for one attempt
     /// instead of all of them. See docs/ddc-notes.md (the hold around enable and disable).
     private static let deafAttemptMs = 3000.0
+    /// Displays whose channel stopped acking a write (an attempt over `deafAttemptMs`,
+    /// #167): every later write fails at once instead of holding the I2C engine for 6 s
+    /// each, so brightness falls back to software in one slow write plus two fast ones.
+    /// Cleared on reconnect (the flushes below) and by Brightness Control: Hardware.
+    private var deafWrites: Set<CGDirectDisplayID> = []
+
+    func clearDeafWrites(for displayID: CGDirectDisplayID) {
+        readStateLock.withLock { _ = deafWrites.remove(displayID) }
+    }
 
     private func readsQuarantined(_ displayID: CGDirectDisplayID) -> Bool {
         readStateLock.withLock { readQuarantineUntil[displayID].map { Date() < $0 } ?? false }
@@ -723,6 +732,7 @@ final class DDCService: ObservableObject, @unchecked Sendable {
         readStateLock.withLock {
             readFailStreak.removeValue(forKey: displayID)
             readQuarantineUntil.removeValue(forKey: displayID)
+            deafWrites.remove(displayID)
         }
 #if arch(arm64)
         invalidateAVServiceCache(for: displayID)
@@ -737,6 +747,7 @@ final class DDCService: ObservableObject, @unchecked Sendable {
         readStateLock.withLock {
             readFailStreak.removeAll()
             readQuarantineUntil.removeAll()
+            deafWrites.removeAll()
         }
 #if arch(arm64)
         avServiceLock.lock()
@@ -919,7 +930,12 @@ extension DDCService {
     ) {
         if Self.isOff(displayID) { completion?(false); return }
         operationQueues.queue(for: displayID).async {
+            if self.readStateLock.withLock({ self.deafWrites.contains(displayID) }) {
+                completion?(false)
+                return
+            }
             for attempt in 0..<3 {
+                let start = DispatchTime.now()
                 if self.writeSynchronous(displayID: displayID, command: command, value: value) {
                     // Invalidate cached value so next read reflects the new setting.
                     self.cacheLock.lock()
@@ -929,11 +945,26 @@ extension DDCService {
                     completion?(true)
                     return
                 }
+                if Self.millisSince(start) >= Self.deafAttemptMs {
+                    self.markDeafAfterWrite(displayID)
+                    completion?(false)
+                    return
+                }
                 if attempt < 2 { Thread.sleep(forTimeInterval: 0.05) }
             }
             Self.log.error("write \(Self.hex(command), privacy: .public)=\(value, privacy: .public) display \(displayID, privacy: .public): failed all 3 attempts")
             completion?(false)
         }
+    }
+
+    /// A write that timed out means the channel does not ack at all: stop writes, and
+    /// reads too, since each would wait the same 6 s (docs/ddc-notes.md, deaf channel).
+    private func markDeafAfterWrite(_ displayID: CGDirectDisplayID) {
+        readStateLock.withLock {
+            deafWrites.insert(displayID)
+            readQuarantineUntil[displayID] = Date().addingTimeInterval(readQuarantineInterval)
+        }
+        Self.log.notice("display \(displayID, privacy: .public): a write timed out, DDC writes and reads stopped until reconnect or Brightness Control: Hardware")
     }
 
     /// Asynchronously read a VCP value.
