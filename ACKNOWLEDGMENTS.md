@@ -58,6 +58,7 @@ SOFTWARE.
 - [@itjun](https://github.com/itjun) ([#338](https://github.com/didriksg/Crisp/pull/338))
 - [@kud](https://github.com/kud) ([#361](https://github.com/didriksg/Crisp/pull/361))
 - [@sangeet259](https://github.com/sangeet259) ([#360](https://github.com/didriksg/Crisp/pull/360))
+- [@devjj](https://github.com/devjj) ([#348](https://github.com/didriksg/Crisp/pull/348))
 
 ## Translations
 
