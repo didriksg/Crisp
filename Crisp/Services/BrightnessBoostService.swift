@@ -368,6 +368,7 @@ final class BrightnessBoostService {
     func invalidate(for displayID: CGDirectDisplayID) {
         maxAnimators[displayID]?.cancel()
         maxAnimators.removeValue(forKey: displayID)
+        lastHDRState.removeValue(forKey: displayID)
         headroomLossSince.removeValue(forKey: displayID)
         hdrRequestTokens.removeValue(forKey: displayID)
         collapsingDisplays.remove(displayID)
@@ -487,6 +488,9 @@ final class BrightnessBoostService {
     /// Cache clears on screen reconfiguration. See docs/brightness-notes.md
     /// (Extra Brightness (EDR boost)).
     private var hdrSupportCache: [CGDirectDisplayID: Bool] = [:]
+    /// Each external's HDR state at the last sync, to see a flip: an HDR flip fires no
+    /// setModeFlag, so DisplayManager's Color Mode restore never sees it (#384).
+    private var lastHDRState: [CGDirectDisplayID: Bool] = [:]
 
     private func supportsHDRMode(_ displayID: CGDirectDisplayID) -> Bool {
         if let cached = hdrSupportCache[displayID] { return cached }
@@ -528,6 +532,10 @@ final class BrightnessBoostService {
         for display in DisplayManagerAccessor.shared.displays where !display.isBuiltin {
             let dimmed = isEligibleForHDRToggle(display) && isHDREnabled(for: display)
             BrightnessService.shared.setHDRSoftwareDimming(dimmed, for: display.displayID)
+            // macOS picks its own format at an HDR flip, either way: put the saved Color Mode back.
+            if let was = lastHDRState.updateValue(dimmed, forKey: display.displayID), was != dimmed {
+                DisplayColorModeService.shared.restoreAfterDisplayChangeIfNeeded(for: display)
+            }
         }
     }
 }
