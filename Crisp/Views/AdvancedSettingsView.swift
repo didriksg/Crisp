@@ -279,20 +279,37 @@ struct AdvancedKeyboardTab: View {
                     }
                 }
             }
-            Section("Keyboard Shortcuts") {
+            Section {
                 recorder("Toggle HiDPI", .hidpi)
-                caption("Switches the display under the pointer between HiDPI and low resolution.")
                 if displayToggle.canToggleBuiltin {
                     recorder("Toggle Built-in Display", .builtinDisplay)
-                    caption("Turns the built-in display off or back on. Another display must remain active.")
                 }
+            } header: {
+                Text("Display Shortcuts")
+            } footer: {
+                displayToggle.canToggleBuiltin
+                    ? caption(Text("Toggle HiDPI switches the display under the pointer between HiDPI and the same size without it.")
+                        + Text(verbatim: " ")
+                        + Text("Toggle Built-in Display turns the built-in display off or back on while another display is active."))
+                    : caption(Text("Toggle HiDPI switches the display under the pointer between HiDPI and the same size without it."))
+            }
+            Section {
                 recorder("Brightness Up", .brightnessUp)
                 recorder("Brightness Down", .brightnessDown)
-                caption("Steps brightness like the brightness keys, on the same displays. For keyboards without them.")
+            } header: {
+                Text("Brightness Shortcuts")
+            } footer: {
+                caption(Text("They step brightness like the brightness keys, on the same displays."))
+            }
+            Section {
                 recorder("Volume Up", .volumeUp)
                 recorder("Volume Down", .volumeDown)
                 recorder("Mute", .mute)
-                caption("Presses the volume keys for the selected sound output. Needs the same access as the brightness keys.")
+            } header: {
+                Text("Volume Shortcuts")
+            } footer: {
+                // swiftlint:disable:next line_length - localized literal, splitting would change its catalog key
+                caption(Text("They work like the volume keys, for the selected sound output, and need the same access as the brightness keys."))
             }
         }
         .formStyle(.grouped)
@@ -325,12 +342,13 @@ struct AdvancedKeyboardTab: View {
                 get: { settings.shortcut(for: action) },
                 set: { newValue in settings.assignStaticShortcut(newValue, to: action) }
             ),
+            horizontalPadding: 0,
             stopsOnPanelClose: false
         )
     }
 
-    private func caption(_ text: LocalizedStringKey) -> some View {
-        Text(text)
+    private func caption(_ text: Text) -> some View {
+        text
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
