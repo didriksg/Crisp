@@ -1050,10 +1050,8 @@ extension PhysicalDisplayToggleService {
     /// A reconnect is a user action, so Auto-Disconnect stays off until the next undock.
     @discardableResult
     func toggleBuiltin() async -> Result<Void, ToggleError> {
-        await BuiltinDisplayToggle.run(in: connectionQueue, state: {
-            self.builtinToggleState
-        }, perform: { action in
-            switch action {
+        await connectionQueue.run {
+            switch BuiltinDisplayToggle.action(for: self.builtinToggleState) {
             case .unsupported: return .failure(.unsupportedPlatform)
             case .notFound: return .failure(.displayNotFound)
             case .reconnect(let uuid): return await self.performReconnect(uuid: uuid, byUser: true)
@@ -1063,7 +1061,7 @@ extension PhysicalDisplayToggleService {
                 }
                 return await self.performDisconnect(display, returnInput: nil, fromPreset: false)
             }
-        })
+        }
     }
 }
 

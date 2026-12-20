@@ -1,5 +1,4 @@
-/// Chooses a built-in display by its stable UUID. Connection changes stay serialized with
-/// the service's other changes, and state is read only once the toggle reaches that queue.
+/// Chooses what the Toggle Built-in Display shortcut does, by the display's stable UUID.
 @MainActor
 enum BuiltinDisplayToggle {
     struct Display {
@@ -33,13 +32,5 @@ enum BuiltinDisplayToggle {
         }
         guard let display = state.connected.first(where: { $0.isBuiltin == true }) else { return .notFound }
         return .disconnect(display.uuid)
-    }
-
-    static func run<Output: Sendable>(
-        in queue: DisplayConnectionQueue,
-        state: @escaping @MainActor () -> State,
-        perform: @escaping @MainActor (Action) async -> Output
-    ) async -> Output {
-        await queue.run { await perform(action(for: state())) }
     }
 }

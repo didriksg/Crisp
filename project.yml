@@ -82,7 +82,6 @@ targets:
       - path: Crisp/Models/KeyboardShortcut.swift
       - path: Crisp/Models/ShortcutSettings.swift
       - path: Crisp/Models/BuiltinDisplayToggle.swift
-      - path: Crisp/Models/AsyncShortcutAction.swift
       - path: Crisp/Models/CombinedBrightnessMath.swift
       - path: Crisp/Models/DisplayPreset.swift
       - path: Crisp/Models/CrispVirtualDisplayIdentity.swift

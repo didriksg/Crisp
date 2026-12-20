@@ -38,7 +38,7 @@ final class HotkeyService {
     private var suspensions = 0
 
     /// Ignore further presses while the built-in display is changing connection state.
-    private let builtinDisplayToggleAction = AsyncShortcutAction()
+    private var builtinToggleRunning = false
 
     /// Held-down repeat for the brightness and volume shortcuts. Carbon hotkeys
     /// fire once per press and never repeat, where the keys step for as long as
@@ -209,7 +209,10 @@ final class HotkeyService {
     /// Uses the connection service's queue and last-screen guard, including its saved
     /// record when the built-in display has disappeared from the live display list.
     private func toggleBuiltinDisplay() {
-        builtinDisplayToggleAction.run {
+        guard !builtinToggleRunning else { return }
+        builtinToggleRunning = true
+        Task { @MainActor in
+            defer { builtinToggleRunning = false }
             let service = PhysicalDisplayToggleService.shared
             let result = await service.toggleBuiltin()
             service.displayManager?.refreshDisplays()
