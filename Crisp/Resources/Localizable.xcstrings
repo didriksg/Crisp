@@ -413,6 +413,22 @@
         }
       }
     },
+    "Brightness Shortcuts" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "亮度快捷键"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "亮度快速鍵"
+          }
+        }
+      }
+    },
     "Check for Updates…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -585,6 +601,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跨越未對齊的邊緣"
+          }
+        }
+      }
+    },
+    "Display Shortcuts" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示器快捷键"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示器快速鍵"
           }
         }
       }
@@ -1037,6 +1069,38 @@
         }
       }
     },
+    "They step brightness like the brightness keys, on the same displays." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以与亮度键相同的方式调节亮度，作用于相同的显示器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以與亮度鍵相同的方式調整亮度，作用於相同的顯示器。"
+          }
+        }
+      }
+    },
+    "They work like the volume keys, for the selected sound output, and need the same access as the brightness keys." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与音量键作用相同，针对所选的声音输出，并需要与亮度键相同的权限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與音量鍵作用相同，針對所選的聲音輸出，並需要與亮度鍵相同的權限。"
+          }
+        }
+      }
+    },
     "This is the only display, so it stays connected while it shows the other input." : {
       "localizations" : {
         "zh-Hans" : {
@@ -1049,6 +1113,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這是唯一的顯示器，因此在顯示其他輸入來源時仍保持連線。"
+          }
+        }
+      }
+    },
+    "Toggle Built-in Display turns the built-in display off or back on while another display is active." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“切换内建显示器”会在另一台显示器处于活动状态时关闭或重新开启内建显示器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「切換內建顯示器」會在另一部顯示器使用中時關閉或重新開啟內建顯示器。"
+          }
+        }
+      }
+    },
+    "Toggle HiDPI switches the display under the pointer between HiDPI and the same size without it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“切换 HiDPI”会将指针所在的显示器在 HiDPI 与相同尺寸的非 HiDPI 模式之间切换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「切換 HiDPI」會將指標所在的顯示器在 HiDPI 與相同大小的非 HiDPI 模式之間切換。"
           }
         }
       }
@@ -1129,6 +1225,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "音量鍵"
+          }
+        }
+      }
+    },
+    "Volume Shortcuts" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音量快捷键"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音量快速鍵"
           }
         }
       }
@@ -4914,38 +5026,6 @@
         }
       }
     },
-    "Steps brightness like the brightness keys, on the same displays. For keyboards without them." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "以与亮度键相同的步进调节亮度，作用于相同的显示器。适用于没有亮度键的键盘。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "以與亮度鍵相同的步進調整亮度，作用於相同的顯示器。適用於沒有亮度鍵的鍵盤。"
-          }
-        }
-      }
-    },
-    "Presses the volume keys for the selected sound output. Needs the same access as the brightness keys." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "为所选的声音输出按下音量键。需要与亮度键相同的权限。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "為所選的聲音輸出按下音量鍵。需要與亮度鍵相同的權限。"
-          }
-        }
-      }
-    },
     "Support Crisp" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -4975,22 +5055,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "切換失敗，請重試"
-          }
-        }
-      }
-    },
-    "Switches the display under the pointer between HiDPI and low resolution." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将指针所在显示器在 HiDPI 与低分辨率之间切换。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "將指標所在顯示器在 HiDPI 與低解析度之間切換。"
           }
         }
       }
@@ -5088,6 +5152,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此虛擬顯示器目前正在使用中。刪除它會立即停用。"
+          }
+        }
+      }
+    },
+    "Toggle Built-in Display" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换内建显示器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換內建顯示器"
           }
         }
       }

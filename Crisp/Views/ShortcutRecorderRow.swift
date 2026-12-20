@@ -15,6 +15,8 @@ struct ShortcutRecorderRow: View {
     @Binding var shortcut: KeyboardShortcut?
     /// Extra leading inset so the row aligns under a section's icon chip.
     var leadingInset: CGFloat = 0
+    /// The panel's row inset; 0 in a Settings form, which insets its rows itself.
+    var horizontalPadding: CGFloat = 12
     /// False in the Advanced Settings window, where a panel close must not cancel a recording.
     var stopsOnPanelClose = true
     @State private var isRecording = false
@@ -52,7 +54,7 @@ struct ShortcutRecorderRow: View {
                     .foregroundColor(.secondaryReadable)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, horizontalPadding)
         .padding(.leading, leadingInset)
         .padding(.vertical, 3)
         .menuRowHover(isHovered)
