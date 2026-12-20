@@ -67,8 +67,9 @@ final class DisplayColorModeController: ObservableObject {
 
 /// Color Mode in Advanced Settings > Displays > Color: Automatic or one of the formats
 /// that match the current size, refresh rate and HDR state. Hidden when the display offers
-/// no choice. Loads when the page appears and after a restore, never on a display change:
-/// CADisplay is private, and a display change reaches every user.
+/// no choice. Loads when the page appears, after a restore, and when the page rebuilds it
+/// after a display change. Only while the page is open: CADisplay is private, and a display
+/// change reaches every user.
 struct AdvancedColorModePicker: View {
     @StateObject private var controller: DisplayColorModeController
 

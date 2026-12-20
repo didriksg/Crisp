@@ -22,10 +22,11 @@ struct DisplayColorMode: Identifiable, Equatable, Sendable {
         return format.isEmpty ? bitDepthLabel : format.joined(separator: ", ")
     }
 
+    /// HDR modes name the subsampling without "YCbCr" ("HDR10_422LimitedRange").
     var colorEncoding: String {
-        if colorMode.localizedCaseInsensitiveContains("YCbCr444") { return "YCbCr 4:4:4" }
-        if colorMode.localizedCaseInsensitiveContains("YCbCr422") { return "YCbCr 4:2:2" }
-        if colorMode.localizedCaseInsensitiveContains("YCbCr420") { return "YCbCr 4:2:0" }
+        if colorMode.contains("444") { return "YCbCr 4:4:4" }
+        if colorMode.contains("422") { return "YCbCr 4:2:2" }
+        if colorMode.contains("420") { return "YCbCr 4:2:0" }
         if colorMode.localizedCaseInsensitiveContains("YCbCr") { return "YCbCr" }
         if colorMode.localizedCaseInsensitiveContains("RGB") { return "RGB" }
         return colorMode
@@ -96,11 +97,10 @@ struct DisplayTiming: Codable, Equatable, Sendable {
     let pixelHeight: Int
     let refreshRate: Double
 
+    /// The size only: a chosen format holds at every refresh rate of that size (#384).
     func matches(_ other: DisplayTiming) -> Bool {
         width == other.width && height == other.height
             && pixelWidth == other.pixelWidth && pixelHeight == other.pixelHeight
-            && (refreshRate == 0 || other.refreshRate == 0
-                || abs(refreshRate - other.refreshRate) < 1.0)
     }
 }
 
@@ -130,9 +130,10 @@ struct SavedColorMode: Codable, Sendable {
         return timing.matches(current)
     }
 
+    /// The format at any refresh rate of the saved size: macOS picks its own format
+    /// at a new rate, and the choice should follow (#384).
     func matches(_ mode: DisplayColorMode) -> Bool {
         width == mode.width && height == mode.height
-            && abs(refreshRate - mode.refreshRate) < 0.02
             && bitDepth == mode.bitDepth
             && colorMode.caseInsensitiveCompare(mode.colorMode) == .orderedSame
             && hdrMode.caseInsensitiveCompare(mode.hdrMode) == .orderedSame

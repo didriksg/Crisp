@@ -38,12 +38,12 @@ final class DisplayColorModeTests: XCTestCase {
         XCTAssertNil(DisplayColorMode.automatic(in: modes, preferred: mode(depth: 12)))
     }
 
-    func testPrivateRefreshRateMatchingHasTightTolerance() {
-        let saved = SavedColorMode(mode(), timing: nil)
-        XCTAssertTrue(saved.matches(mode(refresh: 60.019)))
-        XCTAssertFalse(saved.matches(mode(refresh: 60.021)))
-        XCTAssertFalse(saved.matches(mode(refresh: 59.94)))
-        XCTAssertFalse(saved.matches(mode(refresh: 0)))
+    func testSavedFormatHoldsAtEveryRefreshRate() {
+        // #384: macOS picks 12-bit at a new rate; the saved 10-bit must still find its mode.
+        let saved = SavedColorMode(mode(refresh: 120), timing: timing(refresh: 120))
+        XCTAssertTrue(saved.matches(mode(refresh: 144)))
+        XCTAssertTrue(saved.matchesCurrentTiming(timing(refresh: 144)))
+        XCTAssertFalse(saved.matches(mode(refresh: 144, depth: 12)))
     }
 
     func testCompatibleTimingAllowsDifferentFormatsButPreservesGeometryAndHDR() {
@@ -54,14 +54,6 @@ final class DisplayColorModeTests: XCTestCase {
         XCTAssertFalse(current.sameTiming(as: mode(width: 1920)))
         XCTAssertFalse(current.sameTiming(as: mode(height: 1080)))
         XCTAssertFalse(current.sameTiming(as: mode(hdr: "HDR10")))
-    }
-
-    func testPublicTimingMatchesFractionalRateAndDefaultRate() {
-        XCTAssertTrue(timing().matches(timing(refresh: 59.94)))
-        XCTAssertTrue(timing().matches(timing(refresh: 0)))
-        XCTAssertTrue(timing(refresh: 0).matches(timing(refresh: 144)))
-        XCTAssertFalse(timing().matches(timing(refresh: 59)))
-        XCTAssertFalse(timing().matches(timing(refresh: 120)))
     }
 
     func testPublicTimingRequiresBothLogicalAndPixelGeometry() {
@@ -87,7 +79,7 @@ final class DisplayColorModeTests: XCTestCase {
         let decoded = try JSONDecoder().decode(SavedColorMode.self, from: data)
         XCTAssertTrue(decoded.matches(mode(id: 999)))
         XCTAssertTrue(decoded.matchesCurrentTiming(timing()))
-        XCTAssertFalse(decoded.matchesCurrentTiming(timing(refresh: 120)))
+        XCTAssertFalse(decoded.matchesCurrentTiming(timing(width: 1920)))
     }
 
     func testExistingPreferencePayloadRemainsReadable() throws {
@@ -119,7 +111,8 @@ final class DisplayColorModeTests: XCTestCase {
         let encodings = [("YCbCr444FullRange", "YCbCr 4:4:4"),
                          ("ycbcr422limitedrange", "YCbCr 4:2:2"),
                          ("YCbCr420", "YCbCr 4:2:0"), ("YCbCr", "YCbCr"),
-                         ("rgbFullRange", "RGB"), ("UnknownFormat", "UnknownFormat")]
+                         ("rgbFullRange", "RGB"), ("UnknownFormat", "UnknownFormat"),
+                         ("HDR10_422LimitedRange", "YCbCr 4:2:2"), ("HDR10_RGBFullRange", "RGB")]
         for (raw, label) in encodings {
             XCTAssertEqual(mode(encoding: raw).colorEncoding, label)
         }

@@ -555,7 +555,9 @@ private struct AdvancedDisplayPage: View {
                     .task { await loadProfiles() }
                 }
                 if !display.isBuiltin {
+                    // Rebuilt on each display change: a refresh or HDR change gives another list (#384).
                     AdvancedColorModePicker(display: display)
+                        .id(screenChanges)
                 }
                 HDRToggleView(display: display, inForm: true)
             }
