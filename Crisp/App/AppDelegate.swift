@@ -129,6 +129,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         DisplayColorModeService.shared.restoreAtLaunchIfNeeded(using: displayManager)
+        DitherService.shared.reapply()
 
         // Record every display's mode as the screens go down, so the wake passes
         // below can put back what macOS moved and nothing else. Both notifications:
@@ -305,6 +306,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         // Re-apply any custom resolution that macOS may have reset on wake
                         DisplayColorModeService.shared.restoreAfterWakeIfNeeded(for: display)
                     }
+                    DitherService.shared.reapply()
                     // Once an external is back after a full wake, toggle True Tone so macOS
                     // recomputes it with that display present (issue #131). Once per wake,
                     // at the first pass that lists an external.

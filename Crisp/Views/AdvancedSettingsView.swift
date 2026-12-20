@@ -582,6 +582,8 @@ private struct AdvancedDisplayPage: View {
                         .id(screenChanges)
                 }
                 HDRToggleView(display: display, inForm: true)
+                DitheringToggle(display: display)
+                    .id(screenChanges)
             }
             // No header: the slider row says Brightness, as in System Settings.
             Section {
@@ -804,6 +806,29 @@ struct CenteredRow<Control: View>: View {
             }
             Spacer(minLength: 0)
             control
+        }
+    }
+}
+
+/// GPU dithering for this display (#381). Hidden where the display has no dithering entry.
+private struct DitheringToggle: View {
+    let display: DisplayInfo
+    // Read at creation: an empty row never appears, so onAppear would never run.
+    @State private var isOn: Bool?
+
+    init(display: DisplayInfo) {
+        self.display = display
+        _isOn = State(initialValue: DitherService.shared.isOn(for: display))
+    }
+
+    var body: some View {
+        if let isOn {
+            // swiftlint:disable:next line_length - localized literal, splitting would change its catalog key
+            CenteredToggle(title: "GPU Dithering", detail: Text("The Mac blends nearby colors to hide steps in gradients. Some people see it as a faint shimmer and turn it off. Whether it changes the picture depends on the display."),
+                           isOn: Binding(get: { isOn }, set: {
+                DitherService.shared.set($0, for: display)
+                self.isOn = DitherService.shared.isOn(for: display)
+            }))
         }
     }
 }

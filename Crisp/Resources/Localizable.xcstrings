@@ -3503,6 +3503,38 @@
         }
       }
     },
+    "GPU Dithering" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPU 抖动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPU 遞色"
+          }
+        }
+      }
+    },
+    "The Mac blends nearby colors to hide steps in gradients. Some people see it as a faint shimmer and turn it off. Whether it changes the picture depends on the display." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 会混合相邻的颜色来隐藏渐变中的色阶。有些人会看到轻微的闪烁，因此将其关闭。是否会改变画面取决于显示器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 會混合相鄰的顏色來隱藏漸層中的色階。有些人會看到輕微的閃爍，因此將其關閉。是否會改變畫面取決於顯示器。"
+          }
+        }
+      }
+    },
     "Hardware Control (DDC)" : {
       "localizations" : {
         "zh-Hans" : {

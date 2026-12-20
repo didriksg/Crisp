@@ -30,6 +30,7 @@ private func displayReconfigCallback(
             if flags.contains(.addFlag),
                let display = manager.displays.first(where: { $0.displayID == displayID }) {
                 DisplayColorModeService.shared.restoreAfterDisplayChangeIfNeeded(for: display)
+                DitherService.shared.reapply(after: 1)
             }
         }
     }
