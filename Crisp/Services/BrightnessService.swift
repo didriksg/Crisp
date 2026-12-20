@@ -1240,6 +1240,7 @@ extension BrightnessService {
     func setBrightnessControl(_ route: BrightnessControlRoute, for display: DisplayInfo) {
         if route == .hardware {
             let id = display.displayID
+            DDCService.shared.clearDeafWrites(for: id)
             ddcPumpLock.withLock { ddcFailStreak[id] = 0 }
             ddcAvailableLock.withLock {
                 if ddcAvailable[id] == false { ddcAvailable.removeValue(forKey: id) }
