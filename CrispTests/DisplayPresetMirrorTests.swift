@@ -59,7 +59,7 @@ final class DisplayPresetMirrorTests: XCTestCase {
         XCTAssertEqual(repeatPlan, .init())
     }
 
-    func testMirrorPlanUnmirrorsAndSwapsMaster() {
+    func testMirrorPlanUnmirrorsAndSwapsSource() {
         let virtualA = "0000EEEE-1111-2222-3333-444400000000"
         let virtualB = "0000EEEE-5555-6666-7777-888800000000"
 
@@ -97,7 +97,7 @@ final class DisplayPresetMirrorTests: XCTestCase {
         XCTAssertEqual(plan.mirror, [.init(targetUUID: "BUILTIN", sourceUUID: canonical)])
         XCTAssertEqual(plan.unmirror, [])
 
-        let offlineMasterPlan = preset.mirrorPlan(online: ["BUILTIN"], currentMirrors: [:])
-        XCTAssertEqual(offlineMasterPlan, .init())
+        let offlineSourcePlan = preset.mirrorPlan(online: ["BUILTIN"], currentMirrors: [:])
+        XCTAssertEqual(offlineSourcePlan, .init())
     }
 }

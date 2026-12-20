@@ -239,13 +239,13 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             guard let display = displays.first(where: { entry.matchesDisplay(uuid: $0.presetUUID) }),
                   display.isOnline else { continue }
             let displayID = display.displayID
-            let willMirrorMaster = entry.stableMirrorSourceUUID.map {
+            let mirrorsAnother = entry.stableMirrorSourceUUID.map {
                 !$0.isEmpty && $0 != entry.stableDisplayUUID && onlineUUIDs.contains($0)
             } ?? false
 
             // Resolution applies only when the preset includes it (width present); skipped
-            // for hardware-mirror slaves because mirroring adopts the master's resolution.
-            if !willMirrorMaster,
+            // for displays that will mirror another because mirroring adopts the master's resolution.
+            if !mirrorsAnother,
                let w = entry.width, let h = entry.height, let route = entry.resolutionRoute(
                 modes: display.availableModes.map { ($0.width, $0.height, $0.isHiDPI) },
                 mirrorStops: MirroredModeService.beyondCapStops(for: display)
@@ -314,8 +314,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             }
 
             // Int(exactly:) is nil for NaN, infinity and out-of-range values, where Int() traps.
-            // Skip positioning hardware-mirror slaves so WindowServer keeps them mirrored.
-            if !willMirrorMaster,
+            // Skip positioning displays that will mirror another so WindowServer keeps them mirrored.
+            if !mirrorsAnother,
                let x = entry.arrangementX.flatMap({ Int(exactly: $0.rounded()) }),
                let y = entry.arrangementY.flatMap({ Int(exactly: $0.rounded()) }) {
                 _ = await ArrangementService.shared.setPosition(
