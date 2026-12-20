@@ -147,6 +147,13 @@ class DisplayManager: ObservableObject {
 
         guard !changed.isEmpty else { return }
         BrightnessService.shared.invalidateDDCTopology(for: changed)
+        for display in displays where changed.contains(display.displayID) && newIDSet.contains(display.displayID) {
+            DDCService.shared.clearCache(for: display.displayID)
+            display.ddcOff = DDCService.isOff(display.displayID)
+            VolumeService.shared.invalidate(for: display.displayID)
+            display.volumeBackend = nil
+            VolumeService.shared.refreshVolume(for: display)
+        }
     }
 
     /// Identity plus location: two identical monitors share vendor/product/serial, so
@@ -218,6 +225,7 @@ class DisplayManager: ObservableObject {
             if !display.isBuiltin {
                 Task {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    guard self.displays.contains(where: { $0 === display }) else { return }
                     await BrightnessService.shared.refreshBrightness(for: display)
                     VolumeService.shared.refreshVolume(for: display)
                 }

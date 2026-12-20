@@ -127,13 +127,49 @@ struct DisplayHeaderBlock: View {
             BrightnessSliderView(display: display, compact: true)
                 .padding(.bottom, 4)
 
-            // Speaker volume: only when DDC volume answered (#23) and the setting is on.
-            if settings.showVolumeSliders && display.volumeSupported {
-                VolumeSliderView(display: display)
-                    .padding(.bottom, 4)
+            if settings.showVolumeSliders {
+                if display.volumeBackend == .cec {
+                    CECVolumeButtons { up in
+                        VolumeService.shared.stepVolume(for: display, up: up)
+                    }
+                } else if display.hasVolumeSlider {
+                    VolumeSliderView(display: display)
+                        .padding(.bottom, 4)
+                }
             }
         }
         .padding(.top, state.firstDisplayUUID == display.displayUUID ? 0 : 8)
+    }
+}
+
+/// A TV may relay volume to a receiver with its own range and step size.
+private struct CECVolumeButtons: View {
+    let step: (Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "speaker.wave.2.fill")
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            Text("Volume")
+            Spacer()
+            Button {
+                step(false)
+            } label: {
+                Label("Volume Down", systemImage: "minus").frame(width: 26, height: 16)
+            }
+            Button {
+                step(true)
+            } label: {
+                Label("Volume Up", systemImage: "plus").frame(width: 26, height: 16)
+            }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.bordered)
+        .buttonRepeatBehavior(.enabled)
+        .controlSize(.small)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 4)
     }
 }
 

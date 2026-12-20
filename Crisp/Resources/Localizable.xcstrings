@@ -2844,18 +2844,18 @@
         }
       }
     },
-    "Speaker volume over DDC. Turn it off if the monitor stops answering, or on if it doesn't report volume." : {
+    "Control volume over DDC or HDMI-CEC. Turn this off if the display stops responding." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通过 DDC 控制扬声器音量。如果显示器停止响应，请关闭此项；如果显示器不报告音量，请打开此项。"
+            "value" : "通过 DDC 或 HDMI-CEC 调节音量。如果显示器停止响应，请关闭此项。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "透過 DDC 控制揚聲器音量。如果顯示器停止回應，請關閉此項目；如果顯示器不報告音量，請開啟此項目。"
+            "value" : "透過 DDC 或 HDMI-CEC 調整音量。如果顯示器停止回應，請關閉此項目。"
           }
         }
       }
@@ -5577,6 +5577,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "靜音"
+          }
+        }
+      }
+    },
+    "Toggle Mute" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换静音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換靜音"
           }
         }
       }

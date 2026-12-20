@@ -31,6 +31,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## HDMI-CEC volume
+
+The AUX transport draws on [MacTV](https://github.com/pengchujin/MacTV)
+and [TV Volume Keys](https://github.com/PengboQin/tv-volume-keys).
+The MIT license terms above also apply to those portions.
+
+- Copyright (c) 2026 pengchujin
+- Copyright (c) 2026 TV Volume Keys contributors
+
 ## Contributions
 
 - [@caicaiks](https://github.com/caicaiks) ([#4](https://github.com/didriksg/Crisp/pull/4), [#13](https://github.com/didriksg/Crisp/pull/13))

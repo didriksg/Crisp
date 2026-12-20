@@ -11,6 +11,7 @@ final class OSDBannerModel: ObservableObject {
     /// Set for a banner that reports a state in words (the HiDPI shortcut, #369): title over this line, no
     /// track.
     @Published var detail: String?
+    @Published var textSymbol = "display"
     /// Whether the pointer is on the capsule: the system HUD then grows a knob and a close badge and stays
     /// up.
     @Published var hovering = false
@@ -34,7 +35,7 @@ struct OSDBannerView: View {
 
     var body: some View {
         if let detail = model.detail {
-            OSDTextBannerView(title: model.title, detail: detail)
+            OSDTextBannerView(title: model.title, detail: detail, symbol: model.textSymbol)
         } else if OSDBannerService.drawsSegmentedCapsule {
             OSDSegmentedBannerView(model: model)
         } else {
@@ -162,6 +163,7 @@ struct OSDBannerView: View {
 struct OSDTextBannerView: View {
     let title: String
     let detail: String
+    let symbol: String
 
     var body: some View {
         // Laid out at the capsule's final size and scaled with it, so the text shrinks with the capsule on
@@ -176,7 +178,7 @@ struct OSDTextBannerView: View {
 
     private var row: some View {
         HStack(spacing: 12) {
-            Image(systemName: "display")
+            Image(systemName: symbol)
                 .font(.system(size: 22, weight: .medium))
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)

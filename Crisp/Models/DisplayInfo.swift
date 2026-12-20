@@ -22,9 +22,12 @@ class DisplayInfo: ObservableObject, Identifiable {
     /// 100 normally; above 100 while Extra Brightness is on, where 100...maxBrightness maps to the EDR
     /// overlay boost.
     @Published var maxBrightness: Double = 100.0
+    /// Only DDC has a numeric control. CEC is a pair of remote keys.
+    enum VolumeBackend { case ddc, cec }
+    @Published var volumeBackend: VolumeBackend?
+    var volumeSupported: Bool { volumeBackend != nil }
+    var hasVolumeSlider: Bool { volumeBackend == .ddc }
     @Published var volume: Double = 0
-    /// True once a DDC read of VCP 0x62 succeeded. Gates the volume slider and key routing.
-    @Published var volumeSupported: Bool = false
     /// Hardware Control switch off: Crisp sends this display no DDC (#346).
     @Published var ddcOff: Bool = false
     @Published var availableModes: [DisplayMode]

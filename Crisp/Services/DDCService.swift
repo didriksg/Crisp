@@ -894,7 +894,8 @@ extension DDCService {
         clearCache(for: display.displayID)
         BrightnessService.shared.ddcOffChanged(off, for: display)
         if off {
-            display.volumeSupported = false
+            VolumeService.shared.invalidate(for: display.displayID)
+            display.volumeBackend = nil
         } else {
             VolumeService.shared.refreshVolume(for: display)
             Task { await InputSwitchService.shared.refreshInput(display) }

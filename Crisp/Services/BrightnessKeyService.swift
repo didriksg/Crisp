@@ -21,7 +21,7 @@ private func brightnessKeyEventCallback(
 
 /// Routes brightness keys to the display under the cursor: on an external the event is consumed and
 /// BrightnessService adjusts it; on the built-in it passes through. Also routes volume and mute to
-/// VolumeService when the audio output is a monitor with DDC volume (routeVolumePress).
+/// VolumeService when the audio output is a display with DDC or CEC volume (routeVolumePress).
 @MainActor
 final class BrightnessKeyService: @unchecked Sendable {
     static let shared = BrightnessKeyService()
@@ -332,10 +332,10 @@ final class BrightnessKeyService: @unchecked Sendable {
         return nil
     }
 
-    /// Routes volume/mute to DDC speaker volume only when the default audio output is that monitor (#23):
+    /// Routes volume/mute to external speaker volume only when the default audio output is that monitor (#23):
     /// HDMI/DP audio has no macOS volume control otherwise. Other routes pass through.
     nonisolated private func routeVolumePress(keyCode: Int, event: CGEvent) -> Unmanaged<CGEvent>? {
-        // Resolved synchronously on main: consume only when a live DDC-volume display owns the audio output.
+        // Resolved synchronously on main: consume only when a live volume-capable display owns the audio output.
         let targets = MainActor.assumeIsolated {
             VolumeService.shared.volumeKeyTargets(in: DisplayManagerAccessor.shared.displays)
         }
@@ -350,20 +350,27 @@ final class BrightnessKeyService: @unchecked Sendable {
                 switch keyCode {
                 case Self.nxKeytypeMute:
                     service.toggleMute(for: target)
-                case Self.nxKeytypeSoundUp:
-                    service.setVolume(BrightnessKeySteps.next(from: target.volume, up: true, fine: fine), for: target)
                 default:
-                    service.setVolume(BrightnessKeySteps.next(from: target.volume, up: false, fine: fine), for: target)
+                    service.stepVolume(for: target, up: keyCode == Self.nxKeytypeSoundUp, fine: fine)
                 }
             }
             if let screen = NSScreen.screens.first(where: {
                 ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == primary.displayID
             }) {
-                BrightnessHUDService.shared.show(
-                    level: primary.volume,
-                    image: primary.volume <= 0 ? .mute : .volume,
-                    on: screen
-                )
+                let hud = BrightnessHUDService.shared
+                if primary.volumeBackend == .cec {
+                    // Show what the key requested. The TV owns the level and mute state.
+                    switch keyCode {
+                    case Self.nxKeytypeMute:
+                        hud.show(title: String(localized: "Toggle Mute"), detail: primary.name, symbol: "speaker.slash.fill", on: screen)
+                    case Self.nxKeytypeSoundUp:
+                        hud.show(title: String(localized: "Volume Up"), detail: primary.name, symbol: "speaker.plus.fill", on: screen)
+                    default:
+                        hud.show(title: String(localized: "Volume Down"), detail: primary.name, symbol: "speaker.minus.fill", on: screen)
+                    }
+                } else if primary.hasVolumeSlider {
+                    hud.show(level: primary.volume, image: primary.volume <= 0 ? .mute : .volume, on: screen)
+                }
             }
         }
         // Consume: macOS must not also show its "no volume control" OSD.
