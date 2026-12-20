@@ -68,6 +68,7 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         static let showCombinedVolume     = "crisp.showCombinedVolume"
         static let showConnectionSwitches = "crisp.showConnectionSwitches"
         static let showKeepAwakeInMenuBar = "crisp.showKeepAwakeInMenuBar"
+        static let keepAwakeDisplaysOn    = "crisp.keepAwakeDisplaysOn"
         static let crossDisplayGaps       = "crisp.crossDisplayGaps"
         static let disconnectBuiltinWhenDocked = "crisp.disconnectBuiltinWhenDocked"
         static let ddcCacheTTL            = "crisp.ddcCacheTTL"
@@ -144,6 +145,15 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
     /// A cup in the menu bar that turns Keep Awake on and off (#266). Off by default.
     @Published var showKeepAwakeInMenuBar: Bool = false {
         didSet { defaults.set(showKeepAwakeInMenuBar, forKey: Keys.showKeepAwakeInMenuBar) }
+    }
+
+    /// On by default: Keep Awake keeps the displays on too. Off, only the Mac stays awake
+    /// and the displays sleep on their timer (#344, `caffeinate -i` against `-d`).
+    @Published var keepAwakeDisplaysOn: Bool = true {
+        didSet {
+            defaults.set(keepAwakeDisplaysOn, forKey: Keys.keepAwakeDisplaysOn)
+            KeepAwakeService.shared.displaysOnChanged()
+        }
     }
 
     /// Pointer moves past display edges with no display behind them. Also starts and stops
@@ -354,6 +364,8 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         showCombinedVolume = defaults.bool(forKey: Keys.showCombinedVolume)
         showConnectionSwitches = defaults.bool(forKey: Keys.showConnectionSwitches)
         showKeepAwakeInMenuBar = defaults.bool(forKey: Keys.showKeepAwakeInMenuBar)
+        keepAwakeDisplaysOn = defaults.object(forKey: Keys.keepAwakeDisplaysOn) != nil
+            ? defaults.bool(forKey: Keys.keepAwakeDisplaysOn) : true
         crossDisplayGaps = defaults.bool(forKey: Keys.crossDisplayGaps)
         disconnectBuiltinWhenDocked = defaults.bool(forKey: Keys.disconnectBuiltinWhenDocked)
         ddcCacheTTL = defaults.object(forKey: Keys.ddcCacheTTL) != nil

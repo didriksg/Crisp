@@ -82,8 +82,9 @@ final class DisplayColorModeService {
         }
     }
 
-    /// Try once after CG reports a connection. Log missing CADisplay data rather than retrying.
-    func restoreAfterConnectionIfNeeded(for display: DisplayInfo) {
+    /// Try once after CG reports a connection or a mode change (another refresh rate, an
+    /// HDR flip), where macOS picks its own format. Log missing CADisplay data rather than retrying.
+    func restoreAfterDisplayChangeIfNeeded(for display: DisplayInfo) {
         guard hasSavedMode(for: display) else { return }
         Task { await restoreAndNotify(for: display) }
     }

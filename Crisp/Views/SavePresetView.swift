@@ -77,6 +77,7 @@ struct SavePresetForm: View {
     @State private var includeHDR: Bool = false
     @State private var includeConnection: Bool = false
     @State private var includeColor: Bool = false
+    @State private var includeNightShift: Bool = false
     /// Edit mode only: when on, Save re-captures current values instead of stored ones.
     @State private var recaptureValues: Bool = false
     /// Global shortcut for this preset, held here until Save like name and icon
@@ -105,6 +106,7 @@ struct SavePresetForm: View {
                                         ?? PresetService.shared.anyImageAdjustment)
         _includeHDR = State(initialValue: editing?.includesHDR ?? false)
         _includeColor = State(initialValue: editing?.includesColor ?? false)
+        _includeNightShift = State(initialValue: editing?.includes(.nightShift) ?? false)
         // On when a display is off now: that is what such a preset is saved for.
         _includeConnection = State(initialValue: editing?.includesConnection
                                    ?? (!PhysicalDisplayToggleService.shared.disconnected.isEmpty
@@ -116,7 +118,7 @@ struct SavePresetForm: View {
 
     private var nothingSelected: Bool {
         !includeResolution && !includeBrightness && !includeArrangement && !includeImageAdjustment
-            && !includeHDR && !includeConnection && !includeColor
+            && !includeHDR && !includeConnection && !includeColor && !includeNightShift
     }
 
     /// Stored resolution shown inline only for a single display (clean and
@@ -284,6 +286,11 @@ struct SavePresetForm: View {
                     CaptureToggleRow(icon: "tv.fill", color: .purple,
                                      label: "HDR", isOn: $includeHDR)
                 }
+                if editing?.includes(.nightShift) == true || CoreBrightnessService.shared.nightShiftAvailable {
+                    CaptureToggleRow(icon: "moon.fill", color: .orange, label: "Night Shift",
+                                     detail: editing?.nightShift.map { $0 ? String(localized: "On") : String(localized: "Off") },
+                                     isOn: $includeNightShift)
+                }
             }
 
             ShortcutRecorderRow(label: "Shortcut", shortcut: $recordedShortcut)
@@ -365,7 +372,8 @@ struct SavePresetForm: View {
                                (.imageAdjustment, includeImageAdjustment),
                                (.hdr, includeHDR),
                                (.connection, includeConnection),
-                               (.color, includeColor)].filter(\.1).map(\.0))
+                               (.color, includeColor),
+                               (.nightShift, includeNightShift)].filter(\.1).map(\.0))
             )
             // Opt-in: refresh the stored values to the current display state.
             if recaptureValues {
@@ -381,7 +389,8 @@ struct SavePresetForm: View {
                 includeImageAdjustment: includeImageAdjustment,
                 includeHDR: includeHDR,
                 includeConnection: includeConnection,
-                includeColor: includeColor
+                includeColor: includeColor,
+                includeNightShift: includeNightShift
             )
             preset.colorName = selectedColor
             PresetService.shared.addPreset(preset)

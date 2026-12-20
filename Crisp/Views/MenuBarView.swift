@@ -716,6 +716,14 @@ struct DisplayRowView: View {
         }
     }
 
+    /// The size, plus "HiDPI" when it is on and the size also has a 1x mode
+    /// (#369); the same twin rule as the HiDPI shortcut, so the two agree. Off
+    /// gets no word: the 1x mode is often the display's native one.
+    private static func subtitle(_ mode: DisplayMode, in modes: [DisplayMode]) -> String {
+        guard mode.isHiDPI, HotkeyService.hiDPITwin(of: mode, in: modes) != nil else { return mode.resolutionString }
+        return String(localized: "\(mode.resolutionString) HiDPI")
+    }
+
     private var row: some View {
         // Native Display panel style: bold name, gray subtitle, chevron, no icon chip.
         HStack {
@@ -725,7 +733,7 @@ struct DisplayRowView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if let mode = display.currentDisplayMode {
-                    Text(mode.resolutionString)
+                    Text(Self.subtitle(mode, in: display.availableModes))
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .lineLimit(1)

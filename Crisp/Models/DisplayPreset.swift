@@ -53,6 +53,7 @@ struct DisplayPresetEntry: Codable, Identifiable {
         case .hdr: hdr = nil
         case .connection: connected = nil
         case .color: color = nil
+        case .nightShift: break  // stored on the preset, not per display
         }
     }
 
@@ -70,6 +71,9 @@ struct DisplayPreset: Codable, Identifiable {
     var displays: [DisplayPresetEntry]
     /// Applies this preset; old presets decode as nil (#61).
     var shortcut: KeyboardShortcut? = nil
+    /// Night Shift on or off (#370). It is one setting for the whole Mac, so it is stored
+    /// once per preset. nil = not included (every preset saved before #370).
+    var nightShift: Bool? = nil
 
     // Which attributes this preset controls (derived from whether any entry stores one).
     var includesResolution: Bool { displays.contains { $0.width != nil } }
@@ -89,13 +93,14 @@ struct DisplayPreset: Codable, Identifiable {
         case .hdr: includesHDR
         case .connection: includesConnection
         case .color: includesColor
+        case .nightShift: nightShift != nil
         }
     }
 }
 
 /// One toggleable attribute the preset row's ⋯ menu can drop or re-add.
 enum PresetCapture: String, CaseIterable, Identifiable {
-    case resolution, brightness, arrangement, imageAdjustment, hdr, connection, color
+    case resolution, brightness, arrangement, imageAdjustment, hdr, connection, color, nightShift
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -106,6 +111,7 @@ enum PresetCapture: String, CaseIterable, Identifiable {
         case .hdr: "HDR"
         case .connection: "Connection"
         case .color: "Color Profile"
+        case .nightShift: "Night Shift"
         }
     }
 }

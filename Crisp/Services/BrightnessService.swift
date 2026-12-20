@@ -109,23 +109,40 @@ final class BrightnessAnimator: @unchecked Sendable {
     private var totalSteps: Int = 0
     private var startValue: Double = 0
     private var targetValue: Double = 0
+    private var reportedTargetValue: Double = 0
+    private var generation: UInt64 = 0
     private var stepHandler: ((Double, Bool) -> Void)?
 
     func cancel() {
+        generation &+= 1
         timer?.invalidate()
         timer = nil
     }
 
-    /// The value a running fade is heading for, nil while idle. A key repeat
-    /// must step from this, not the value mid-fade, or a press partway
-    /// through computes the same stop again. See BrightnessKeyService.
-    var pendingTarget: Double? { timer == nil ? nil : targetValue }
+    /// Monotonic token incremented on every cancel or new animation, so async
+    /// read-backs from a superseded fade can be ignored.
+    var currentGeneration: UInt64 { generation }
+
+    /// The value a running fade is heading for (in the caller's reported domain,
+    /// defaulting to `to`), nil while idle. A key repeat must step from this, not
+    /// the value mid-fade, or a press partway through computes the same stop again.
+    /// See BrightnessKeyService.
+    var pendingTarget: Double? { timer == nil ? nil : reportedTargetValue }
+
+    /// Refines the reported target of the active animation when an async
+    /// read-back reveals a truer endpoint (e.g. macOS's nonlinear curve for a
+    /// linear built-in fade). Ignored if the animation has ended or been replaced.
+    func updatePendingTarget(_ value: Double, generation expected: UInt64) {
+        guard timer != nil, generation == expected else { return }
+        reportedTargetValue = value
+    }
 
     /// `handler(value, isLast)` is called once per step on the main thread.
     /// Calling this cancels any previously running animation.
     func animate(
         from: Double,
         to: Double,
+        reportedTarget: Double? = nil,
         steps: Int,
         duration: TimeInterval,
         handler: @escaping (Double, Bool) -> Void
@@ -143,6 +160,7 @@ final class BrightnessAnimator: @unchecked Sendable {
         totalSteps = clampedSteps
         startValue = from
         targetValue = to
+        reportedTargetValue = reportedTarget ?? to
         stepHandler = handler
         let interval = duration / Double(clampedSteps)
 
@@ -355,7 +373,13 @@ final class BrightnessService: @unchecked Sendable {
             let knownUnavailable: Bool = ddcAvailableLock.withLock {
                 ddcAvailable[displayID] == false
             }
-            if knownUnavailable {
+            if knownUnavailable || display.ddcOff {
+                return
+            }
+            // In HDR or on the user's Software choice the slider is the gamma level,
+            // and the monitor's 0x10 says nothing about it (#380).
+            let hdrDimmed = ddcAvailableLock.withLock { hdrDimmedDisplays.contains(displayID) }
+            if hdrDimmed || isSoftwareForced(displayID: displayID) {
                 return
             }
 
@@ -518,7 +542,8 @@ final class BrightnessService: @unchecked Sendable {
     func setBuiltinLinearBrightnessSmooth(
         _ linearBrightness: Double,
         for display: DisplayInfo,
-        duration: TimeInterval = 0.20
+        duration: TimeInterval = 0.20,
+        onSettled: (@MainActor @Sendable (Double) -> Void)? = nil
     ) {
         guard display.isBuiltin, let set = _DSSetLinearBrightness else { return }
         let displayID = display.displayID
@@ -528,12 +553,24 @@ final class BrightnessService: @unchecked Sendable {
         PresetService.shared.noteManualChange()
         noteManualBrightnessChange(displayID: displayID, isBuiltin: true, value: display.brightness)
 
-        animator(for: displayID).animate(
+        let anim = animator(for: displayID)
+        let estimatedTarget = CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: target)
+        let steppingUp = target >= from
+        // Keep pendingTarget in 0...100 percent space (not 0...1 linear) so an
+        // in-flight handoff to per-display brightness keys steps from ~80% to
+        // 81.25% instead of treating 0.602 linear as 0.602% and slamming to 6.25%.
+        let initialReported = steppingUp
+            ? max(display.brightness, estimatedTarget)
+            : min(display.brightness, estimatedTarget)
+        anim.animate(
             from: from,
             to: target,
+            reportedTarget: initialReported,
             steps: max(8, Int(duration / 0.016)),
             duration: duration
-        ) { [weak self, weak display] value, _ in
+        ) { [weak self, weak display, weak anim] value, isLast in
+            guard let anim else { return }
+            let animGen = anim.currentGeneration
             // The private DisplayServices calls are IPC: keep them off the main
             // thread like the single-shot path above, publish the read-back on main.
             self?.queue.async {
@@ -541,7 +578,16 @@ final class BrightnessService: @unchecked Sendable {
                 var user: Float = 0
                 guard get(displayID, &user) == 0 else { return }
                 let brightness = Double(user) * 100.0
-                DispatchQueue.main.async { display?.brightness = brightness }
+                DispatchQueue.main.async {
+                    guard let display, anim.currentGeneration == animGen else { return }
+                    display.brightness = brightness
+                    if let pending = anim.pendingTarget,
+                       (steppingUp && brightness > pending) || (!steppingUp && brightness < pending) {
+                        anim.updatePendingTarget(brightness, generation: animGen)
+                    }
+                    BrightnessBoostService.shared.syncOverlay(for: display)
+                    if isLast { onSettled?(brightness) }
+                }
             }
         }
     }
@@ -1117,9 +1163,25 @@ extension BrightnessService {
 
     // MARK: - Forced Software Route (user-set, uuid-persisted)
 
+    /// The user's Software choice, or DDC turned off for the display (#346).
     private func isSoftwareForced(displayID: CGDirectDisplayID) -> Bool {
+        if DDCService.isOff(displayID) { return true }
         guard let uuid = Self.displayUUIDString(for: displayID) else { return false }
         return ddcAvailableLock.withLock { forcedSoftwareUUIDs.contains(uuid) }
+    }
+
+    /// DDC turned off or on for the display: moves brightness between hardware and
+    /// software like the Brightness Control row, unless the user already chose Software.
+    @MainActor
+    func ddcOffChanged(_ off: Bool, for display: DisplayInfo) {
+        invalidateDDCTopology(for: [display.displayID])
+        let choseSoftware = ddcAvailableLock.withLock { forcedSoftwareUUIDs.contains(display.displayUUID) }
+        if choseSoftware {
+            display.objectWillChange.send()
+            Self.brightnessRouteChanged()
+        } else {
+            applyRoute(software: off, for: display)
+        }
     }
 
     @MainActor
@@ -1134,6 +1196,13 @@ extension BrightnessService {
         }
         UserDefaults.standard.set(Array(uuids), forKey: Self.forcedSoftwareKey)
         Self.log.notice("display \(display.displayID, privacy: .public): software brightness forced \(on ? "on" : "off", privacy: .public)")
+        // DDC off keeps the display on software whatever the row says (#346).
+        guard !display.ddcOff else { return }
+        applyRoute(software: on, for: display)
+    }
+
+    @MainActor
+    private func applyRoute(software on: Bool, for display: DisplayInfo) {
         // Invalidate any in-flight coalesced DDC write so a stale hardware
         // write can't land after the route flip.
         ddcPumpLock.withLock { _ = ddcOperationGeneration.nextRequest(for: display.displayID) }
@@ -1191,6 +1260,7 @@ extension BrightnessService {
         return ddcAvailableLock.withLock {
             BrightnessControlRoute.row(
                 choseSoftware: forcedSoftwareUUIDs.contains(display.displayUUID),
+                ddcOff: display.ddcOff,
                 hdr: hdrDimmedDisplays.contains(id),
                 ddcAvailable: ddcAvailable[id],
                 ddcReachable: hasChannel || ddcAnswered.contains(id)
@@ -1204,6 +1274,7 @@ extension BrightnessService {
     func setBrightnessControl(_ route: BrightnessControlRoute, for display: DisplayInfo) {
         if route == .hardware {
             let id = display.displayID
+            DDCService.shared.clearDeafWrites(for: id)
             ddcPumpLock.withLock { ddcFailStreak[id] = 0 }
             ddcAvailableLock.withLock {
                 if ddcAvailable[id] == false { ddcAvailable.removeValue(forKey: id) }

@@ -215,7 +215,17 @@ final class HotkeyService {
         }
         Self.log.info("hidpi toggle: switching display \(displayID) to \(target.width)x\(target.height) hidpi=\(target.isHiDPI)")
         Task { @MainActor in
-            _ = await ResolutionService.shared.setDisplayMode(target, for: displayID)
+            guard await ResolutionService.shared.setDisplayMode(target, for: displayID),
+                  let screen = NSScreen.screens.first(where: {
+                      $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID == displayID
+                  })
+            else { return }
+            // Says which mode the shortcut landed on (#369); only after the switch,
+            // so the banner sits on the screen's new edge.
+            BrightnessHUDService.shared.show(
+                title: target.isHiDPI ? String(localized: "HiDPI On") : String(localized: "HiDPI Off"),
+                detail: target.resolutionString,
+                on: screen)
         }
     }
 

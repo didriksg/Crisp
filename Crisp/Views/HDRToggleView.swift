@@ -10,10 +10,6 @@ struct HDRToggleView: View {
     /// Plain form switch for Advanced Settings instead of the panel row.
     var inForm = false
     @State private var isOn: Bool = false
-    /// Guards the onChange handler while we set isOn programmatically
-    /// (initial sync, revert on failure), so those writes do not re-trigger
-    /// the service.
-    @State private var isProgrammaticChange = false
     /// A user HDR request not yet settled by setHDRPreference. Resyncs are
     /// skipped while it's in flight, so an unrelated reconfiguration can't
     /// overwrite the pending request with stale state.
@@ -21,22 +17,12 @@ struct HDRToggleView: View {
 
     var body: some View {
         if BrightnessBoostService.shared.isEligibleForHDRToggle(display) {
-            SettingSwitchRow(inForm: inForm, icon: "tv.fill", color: .purple, label: "HDR", isOn: $isOn)
-            .onChange(of: isOn) { _, newValue in
-                guard !isProgrammaticChange,
-                      newValue != BrightnessBoostService.shared.isHDREnabled(for: display) else { return }
-                requestInFlight = true
-                Task { @MainActor in
-                    _ = await BrightnessBoostService.shared.setHDRPreference(newValue, for: display)
-                    // Read back the live state rather than trust newValue:
-                    // this both confirms success and is the quiet revert
-                    // on failure, per the spec: no dialogs.
-                    isProgrammaticChange = true
-                    isOn = BrightnessBoostService.shared.isHDREnabled(for: display)
-                    isProgrammaticChange = false
-                    requestInFlight = false
-                }
-            }
+            // The request rides on the binding's setter, which only a click calls.
+            // An onChange handler also ran for the resyncs below: a guard flag set
+            // around them was already cleared when it ran, so opening the page
+            // could switch HDR (#384).
+            SettingSwitchRow(inForm: inForm, icon: "tv.fill", color: .purple, label: "HDR",
+                             isOn: Binding(get: { isOn }, set: request))
             .onAppear { resyncFromLiveState() }
             // HDR can change outside Crisp (System Settings, auto-boost
             // teardown) while the panel is open; every flip fires a
@@ -50,10 +36,22 @@ struct HDRToggleView: View {
         }
     }
 
+    private func request(_ newValue: Bool) {
+        isOn = newValue
+        guard newValue != BrightnessBoostService.shared.isHDREnabled(for: display) else { return }
+        requestInFlight = true
+        Task { @MainActor in
+            _ = await BrightnessBoostService.shared.setHDRPreference(newValue, for: display)
+            // Read back the live state rather than trust newValue:
+            // this both confirms success and is the quiet revert
+            // on failure, per the spec: no dialogs.
+            isOn = BrightnessBoostService.shared.isHDREnabled(for: display)
+            requestInFlight = false
+        }
+    }
+
     private func resyncFromLiveState() {
         guard !requestInFlight else { return }
-        isProgrammaticChange = true
         isOn = BrightnessBoostService.shared.isHDREnabled(for: display)
-        isProgrammaticChange = false
     }
 }

@@ -119,6 +119,22 @@
         }
       }
     },
+    "%@ HiDPI" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ HiDPI"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ HiDPI"
+          }
+        }
+      }
+    },
     "%@ color" : {
       "localizations" : {
         "zh-Hans" : {
@@ -697,22 +713,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "輸入來源 %@"
-          }
-        }
-      }
-    },
-    "Keep Awake in Menu Bar" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在菜单栏中显示防止睡眠"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在選單列中顯示防止睡眠"
           }
         }
       }
@@ -3085,6 +3085,38 @@
         }
       }
     },
+    "HiDPI Off" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HiDPI 已关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HiDPI 已關閉"
+          }
+        }
+      }
+    },
+    "HiDPI On" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HiDPI 已开启"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HiDPI 已開啟"
+          }
+        }
+      }
+    },
     "Highest" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3323,6 +3355,102 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Crisp 在選單列中使用，按一下即可調整顯示器。"
+          }
+        }
+      }
+    },
+    "Choose Again…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新选择…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新選擇…"
+          }
+        }
+      }
+    },
+    "Choose which input this Mac is on." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择这台 Mac 使用的输入源。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請選擇這台 Mac 使用的輸入來源。"
+          }
+        }
+      }
+    },
+    "Hardware Control (DDC)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "硬件控制 (DDC)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "硬體控制 (DDC)"
+          }
+        }
+      }
+    },
+    "Brightness, volume and input over the cable. Turn off if this display blanks or drops out when Crisp starts, as it can behind some USB-C hubs." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过线缆控制亮度、音量和输入源。如果 Crisp 启动时此显示器黑屏或断开（某些 USB-C 扩展坞会这样），请关闭此项。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過連接線控制亮度、音量和輸入來源。如果 Crisp 啟動時此顯示器黑畫面或中斷連線（某些 USB-C 集線器會這樣），請關閉此項目。"
+          }
+        }
+      }
+    },
+    "Keep Displays On" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持显示器开启"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持顯示器開啟"
+          }
+        }
+      }
+    },
+    "Off, the Mac stays awake and the displays still sleep on their normal timer" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭时，Mac 保持唤醒，显示器仍按正常时间进入睡眠"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉時，Mac 保持喚醒，顯示器仍依一般時間進入睡眠"
           }
         }
       }

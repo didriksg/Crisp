@@ -1,11 +1,11 @@
 import Foundation
 import IOKit.pwr_mgt
 
-// ponytail: session-only + prevent-display-sleep only. Persist across launches or add a
-// system-only ("let the screen dim") mode if asked; both are a few lines here.
+// ponytail: session-only. Persist across launches if asked; a few lines here.
 /// Holds an IOKit power assertion that keeps the display (and, implicitly, the system)
-/// awake while active. Session-only; the assertion releases automatically on exit, so
-/// quitting Crisp can never strand the Mac awake.
+/// awake while active, or only the system with Keep Displays On off (#344). Session-only;
+/// the assertion releases automatically on exit, so quitting Crisp can never strand the
+/// Mac awake.
 @MainActor
 final class KeepAwakeService: ObservableObject {
     static let shared = KeepAwakeService()
@@ -26,20 +26,13 @@ final class KeepAwakeService: ObservableObject {
         UserDefaults.standard.bool(forKey: "crisp.disableKeepAwake")
     }
 
-    /// Prevent display idle sleep (which also blocks system idle sleep) while `on`.
+    /// Prevent idle sleep while `on`: display sleep (which also blocks system idle sleep),
+    /// or system sleep only with Keep Displays On off.
     func setActive(_ on: Bool) {
         guard on != isActive else { return }
         clearLimit()
         if on {
-            guard !Self.isDisabledByPolicy else { return }
-            var id: IOPMAssertionID = 0
-            let result = IOPMAssertionCreateWithName(
-                kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
-                IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                "Crisp Keep Awake" as CFString,
-                &id)
-            guard result == kIOReturnSuccess else { return }
-            assertionID = id
+            guard !Self.isDisabledByPolicy, createAssertion() else { return }
             isActive = true
         } else {
             if assertionID != 0 {
@@ -66,6 +59,28 @@ final class KeepAwakeService: ObservableObject {
         }
         RunLoop.main.add(timer, forMode: .common)
         expiry = timer
+    }
+
+    /// Keep Displays On changed: swaps the held assertion, the new one first so the Mac
+    /// is never without one. The time limit stays.
+    func displaysOnChanged() {
+        guard isActive else { return }
+        let old = assertionID
+        if createAssertion() { IOPMAssertionRelease(old) }
+    }
+
+    private func createAssertion() -> Bool {
+        let type = SettingsService.shared.keepAwakeDisplaysOn
+            ? kIOPMAssertionTypePreventUserIdleDisplaySleep : kIOPMAssertionTypePreventUserIdleSystemSleep
+        var id: IOPMAssertionID = 0
+        let result = IOPMAssertionCreateWithName(
+            type as CFString,
+            IOPMAssertionLevel(kIOPMAssertionLevelOn),
+            "Crisp Keep Awake" as CFString,
+            &id)
+        guard result == kIOReturnSuccess else { return false }
+        assertionID = id
+        return true
     }
 
     private func clearLimit() {

@@ -61,3 +61,85 @@ final class DDCInputSourceTests: XCTestCase {
         XCTAssertEqual(DDCCapabilities.data(fromReply: [0x6E, 0x83, 0xE3, 0x00, 0x02, 0x5C], offset: 2), [])
     }
 }
+
+/// Tests for `MacInputStore`: user marks must win over DDC reads, and Choose Again
+/// must stay available while blocking bogus reads until the user picks again.
+final class MacInputStoreTests: XCTestCase {
+    private let displayA = "10B8B0D9-6853-4FCD-BB6F-E7C407C5E22F"
+    private let displayB = "37D8832A-2D66-02CA-B9F7-8F30A301B230"
+
+    func testReadsUpdateUnmarkedDisplayAndOfferChooseAgain() {
+        var store = MacInputStore()
+        XCTAssertTrue(store.shouldRead(displayA))
+        XCTAssertFalse(store.canChooseAgain(displayA))
+        XCTAssertFalse(store.hasState(displayA))
+
+        XCTAssertTrue(store.recordRead(0x0F, for: displayA))
+        XCTAssertEqual(store.inputs[displayA], 0x0F)
+        XCTAssertTrue(store.shouldRead(displayA))
+        XCTAssertTrue(store.canChooseAgain(displayA))
+        XCTAssertTrue(store.hasState(displayA))
+
+        // Identical read is a no-op; a changed read updates the unmarked display.
+        XCTAssertFalse(store.recordRead(0x0F, for: displayA))
+        XCTAssertTrue(store.recordRead(0x11, for: displayA))
+        XCTAssertEqual(store.inputs[displayA], 0x11)
+    }
+
+    func testUserMarkWinsOverSubsequentReads() {
+        var store = MacInputStore()
+        XCTAssertTrue(store.recordRead(0x0F, for: displayA))
+        XCTAssertTrue(store.mark(0x11, for: displayA))
+        XCTAssertFalse(store.mark(0x11, for: displayA))
+        XCTAssertEqual(store.inputs[displayA], 0x11)
+        XCTAssertTrue(store.marked.contains(displayA))
+        XCTAssertFalse(store.shouldRead(displayA))
+
+        // A subsequent or in-flight DDC read must not overwrite the user's mark.
+        XCTAssertFalse(store.recordRead(0x0F, for: displayA))
+        XCTAssertEqual(store.inputs[displayA], 0x11)
+        XCTAssertTrue(store.marked.contains(displayA))
+    }
+
+    func testForgetBlocksBogusReadsUntilUserPicksAgain() {
+        var store = MacInputStore()
+        store.recordRead(0x0F, for: displayA)
+        XCTAssertTrue(store.canChooseAgain(displayA))
+
+        XCTAssertTrue(store.forget(displayA))
+        XCTAssertFalse(store.forget(displayA))
+        XCTAssertNil(store.inputs[displayA])
+        XCTAssertFalse(store.canChooseAgain(displayA))
+        XCTAssertTrue(store.hasState(displayA))
+        XCTAssertFalse(store.shouldRead(displayA))
+
+        // A monitor that misreports VCP 0x60 cannot re-populate while awaiting a pick.
+        XCTAssertFalse(store.recordRead(0x0F, for: displayA))
+        XCTAssertNil(store.inputs[displayA])
+
+        // Picking a new input stores it, keeps reads locked out, and restores Choose Again.
+        XCTAssertTrue(store.mark(0x1B, for: displayA))
+        XCTAssertEqual(store.inputs[displayA], 0x1B)
+        XCTAssertTrue(store.canChooseAgain(displayA))
+        XCTAssertFalse(store.shouldRead(displayA))
+        XCTAssertFalse(store.recordRead(0x0F, for: displayA))
+        XCTAssertEqual(store.inputs[displayA], 0x1B)
+    }
+
+    func testPerDisplayIsolation() {
+        var store = MacInputStore()
+        store.recordRead(0x0F, for: displayA)
+        store.recordRead(0x11, for: displayB)
+
+        store.forget(displayA)
+        XCTAssertNil(store.inputs[displayA])
+        XCTAssertFalse(store.shouldRead(displayA))
+        XCTAssertEqual(store.inputs[displayB], 0x11)
+        XCTAssertTrue(store.shouldRead(displayB))
+
+        store.mark(0x1B, for: displayA)
+        XCTAssertTrue(store.recordRead(0x12, for: displayB))
+        XCTAssertEqual(store.inputs[displayA], 0x1B)
+        XCTAssertEqual(store.inputs[displayB], 0x12)
+    }
+}

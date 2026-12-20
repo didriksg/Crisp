@@ -59,6 +59,15 @@ final class BrightnessHUDService: @unchecked Sendable {
         show(level: brightness, image: .brightness, on: screen)
     }
 
+    /// Shows a banner with words instead of a level (the HiDPI shortcut, #369).
+    /// macOS 26 and later only: the OSDUIHelper bezel on 14 and 15 has no text.
+    func show(title: String, detail: String, on screen: NSScreen) {
+        guard !suppressed else { return }
+        if #available(macOS 26.0, *) {
+            OSDBannerService.shared.show(title: title, detail: detail, on: screen)
+        }
+    }
+
     /// Shows the OSD with the given glyph (brightness, volume,
     /// mute) and a 0–100 level bar on the specified display.
     func show(level: Double, image: OSDImage, on screen: NSScreen) {

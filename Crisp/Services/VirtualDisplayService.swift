@@ -267,8 +267,13 @@ final class VirtualDisplayService: ObservableObject, @unchecked Sendable {
         var count: UInt32 = 0
         guard CGGetOnlineDisplayList(0, nil, &count) == .success else { return false }
         var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        // Another lit display must stay: an active one, or one that mirrors this virtual
+        // (online but not active while it mirrors; it lights up when the virtual goes).
+        // Not every online display: a #91 zero-EDID stub is online and shows nothing.
         guard CGGetOnlineDisplayList(count, &displays, &count) == .success,
-              displays.prefix(Int(count)).contains(where: { $0 != displayID }) else { return false }
+              displays.prefix(Int(count)).contains(where: {
+                  $0 != displayID && (CGDisplayIsActive($0) != 0 || CGDisplayMirrorsDisplay($0) == displayID)
+              }) else { return false }
         destroy(configID: configID)
         await waitForDisplayOffline(displayID)
         return !isDisplayOnline(displayID)
