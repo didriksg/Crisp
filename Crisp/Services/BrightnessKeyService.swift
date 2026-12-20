@@ -493,10 +493,28 @@ final class BrightnessKeyService: @unchecked Sendable {
     @MainActor
     private func adjustDisplays(_ displays: [DisplayInfo], up: Bool, fine: Bool = false) {
         let screens = NSScreen.screens
-        if displays.count > 1, adjustDisplaysCombined(displays, screens: screens, up: up, fine: fine) {
-            return
+        if displays.count > 1 {
+            switch adjustDisplaysCombined(displays, screens: screens, up: up, fine: fine) {
+            case .combined:
+                return
+            case .stepAll:
+                break
+            case .stepSubset(let indices):
+                stepDisplaysIndividually(indices.map { displays[$0] }, screens: screens, up: up, fine: fine)
+                return
+            }
         }
         inFlightCombined = nil
+        stepDisplaysIndividually(displays, screens: screens, up: up, fine: fine)
+    }
+
+    @MainActor
+    private func stepDisplaysIndividually(
+        _ displays: [DisplayInfo],
+        screens: [NSScreen],
+        up: Bool,
+        fine: Bool
+    ) {
         for display in displays {
             // Step from the fade's target while one is running, not from the value
             // it is passing through, or a held key never gets past the first stop.
@@ -516,17 +534,26 @@ final class BrightnessKeyService: @unchecked Sendable {
     /// same 0...100 combined scale as `CombinedBrightnessView`: luminance-matched
     /// when `matchBrightnessByLuminance` is on, or the same percentage on every
     /// screen when off (#366).
-    /// Returns false when the screens should step on their own instead (Extra Brightness).
+    /// Returns `.stepAll` or `.stepSubset` when screens above Combined 100%
+    /// (e.g. Extra Brightness) should step independently instead.
     @MainActor
     private func adjustDisplaysCombined(
         _ displays: [DisplayInfo],
         screens: [NSScreen],
         up: Bool,
         fine: Bool
-    ) -> Bool {
+    ) -> CombinedBrightnessMath.MultiDisplayKeyMode {
         let service = BrightnessService.shared
         let matchByLuminance = SettingsService.shared.matchBrightnessByLuminance
-        let states = displays.map { service.combinedDisplayState(for: $0, matchByLuminance: matchByLuminance) }
+        // Use in-flight targets so a mid-fade handoff at the top of the combined
+        // scale sees externals already heading to 100% instead of bouncing back.
+        let states = displays.map {
+            service.combinedDisplayState(
+                for: $0,
+                matchByLuminance: matchByLuminance,
+                brightness: service.inFlightTarget(for: $0.displayID)
+            )
+        }
         let refNits = CombinedBrightnessMath.referenceMaxNits(for: states, matchByLuminance: matchByLuminance)
         let ids = displays.map(\.displayID)
         let now = DispatchTime.now()
@@ -539,10 +566,45 @@ final class BrightnessKeyService: @unchecked Sendable {
         } else {
             from = CombinedBrightnessMath.groupControlValue(for: states, matchByLuminance: matchByLuminance)
         }
-        let levels = displays.map { service.inFlightTarget(for: $0.displayID) ?? $0.brightness }
-        if CombinedBrightnessMath.keysStepEachDisplay(levels: levels, groupValue: from, up: up) {
+        let levels = states.map(\.brightness)
+        let maxLevels = displays.map { max(100.0, $0.maxBrightness) }
+        let builtinAdjustment = SettingsService.shared.combinedBuiltinBrightnessFactor
+        let ceilings: [Double] = zip(displays, states).map { display, state in
+            switch CombinedBrightnessMath.groupTarget(
+                combined: 100.0,
+                for: state,
+                referenceMaxNits: refNits,
+                matchByLuminance: matchByLuminance,
+                builtinAdjustment: builtinAdjustment,
+                supportsBuiltinLinear: BrightnessService.supportsLinearBrightness
+            ) {
+            case .brightness(let value):
+                return value
+            case .builtinLinear(let linear):
+                let estimated = CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: linear)
+                // macOS's nonlinear curve can sit a few percent above sqrt(linear)*100;
+                // when settled at or below the Combined-100% linear level, treat the
+                // current brightness as the ceiling so even a fine step down rejoins Combined.
+                if service.inFlightTarget(for: display.displayID) == nil,
+                   state.brightness <= 100.0,
+                   let actualLinear = service.linearBrightness(for: display.displayID),
+                   actualLinear <= linear + 0.015 {
+                    return max(estimated, state.brightness)
+                }
+                return estimated
+            }
+        }
+        let mode = CombinedBrightnessMath.multiDisplayKeyMode(
+            levels: levels,
+            maxLevels: maxLevels,
+            combinedCeilings: ceilings,
+            groupValue: from,
+            up: up,
+            fine: fine
+        )
+        if mode != .combined {
             inFlightCombined = nil
-            return false
+            return mode
         }
         let target = max(0.0, min(100.0, BrightnessKeySteps.next(from: from, up: up, fine: fine)))
         inFlightCombined = InFlightCombined(
@@ -573,7 +635,7 @@ final class BrightnessKeyService: @unchecked Sendable {
                 BrightnessHUDService.shared.show(brightness: hudLevel, on: screen)
             }
         }
-        return true
+        return .combined
     }
 }
 

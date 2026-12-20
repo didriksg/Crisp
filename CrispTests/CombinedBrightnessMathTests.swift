@@ -513,13 +513,132 @@ final class CombinedBrightnessMathTests: XCTestCase {
         )
     }
 
-    func testKeysStepEachDisplayInExtraBrightness() {
-        // A boosted screen: up must not pull it back to the combined scale (#382).
-        XCTAssertTrue(CombinedBrightnessMath.keysStepEachDisplay(levels: [150, 50], groupValue: 50, up: true))
-        XCTAssertTrue(CombinedBrightnessMath.keysStepEachDisplay(levels: [150, 50], groupValue: 50, up: false))
-        // Up at the top of the combined scale enters Extra Brightness.
-        XCTAssertTrue(CombinedBrightnessMath.keysStepEachDisplay(levels: [100, 100], groupValue: 100, up: true))
-        XCTAssertFalse(CombinedBrightnessMath.keysStepEachDisplay(levels: [100, 100], groupValue: 100, up: false))
-        XCTAssertFalse(CombinedBrightnessMath.keysStepEachDisplay(levels: [80, 50], groupValue: 50, up: true))
+    func testEstimatedBuiltinPercentConvertsLinearTargetToPercentDomain() {
+        XCTAssertEqual(CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: 0.0), 0.0, accuracy: 0.001)
+        XCTAssertEqual(CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: 1.0), 100.0, accuracy: 0.001)
+        XCTAssertEqual(CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: -0.5), 0.0, accuracy: 0.001)
+        XCTAssertEqual(CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: 1.5), 100.0, accuracy: 0.001)
+        XCTAssertEqual(CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: .nan), 0.0, accuracy: 0.001)
+
+        // Built-in 500 nits matched to a 301-nit external at Combined 100% -> linear 0.602.
+        // Stepping up from the percent estimate lands at 81.25%, not 6.25% (raw linear 0.602).
+        let estimated = CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: 301.0 / 500.0)
+        XCTAssertEqual(estimated, sqrt(301.0 / 500.0) * 100.0, accuracy: 0.001)
+        XCTAssertEqual(BrightnessKeySteps.next(from: estimated, up: true), 81.25, accuracy: 0.001)
+    }
+
+    func testMidFadeHandoffAtCombinedTopStaysInPerDisplayMode() {
+        // Externals targeting 100% (in-flight) while built-in has stepped past the
+        // luminance-matched ceiling toward Extra Brightness must keep groupValue at 100%
+        // so the next key repeat does not bounce back into Combined.
+        let states = [
+            CombinedBrightnessMath.DisplayState(
+                isBuiltin: true, brightness: 81.25, maxBrightness: 200, nominalMaxNits: 500, usesGammaCurve: false
+            ),
+            CombinedBrightnessMath.DisplayState(
+                isBuiltin: false, brightness: 100.0, maxBrightness: 100, nominalMaxNits: 301, usesGammaCurve: false
+            ),
+            CombinedBrightnessMath.DisplayState(
+                isBuiltin: false, brightness: 100.0, maxBrightness: 100, nominalMaxNits: nil, usesGammaCurve: false
+            )
+        ]
+        let groupValue = CombinedBrightnessMath.groupControlValue(for: states, matchByLuminance: true)
+        XCTAssertEqual(groupValue, 100.0, accuracy: 0.001)
+        XCTAssertEqual(
+            CombinedBrightnessMath.multiDisplayKeyMode(
+                levels: states.map(\.brightness),
+                maxLevels: [200, 100, 100],
+                combinedCeilings: [CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: 301.0 / 500.0), 100, 100],
+                groupValue: groupValue,
+                up: true,
+                fine: false
+            ),
+            .stepSubset([0])
+        )
+    }
+
+    func testMultiDisplayKeyModeStepsOnlyBoostedDisplaysDownFirst() {
+        let maxLevels = [200.0, 100.0, 100.0]
+        let matchedCeilings = [CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: 301.0 / 500.0), 100.0, 100.0]
+
+        // Below 100% with no boosted screen stays on Combined.
+        XCTAssertEqual(
+            CombinedBrightnessMath.multiDisplayKeyMode(
+                levels: [80, 50], maxLevels: [200, 100],
+                combinedCeilings: [100, 100], groupValue: 50, up: true, fine: false
+            ),
+            .combined
+        )
+        // Up at Combined 100%: only the display with remaining headroom rises.
+        XCTAssertEqual(
+            CombinedBrightnessMath.multiDisplayKeyMode(
+                levels: [77.6, 100, 100], maxLevels: maxLevels,
+                combinedCeilings: matchedCeilings, groupValue: 100, up: true, fine: false
+            ),
+            .stepSubset([0])
+        )
+        // Up when every display is already at its max falls back to stepAll (shows max HUD).
+        XCTAssertEqual(
+            CombinedBrightnessMath.multiDisplayKeyMode(
+                levels: [200, 100, 100], maxLevels: maxLevels,
+                combinedCeilings: matchedCeilings, groupValue: 100, up: true, fine: false
+            ),
+            .stepAll
+        )
+        // Down from Extra Brightness (200%) with externals at 100%: step built-in alone first.
+        XCTAssertEqual(
+            CombinedBrightnessMath.multiDisplayKeyMode(
+                levels: [200, 100, 100], maxLevels: maxLevels,
+                combinedCeilings: matchedCeilings, groupValue: 100, up: false, fine: false
+            ),
+            .stepSubset([0])
+        )
+        // Down at 100% SDR (still above the ~77.6% luminance-matched ceiling): built-in steps alone.
+        XCTAssertEqual(
+            CombinedBrightnessMath.multiDisplayKeyMode(
+                levels: [100, 100, 100], maxLevels: maxLevels,
+                combinedCeilings: matchedCeilings, groupValue: 100, up: false, fine: false
+            ),
+            .stepSubset([0])
+        )
+        // Down at 81.25% (next step 75% crosses below ~77.6% ceiling): rejoins Combined smoothly.
+        XCTAssertEqual(
+            CombinedBrightnessMath.multiDisplayKeyMode(
+                levels: [81.25, 100, 100], maxLevels: maxLevels,
+                combinedCeilings: matchedCeilings, groupValue: 100, up: false, fine: false
+            ),
+            .combined
+        )
+        // Match by luminance OFF (ceilings = [100, 100, 100]): 106.25% steps built-in alone to 100%,
+        // then 100% rejoins Combined so all displays dim together.
+        XCTAssertEqual(
+            CombinedBrightnessMath.multiDisplayKeyMode(
+                levels: [106.25, 100, 100], maxLevels: maxLevels,
+                combinedCeilings: [100, 100, 100], groupValue: 100, up: false, fine: false
+            ),
+            .stepSubset([0])
+        )
+        XCTAssertEqual(
+            CombinedBrightnessMath.multiDisplayKeyMode(
+                levels: [100, 100, 100], maxLevels: maxLevels,
+                combinedCeilings: [100, 100, 100], groupValue: 100, up: false, fine: false
+            ),
+            .combined
+        )
+        // Boosted display while group is below 100% preserves stepping all displays independently (#382).
+        XCTAssertEqual(
+            CombinedBrightnessMath.multiDisplayKeyMode(
+                levels: [150, 50], maxLevels: [200, 100],
+                combinedCeilings: [100, 100], groupValue: 50, up: true, fine: false
+            ),
+            .stepAll
+        )
+        XCTAssertEqual(
+            CombinedBrightnessMath.multiDisplayKeyMode(
+                levels: [150, 50], maxLevels: [200, 100],
+                combinedCeilings: [100, 100], groupValue: 50, up: false, fine: false
+            ),
+            .stepAll
+        )
     }
 }

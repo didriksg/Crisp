@@ -6,12 +6,13 @@ extension BrightnessService {
     @MainActor
     func combinedDisplayState(
         for display: DisplayInfo,
-        matchByLuminance: Bool
+        matchByLuminance: Bool,
+        brightness: Double? = nil
     ) -> CombinedBrightnessMath.DisplayState {
         let usesGamma = matchByLuminance && brightnessControlRow(for: display).shown == .software
         return CombinedBrightnessMath.DisplayState(
             isBuiltin: display.isBuiltin,
-            brightness: display.brightness,
+            brightness: brightness ?? display.brightness,
             maxBrightness: display.maxBrightness,
             nominalMaxNits: display.nominalMaxNits,
             usesGammaCurve: usesGamma
@@ -51,7 +52,7 @@ extension BrightnessService {
         switch target {
         case .builtinLinear(let linear):
             setBuiltinLinearBrightnessSmooth(linear, for: display, onSettled: onBuiltinSettled)
-            let estimatedUser = sqrt(min(1.0, max(0.0, linear))) * 100.0
+            let estimatedUser = CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: linear)
             return estimatedUser / displayMax * 100.0
         case .brightness(let value):
             setBrightnessSmooth(value, for: display)

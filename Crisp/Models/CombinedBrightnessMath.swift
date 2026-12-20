@@ -117,6 +117,15 @@ enum CombinedBrightnessMath {
         return min(1.0, max(0.0, nits / builtinMaxNits))
     }
 
+    /// Estimated user-slider percent (0...100) for a built-in linear luminance
+    /// value (0...1). Used for HUD previews and in-flight key handoffs while
+    /// `DisplayServicesSetLinearBrightness` is still fading, so callers in
+    /// 0...200 percent space never step from a raw 0...1 linear target.
+    static func estimatedBuiltinPercent(forLinear linear: Double) -> Double {
+        guard linear.isFinite else { return 0 }
+        return sqrt(min(1.0, max(0.0, linear))) * 100.0
+    }
+
     /// Absolute-mode auto brightness runs in the opposite direction: derive
     /// the external target from the built-in panel's current linear level.
     static func externalBrightnessMatchingBuiltin(
@@ -222,11 +231,52 @@ extension CombinedBrightnessMath {
         return min(100.0, max(0.0, total / Double(refs.count)))
     }
 
-    /// Extra Brightness lies past the combined scale's 100%, so the keys step each
-    /// screen on its own there: when a screen is boosted, or when up is pressed at
-    /// the top. Otherwise up would pull a boosted screen back into SDR.
-    static func keysStepEachDisplay(levels: [Double], groupValue: Double, up: Bool) -> Bool {
-        levels.contains { $0 > 100.0 } || (up && groupValue >= 100.0 - 0.001)
+    /// How a multi-display brightness key press should be dispatched.
+    enum MultiDisplayKeyMode: Equatable {
+        /// Move all displays together on the 0...100 combined scale.
+        case combined
+        /// Step every display independently (e.g. a display is boosted while the
+        /// group is below 100%, or every display is already at its maximum).
+        case stepAll
+        /// Step only the displays at these indices (rising past Combined 100%
+        /// without hammering displays already at max, or stepping excess displays
+        /// back down to Combined 100% before dimming the rest of the group).
+        case stepSubset([Int])
+    }
+
+    /// Chooses whether a multi-display key press runs on the combined scale,
+    /// steps all displays individually, or steps only the displays with headroom
+    /// above Combined 100%.
+    static func multiDisplayKeyMode(
+        levels: [Double],
+        maxLevels: [Double],
+        combinedCeilings: [Double],
+        groupValue: Double,
+        up: Bool,
+        fine: Bool
+    ) -> MultiDisplayKeyMode {
+        let atCombinedTop = groupValue >= 100.0 - 0.001
+        if up {
+            if atCombinedTop {
+                let canRise = levels.indices.filter { i in
+                    i < maxLevels.count && levels[i] < maxLevels[i] - 0.001
+                }
+                return canRise.isEmpty ? .stepAll : .stepSubset(canRise)
+            }
+            return levels.contains { $0 > 100.0 } ? .stepAll : .combined
+        }
+
+        if atCombinedTop {
+            let excess = levels.indices.filter { i in
+                guard i < combinedCeilings.count else { return false }
+                let ceiling = combinedCeilings[i]
+                guard levels[i] > ceiling + 0.001 else { return false }
+                let nextDown = BrightnessKeySteps.next(from: levels[i], up: false, fine: fine)
+                return nextDown >= ceiling - 0.001
+            }
+            return excess.isEmpty ? .combined : .stepSubset(excess)
+        }
+        return levels.contains { $0 > 100.0 } ? .stepAll : .combined
     }
 
     /// Target brightness command for `state` at `combined` (0...100).

@@ -109,23 +109,40 @@ final class BrightnessAnimator: @unchecked Sendable {
     private var totalSteps: Int = 0
     private var startValue: Double = 0
     private var targetValue: Double = 0
+    private var reportedTargetValue: Double = 0
+    private var generation: UInt64 = 0
     private var stepHandler: ((Double, Bool) -> Void)?
 
     func cancel() {
+        generation &+= 1
         timer?.invalidate()
         timer = nil
     }
 
-    /// The value a running fade is heading for, nil while idle. A key repeat
-    /// must step from this, not the value mid-fade, or a press partway
-    /// through computes the same stop again. See BrightnessKeyService.
-    var pendingTarget: Double? { timer == nil ? nil : targetValue }
+    /// Monotonic token incremented on every cancel or new animation, so async
+    /// read-backs from a superseded fade can be ignored.
+    var currentGeneration: UInt64 { generation }
+
+    /// The value a running fade is heading for (in the caller's reported domain,
+    /// defaulting to `to`), nil while idle. A key repeat must step from this, not
+    /// the value mid-fade, or a press partway through computes the same stop again.
+    /// See BrightnessKeyService.
+    var pendingTarget: Double? { timer == nil ? nil : reportedTargetValue }
+
+    /// Refines the reported target of the active animation when an async
+    /// read-back reveals a truer endpoint (e.g. macOS's nonlinear curve for a
+    /// linear built-in fade). Ignored if the animation has ended or been replaced.
+    func updatePendingTarget(_ value: Double, generation expected: UInt64) {
+        guard timer != nil, generation == expected else { return }
+        reportedTargetValue = value
+    }
 
     /// `handler(value, isLast)` is called once per step on the main thread.
     /// Calling this cancels any previously running animation.
     func animate(
         from: Double,
         to: Double,
+        reportedTarget: Double? = nil,
         steps: Int,
         duration: TimeInterval,
         handler: @escaping (Double, Bool) -> Void
@@ -143,6 +160,7 @@ final class BrightnessAnimator: @unchecked Sendable {
         totalSteps = clampedSteps
         startValue = from
         targetValue = to
+        reportedTargetValue = reportedTarget ?? to
         stepHandler = handler
         let interval = duration / Double(clampedSteps)
 
@@ -535,12 +553,24 @@ final class BrightnessService: @unchecked Sendable {
         PresetService.shared.noteManualChange()
         noteManualBrightnessChange(displayID: displayID, isBuiltin: true, value: display.brightness)
 
-        animator(for: displayID).animate(
+        let anim = animator(for: displayID)
+        let estimatedTarget = CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: target)
+        let steppingUp = target >= from
+        // Keep pendingTarget in 0...100 percent space (not 0...1 linear) so an
+        // in-flight handoff to per-display brightness keys steps from ~80% to
+        // 81.25% instead of treating 0.602 linear as 0.602% and slamming to 6.25%.
+        let initialReported = steppingUp
+            ? max(display.brightness, estimatedTarget)
+            : min(display.brightness, estimatedTarget)
+        anim.animate(
             from: from,
             to: target,
+            reportedTarget: initialReported,
             steps: max(8, Int(duration / 0.016)),
             duration: duration
-        ) { [weak self, weak display] value, isLast in
+        ) { [weak self, weak display, weak anim] value, isLast in
+            guard let anim else { return }
+            let animGen = anim.currentGeneration
             // The private DisplayServices calls are IPC: keep them off the main
             // thread like the single-shot path above, publish the read-back on main.
             self?.queue.async {
@@ -549,8 +579,12 @@ final class BrightnessService: @unchecked Sendable {
                 guard get(displayID, &user) == 0 else { return }
                 let brightness = Double(user) * 100.0
                 DispatchQueue.main.async {
-                    guard let display else { return }
+                    guard let display, anim.currentGeneration == animGen else { return }
                     display.brightness = brightness
+                    if let pending = anim.pendingTarget,
+                       (steppingUp && brightness > pending) || (!steppingUp && brightness < pending) {
+                        anim.updatePendingTarget(brightness, generation: animGen)
+                    }
                     BrightnessBoostService.shared.syncOverlay(for: display)
                     if isLast { onSettled?(brightness) }
                 }
