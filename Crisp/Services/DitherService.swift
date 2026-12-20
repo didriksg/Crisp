@@ -22,12 +22,12 @@ final class DitherService {
         set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: Self.offKey) }
     }
 
-    /// The display's current state, or nil when it has no dithering entry (Intel, DisplayLink).
+    /// The user's choice for the display (Crisp writes it again whenever macOS resets it),
+    /// or nil when the display has no dithering entry (Intel, DisplayLink).
     func isOn(for display: DisplayInfo) -> Bool? {
         guard let entry = entry(for: display.displayID) else { return nil }
-        defer { IOObjectRelease(entry) }
-        return IORegistryEntryCreateCFProperty(entry, Self.property, kCFAllocatorDefault, 0)?
-            .takeRetainedValue() as? Bool
+        IOObjectRelease(entry)
+        return !offUUIDs.contains(display.displayUUID)
     }
 
     func set(_ on: Bool, for display: DisplayInfo) {
