@@ -131,16 +131,9 @@ final class OSDBannerService {
     /// maximum, for volume the DDC volume itself.
     func show(level: Double, image: OSDImage, on screen: NSScreen) {
         guard let displayID = Self.displayID(of: screen) else { return }
-        prunePanels()
-        dropPanelsIfTransparencyChanged()
-        let panel: OSDBannerPanel
-        if let existing = panels[displayID] {
-            panel = existing
-        } else {
-            panel = makePanel()
-            panels[displayID] = panel
-        }
+        let panel = panel(for: displayID)
         panel.model.title = screen.localizedName
+        panel.model.detail = nil
         let newLevel = max(0, min(1, level / 100))
         if Self.drawsSegmentedCapsule {
             let wasUp = panel.alphaValue > 0 && !panel.exiting
@@ -167,6 +160,28 @@ final class OSDBannerService {
         // screen edge, and the menu bar item moves on its own.
         panel.reveal(at: Self.frame(on: screen, centredOn: anchorMidX(on: screen)))
         light()
+    }
+
+    /// Shows a banner with words and no track on `screen`: `title` in bold
+    /// over `detail`. Same place and timing as the level banner (#369).
+    func show(title: String, detail: String, on screen: NSScreen) {
+        guard let displayID = Self.displayID(of: screen) else { return }
+        let panel = panel(for: displayID)
+        panel.model.title = title
+        panel.model.detail = detail
+        panel.model.slide = nil
+        panel.model.dismiss = { [weak panel] in panel?.dismiss() }
+        panel.reveal(at: Self.frame(on: screen, centredOn: anchorMidX(on: screen)))
+        light()
+    }
+
+    private func panel(for displayID: CGDirectDisplayID) -> OSDBannerPanel {
+        prunePanels()
+        dropPanelsIfTransparencyChanged()
+        if let existing = panels[displayID] { return existing }
+        let panel = makePanel()
+        panels[displayID] = panel
+        return panel
     }
 
     /// Centred on Crisp's menu bar item, under the menu bar (visibleFrame

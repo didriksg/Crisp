@@ -9,6 +9,9 @@ final class OSDBannerModel: ObservableObject {
     @Published var title = ""
     @Published var image: OSDImage = .brightness
     @Published var level = 0.0
+    /// Set for a banner that reports a state in words instead of a level
+    /// (the HiDPI shortcut, #369): the title over this line, with no track.
+    @Published var detail: String?
     /// Whether the pointer is on the capsule. The system HUD grows a knob and
     /// a close badge then, and holds itself up until the pointer leaves.
     @Published var hovering = false
@@ -36,7 +39,9 @@ struct OSDBannerView: View {
     @ObservedObject var model: OSDBannerModel
 
     var body: some View {
-        if OSDBannerService.drawsSegmentedCapsule {
+        if let detail = model.detail {
+            OSDTextBannerView(title: model.title, detail: detail)
+        } else if OSDBannerService.drawsSegmentedCapsule {
             OSDSegmentedBannerView(model: model)
         } else {
             labelledBody
@@ -166,5 +171,44 @@ struct OSDBannerView: View {
         case .volume, .mute: return "speaker.wave.3.fill"
         case .brightness, .eject: return "sun.max.fill"
         }
+    }
+}
+
+/// A banner that says what changed instead of showing a level: a display glyph,
+/// the state in bold and a line under it (the HiDPI shortcut, #369). The glyph
+/// sits where the level banner's glyph does on macOS 27.2.
+@available(macOS 26.0, *)
+struct OSDTextBannerView: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        // Laid out at the capsule's final size and scaled with it, as the
+        // segmented banner is, so the text shrinks with the capsule on the exit.
+        GeometryReader { geometry in
+            row
+                .frame(width: OSDBannerView.size.width, height: OSDBannerView.size.height)
+                .scaleEffect(geometry.size.width / OSDBannerView.size.width)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "display")
+                .font(.system(size: 22, weight: .medium))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                Text(verbatim: detail)
+                    .font(.system(size: 12))
+                    .opacity(0.7)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .padding(.leading, 16.25)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 }
