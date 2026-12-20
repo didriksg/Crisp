@@ -343,7 +343,8 @@ final class BrightnessService: @unchecked Sendable {
         if display.brightness > 100.0 { return }
         let displayID = display.displayID
 
-        if display.hasNativeBrightness {
+        let hdrNative = ddcAvailableLock.withLock { hdrNativeDisplays.contains(displayID) }
+        if display.hasNativeBrightness || hdrNative {
             let brightness = await withCheckedContinuation { continuation in
                 queue.async { [weak self] in
                     continuation.resume(returning: self?.nativeBrightness(for: displayID))
@@ -439,6 +440,7 @@ final class BrightnessService: @unchecked Sendable {
         guard let register = _DSRegisterBrightnessChange,
               let unregister = _DSUnregisterBrightnessChange else { return }
         let wanted = Set(displays.filter(\.hasNativeBrightness).map(\.displayID))
+            .union(ddcAvailableLock.withLock { hdrNativeDisplays })
         for id in observedNativeIDs.subtracting(wanted) { _ = unregister(id, id) }
         for id in wanted.subtracting(observedNativeIDs) { _ = register(id, id, _crispNativeBrightnessChanged) }
         observedNativeIDs = wanted
@@ -625,28 +627,26 @@ final class BrightnessService: @unchecked Sendable {
     /// software instead of DDC (see docs/brightness-notes.md). Maintained by
     /// BrightnessBoostService. Guarded by ddcAvailableLock.
     private var hdrDimmedDisplays: Set<CGDirectDisplayID> = []
+    /// The HDR externals whose brightness macOS sets itself, the Control Center slider (#380):
+    /// Crisp writes that instead of the gamma dim. Same lock.
+    private var hdrNativeDisplays: Set<CGDirectDisplayID> = []
 
     private func applyLatestSoftwareBrightness(_ percent: Double, for displayID: CGDirectDisplayID) {
         let token = ddcPumpLock.withLock {
             ddcOperationGeneration.nextRequest(for: displayID)
         }
+        let native = ddcAvailableLock.withLock { hdrNativeDisplays.contains(displayID) }
         queue.async { [weak self] in
             guard let self else { return }
             let isLatest = self.ddcPumpLock.withLock {
                 self.ddcOperationGeneration.isLatestRequest(token, for: displayID)
             }
             guard isLatest else { return }
-            self.setSoftwareBrightness(percent, for: displayID)
-        }
-    }
-
-    func setHDRSoftwareDimming(_ on: Bool, for displayID: CGDirectDisplayID) {
-        let changed = ddcAvailableLock.withLock {
-            on ? hdrDimmedDisplays.insert(displayID).inserted : hdrDimmedDisplays.remove(displayID) != nil
-        }
-        if changed {
-            Self.brightnessRouteChanged()
-            Self.log.notice("display \(displayID, privacy: .public): HDR mode \(on ? "on, brightness routed to software gamma" : "off, brightness back on DDC", privacy: .public)")
+            if native {
+                self.setNativeBrightness(Float(percent / 100.0), for: displayID)
+            } else {
+                self.setSoftwareBrightness(percent, for: displayID)
+            }
         }
     }
 
@@ -1351,6 +1351,30 @@ extension BrightnessService {
               _DSCanChangeBrightness?(displayID) == true else { return false }
         log.notice("display \(displayID, privacy: .public): Apple display, brightness over DisplayServices")
         return true
+    }
+
+    func setHDRSoftwareDimming(_ on: Bool, for displayID: CGDirectDisplayID) {
+        // Asked again at each reconfiguration: macOS may accept the call only once the HDR mode landed.
+        let native = on && _DSCanChangeBrightness?(displayID) == true
+        let (changed, nativeChanged) = ddcAvailableLock.withLock {
+            (on ? hdrDimmedDisplays.insert(displayID).inserted : hdrDimmedDisplays.remove(displayID) != nil,
+             native ? hdrNativeDisplays.insert(displayID).inserted : hdrNativeDisplays.remove(displayID) != nil)
+        }
+        if changed || nativeChanged {
+            Self.brightnessRouteChanged()
+            let route = native ? "macOS brightness" : on ? "software gamma" : "DDC"
+            Self.log.notice("display \(displayID, privacy: .public): HDR mode \(on ? "on" : "off", privacy: .public), brightness on \(route, privacy: .public)")
+        }
+        guard nativeChanged else { return }
+        // Drop Crisp's own gamma dim so the screen is not dimmed twice, then follow macOS's slider.
+        if native { queue.async { self.setSoftwareBrightness(100, for: displayID) } }
+        Task { @MainActor in
+            let displays = DisplayManagerAccessor.shared.displays
+            self.startObservingNativeBrightness(for: displays)
+            if native, let display = displays.first(where: { $0.displayID == displayID }) {
+                await self.refreshBrightness(for: display)
+            }
+        }
     }
 
     /// The built-in keeps its own path (DisplayServices, then the IOKit fallbacks, which
