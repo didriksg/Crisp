@@ -35,7 +35,7 @@ final class CoreBrightnessService: ObservableObject {
         if let cls = NSClassFromString("CBTrueToneClient") as? NSObject.Type {
             let client = cls.init()
             trueToneClient = client
-            trueToneAvailable = Self.boolCall(client, "supported") && Self.boolCall(client, "available")
+            trueToneAvailable = Self.isTrueToneAvailable(client)
         }
         refresh()
         observeSystemChanges()
@@ -84,7 +84,7 @@ final class CoreBrightnessService: ObservableObject {
             var ttAvailable = false
             if let c = ttBox.value {
                 // Re-checked every refresh: availability flips with the lid, and init may have run lid-closed.
-                ttAvailable = Self.boolCall(c, "supported") && Self.boolCall(c, "available")
+                ttAvailable = Self.isTrueToneAvailable(c)
                 if ttAvailable { trueTone = Self.boolCall(c, "enabled") }
             }
             let dark = _SLSGetAppearanceTheme?()
@@ -142,7 +142,7 @@ final class CoreBrightnessService: ObservableObject {
     /// docs/brightness-notes.md). Reads live, so a stale value cannot switch it on for someone who has it off.
     @discardableResult
     func reassertTrueTone() -> Bool {
-        guard let c = trueToneClient, Self.boolCall(c, "supported"), Self.boolCall(c, "available"),
+        guard let c = trueToneClient, Self.isTrueToneAvailable(c),
               Self.boolCall(c, "enabled") else { return false }
         Self.setBoolCall(c, "setEnabled:", false)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -153,6 +153,10 @@ final class CoreBrightnessService: ObservableObject {
     }
 
     // MARK: - ObjC runtime call helpers
+
+    private nonisolated static func isTrueToneAvailable(_ client: NSObject) -> Bool {
+        boolCall(client, "supported") && boolCall(client, "available")
+    }
 
     private nonisolated static func boolCall(_ obj: NSObject, _ name: String) -> Bool {
         let sel = NSSelectorFromString(name)
