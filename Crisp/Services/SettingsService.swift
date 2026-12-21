@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import Combine
+import os.log
 
 enum BrightnessKeyTarget: String, CaseIterable, Codable {
     case underCursor   // only the display under the pointer (current behaviour)
@@ -10,6 +11,7 @@ enum BrightnessKeyTarget: String, CaseIterable, Codable {
 
 @MainActor
 final class SettingsService: ObservableObject, @unchecked Sendable {
+    private static let log = Logger(subsystem: "com.crisp.app", category: "settings")
     static let shared = SettingsService()
 
     private let defaults = UserDefaults.standard
@@ -205,13 +207,21 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
             let data = try JSONEncoder().encode(value)
             try data.write(to: url, options: .atomic)
         } catch {
+            Self.log.error("could not save \(filename, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
 
-    func load<T: Decodable>(_ type: T.Type, filename: String) -> T? {
-        let url = supportDir.appendingPathComponent(filename)
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(type, from: data)
+    func data(filename: String) -> Data? {
+        try? Data(contentsOf: supportDir.appendingPathComponent(filename))
+    }
+
+    /// Copies a file this build could not read to `<name>.bad` before a save replaces it.
+    @discardableResult
+    func keepCopy(of filename: String) -> Bool {
+        let source = supportDir.appendingPathComponent(filename)
+        let copy = supportDir.appendingPathComponent(filename + ".bad")
+        try? FileManager.default.removeItem(at: copy)
+        return (try? FileManager.default.copyItem(at: source, to: copy)) != nil
     }
 
     // MARK: - Load All

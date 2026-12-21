@@ -218,3 +218,24 @@ extension DisplayPresetEntry {
         return .unavailable
     }
 }
+
+extension DisplayPreset {
+    /// Decodes a presets file entry by entry, so one entry this build cannot read does not hide the rest.
+    /// nil when the data is not a JSON array.
+    static func decodeList(_ data: Data) -> (presets: [DisplayPreset], unreadable: Int)? {
+        struct Lossy: Decodable {
+            let preset: DisplayPreset?
+            init(from decoder: Decoder) throws { preset = try? DisplayPreset(from: decoder) }
+        }
+        guard let items = try? JSONDecoder().decode([Lossy].self, from: data) else { return nil }
+        let presets = items.compactMap(\.preset)
+        return (presets, items.count - presets.count)
+    }
+
+    /// The entries after "Update to Current Settings": the new capture, plus the old entries of displays
+    /// that were not captured (unplugged), so an update away from the desk keeps them.
+    static func updatedEntries(old: [DisplayPresetEntry], captured: [DisplayPresetEntry]) -> [DisplayPresetEntry] {
+        let capturedUUIDs = Set(captured.map(\.stableDisplayUUID))
+        return captured + old.filter { !capturedUUIDs.contains($0.stableDisplayUUID) }
+    }
+}
