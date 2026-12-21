@@ -5,7 +5,7 @@ enum CrispControlSkill {
     static let text = #"""
     ---
     name: crispctl
-    description: Control displays on a Mac that runs Crisp through its crispctl command line tool. Use when the user wants to read or set display brightness, switch Extra Brightness or HDR, list displays, disconnect and reconnect a display, switch a monitor's input, rotate a display, change Image Adjustment (contrast, color temperature, gamma), list and apply saved presets, or create, change, remove and turn on and off Crisp's virtual displays from a script, a shortcut or an agent.
+    description: Control displays on a Mac that runs Crisp through its crispctl command line tool. Use when the user wants to read or set display brightness, switch Extra Brightness or HDR, list displays, disconnect and reconnect a display, switch a monitor's input, rotate a display, set its resolution and refresh rate, set a monitor's volume, change Image Adjustment (contrast, color temperature, gamma), list and apply saved presets, or create, change, remove and turn on and off Crisp's virtual displays from a script, a shortcut or an agent.
     ---
 
     # crispctl
@@ -25,7 +25,7 @@ enum CrispControlSkill {
 
     Always add `--json`. Without it crispctl prints text for people, which can change between releases. With it, every call prints one JSON object: `{"ok":true,...}` or `{"ok":false,"error":"..."}`. Exit codes: 0 ok, 1 Crisp unreachable, 2 bad arguments, 3 Crisp refused (this includes "display not found"). For exit 1 and 2 the object is on stderr, and stdout is empty.
 
-    `display list` gives each display's `id`, `uuid`, `name`, `isBuiltin`, `resolution`, `brightness`, `maxBrightness`, `brightnessBackend` and `connected`. The backend is how Crisp sets brightness right now: `builtin` (also Apple displays such as the Studio Display), `ddc` (the monitor's own backlight), `software` (dimming in the picture, also used for HDR), or `unknown` while Crisp has not yet settled whether DDC works.
+    `display list` gives each display's `id`, `uuid`, `name`, `isBuiltin`, `resolution`, `brightness`, `maxBrightness`, `brightnessBackend`, `connected` and, where Crisp controls it, `volume`. The backend is how Crisp sets brightness right now: `builtin` (also Apple displays such as the Studio Display), `ddc` (the monitor's own backlight), `software` (dimming in the picture, also used for HDR), or `unknown` while Crisp has not yet settled whether DDC works.
 
     ## Commands and their rules
 
@@ -41,6 +41,10 @@ enum CrispControlSkill {
 
     `display rotation get <display>` and `display rotation set <display> 0|90|180|270`: the menu's Rotation row, the built-in included (virtual displays and Intel Macs are refused). `get` gives `rotation` with `degrees`. Only that display turns; the others keep their mode and rotation, and a display beside it moves to stay beside it. Asking for the rotation it is already at succeeds and changes nothing. The reply comes after the window server has answered, with the rotation read back.
 
+    `display mode list|get <display>` and `display mode set <display> <width>x<height> [--refresh <hz>|variable] [--hidpi on|off]`: the menu's Resolution list. `list` gives `modes` (each with `logicalWidth`, `logicalHeight`, `refreshRate`, `isHiDPI`, and `isDefault` on the display's default mode) and the display with its current `resolution`; the Smooth Scaling sizes that need a mirror are not in it. `set` takes only a mode from the list. Without `--hidpi` it uses the default mode at the display's own size, and at another size the HiDPI mode when there is one; without `--refresh` it keeps the current rate when the size has it, else the highest. `--refresh <hz>` picks the fixed rate, and `--refresh variable` the mode with `isVariableRefresh` at that size (refused when the size has none). The reply comes after the display has changed and gives the display with its new `resolution`.
+
+    `volume get <display>`, `volume set <display> <percent>` and `volume mute <display> on|off`: the menu's Volume slider, for a monitor with speakers that takes volume over DDC. `display list` gives `volume` for such a display and leaves it out for the others, which are refused. Mute is volume 0 with the level remembered, so `mute off` puts the level back.
+
     `image get|set|reset <display>`: Image Adjustment, the software sliders in the menu. `set <display> <setting> <value>` changes one: `contrast`, `gamma`, `gain`, `temperature` (-100 to 100, 0 is neutral; `temperature` -100 is 2000 K warm, 100 is 12000 K cool), `red-gamma`, `green-gamma`, `blue-gamma`, `red-gain`, `green-gain`, `blue-gain` (-100 to 100), `quantization` (2 to 256, 256 is off) or `invert` (`on`/`off`). Out of range is refused, not clamped. It is the same as moving the slider, so it clears the active preset. `reset` is Reset All. Every reply names the display (`displayID`, `uuid`, `name`) and returns all values; `get` also returns `paused`, true while the user has paused the adjustments in the menu. The display must be connected.
 
     `preset list` and `preset apply <preset>`: the presets saved in Crisp. `list` gives each preset's `id`, `name`, `captures` (what applying it changes: `resolution`, `brightness`, `arrangement`, `imageAdjustment`, `hdr`, `connection`, `color`, `nightShift`), `displays` (the uuids it has settings for) and `active`. `apply` takes an id or a name in any case; a name two presets share is refused, so use the id. It is the same as clicking the preset in the menu. The reply comes after the preset is applied, and `skippedDisplays` lists the preset's displays that were not connected. A preset with `connection` turns displays on and off first, as Disconnect and Reconnect do, and a display it turns off is not listed as skipped. An apply while another one runs is refused.
@@ -51,12 +55,12 @@ enum CrispControlSkill {
 
     ## Safety
 
-    Do not retry a command that changes state when its reply is lost or times out. It may have been applied. Read the state first (`display list`, `brightness boost get`, `hdr get`, `image get`, `preset list`, `virtual list`), then decide.
+    Do not retry a command that changes state when its reply is lost or times out. It may have been applied. Read the state first (`display list`, `display mode get`, `volume get`, `brightness boost get`, `hdr get`, `image get`, `preset list`, `virtual list`), then decide.
 
     A preset can change resolution, arrangement, HDR and the color profile as well as brightness, and turn displays off. Only apply a preset the user named.
 
     A disconnect takes a screen away from the user. Only disconnect a display when the user asked for that display by name or uuid, and never the last one they are looking at. An input switch takes the screen away the same way: only switch when the user asked for it.
-    Turning a virtual display off, removing it or reconfiguring one that is on moves the windows on it to another screen: only do it when the user asked. A rotation turns the picture on a screen the user may be looking at: only rotate when the user asked for that display.
+    Turning a virtual display off, removing it or reconfiguring one that is on moves the windows on it to another screen: only do it when the user asked. A rotation turns the picture on a screen the user may be looking at: only rotate when the user asked for that display. A mode change resizes every window on that screen: only set a mode the user asked for.
 
     ## Examples
 

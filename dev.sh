@@ -53,7 +53,7 @@ echo "==> Compiling Crisp $VERSION ($BUILD)..."
 # Same sources as release.sh, so the app and its crispctl come from one branch.
 echo "==> Compiling crispctl..."
 swiftc -O -swift-version 6 -target arm64-apple-macos14.0 \
-    Sources/crispctl/*.swift Crisp/Models/CrispControlModel.swift Crisp/Models/BrightnessKeySteps.swift \
+    Sources/crispctl/*.swift Crisp/Models/CrispControlModel.swift Crisp/Models/CrispControlModes.swift Crisp/Models/BrightnessKeySteps.swift \
     -o crispctl-bin
 
 echo "==> Swapping into ${APP}..."
