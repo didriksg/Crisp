@@ -761,7 +761,12 @@ extension DDCService {
         value: UInt16,
         completion: (@Sendable (Bool) -> Void)? = nil
     ) {
-        if Self.isOff(displayID) { completion?(false); return }
+        // Async as every other answer: BrightnessService's pump calls this with its lock held, and its
+        // completion takes that lock.
+        if Self.isOff(displayID) {
+            operationQueues.queue(for: displayID).async { completion?(false) }
+            return
+        }
         operationQueues.queue(for: displayID).async {
             if self.readStateLock.withLock({ self.deafWrites.contains(displayID) }) {
                 completion?(false)

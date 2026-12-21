@@ -93,7 +93,7 @@ final class CrispControlModelTests: XCTestCase {
         }
         // A bare group, or the group asked, prints the group's page; an invocation of a
         // command that ends in --help or -h prints that command's page.
-        for arguments in [["display"], ["display", "help"], ["display", "--help"], ["display", "-h"]] {
+        for arguments in [["display"], ["display", "help"], ["display", "--help"], ["display", "-h"], ["help", "display"]] {
             XCTAssertEqual(CrispControlCLIModel.parse(arguments: arguments), .help(.group(.display)), "\(arguments)")
         }
         XCTAssertEqual(CrispControlCLIModel.parse(arguments: ["hdr"]), .help(.group(.hdr)))

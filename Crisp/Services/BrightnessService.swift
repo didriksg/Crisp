@@ -567,7 +567,7 @@ final class BrightnessService: @unchecked Sendable {
         let knownMax: UInt16 = ddcAvailableLock.withLock {
             ddcMaxBrightness[displayID] ?? 100
         }
-        let ddcValue = UInt16((percent / 100.0) * Double(knownMax))
+        let ddcValue = UInt16(((percent / 100.0) * Double(knownMax)).rounded())
 
         DDCService.shared.writeAsync(
             displayID: displayID,

@@ -49,19 +49,22 @@ enum DisplayLuminanceService {
         let nits: Double?
     }
 
-    /// One walk per reconfiguration: loadDetails asks once per display within a second, and the walk takes
-    /// about half a second.
+    /// One walk per display set: loadDetails asks once per display within a second, and the walk takes
+    /// about half a second. A display that arrives later is not in an earlier walk, so the set is part of the key.
     private final class Cache: @unchecked Sendable {
         let lock = NSLock()
         var nodes: [Node] = []
         var at = Date.distantPast
+        var online: [CGDirectDisplayID] = []
     }
     private static let cache = Cache()
 
     private static func registryNodes() -> [Node] {
         cache.lock.lock()
         defer { cache.lock.unlock() }
-        if Date().timeIntervalSince(cache.at) < 5 { return cache.nodes }
+        let online = CGHelpers.onlineDisplays()
+        if online == cache.online, Date().timeIntervalSince(cache.at) < 5 { return cache.nodes }
+        cache.online = online
         var nodes: [Node] = []
         let root = IORegistryGetRootEntry(kIOMainPortDefault)
         defer { IOObjectRelease(root) }

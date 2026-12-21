@@ -1081,6 +1081,7 @@ enum CrispControlCLIModel {
         let helpWords: Set<String> = ["help", "--help", "-h"]
         if arguments.isEmpty || (arguments.count == 1 && helpWords.contains(arguments[0])) { return .help(.all) }
         if arguments == ["version"] || arguments == ["--version"] { return .version }
+        if arguments.count == 2, arguments[0] == "help", let group = Group(rawValue: arguments[1]) { return .help(.group(group)) }
         guard let group = Group(rawValue: arguments[0]) else { return nil }
         if arguments.count == 1 || (arguments.count == 2 && helpWords.contains(arguments[1])) { return .help(.group(group)) }
         guard let last = arguments.last, last == "--help" || last == "-h" else { return nil }
