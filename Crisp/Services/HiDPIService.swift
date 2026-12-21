@@ -14,9 +14,12 @@ final class HiDPIService: @unchecked Sendable {
 
     // MARK: - Public API
 
+    /// The override file has Crisp's key. The file alone is no sign: another tool's keys can be in it.
     func isHiDPIEnabled(vendor: UInt32, product: UInt32) -> Bool {
-        let plistURL = overridePlistURL(vendor: vendor, product: product)
-        return FileManager.default.fileExists(atPath: plistURL.path)
+        guard let data = try? Data(contentsOf: overridePlistURL(vendor: vendor, product: product)),
+              let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return false }
+        return dict["scale-resolutions"] != nil
     }
 
     func disableHiDPI(vendor: UInt32, product: UInt32) async -> String? {
@@ -96,13 +99,9 @@ final class HiDPIService: @unchecked Sendable {
     }
 
     private func disableHiDPIPlist(vendor: UInt32, product: UInt32) async -> String? {
-        let plistPath = overridePlistURL(vendor: vendor, product: product).path
-        guard FileManager.default.fileExists(atPath: plistPath) else { return nil }
-
-        if let err = await executePrivilegedCommand("rm -f '\(plistPath)'") {
-            return err
-        }
-        return nil
+        guard isHiDPIEnabled(vendor: vendor, product: product) else { return nil }
+        let command = HiDPIOverrideCommand.remove(vendor: vendor, product: product)
+        return await executePrivilegedCommand(HiDPIOverrideCommand.appleScriptLiteral(command))
     }
 
     // MARK: - Helpers
