@@ -131,29 +131,7 @@ final class CrispControlServer {
     private func reply(to request: Data) async -> Data {
         let managedDisplays = displayManager.displays
         let boostService = BrightnessBoostService.shared
-        let displays = managedDisplays.map { display in
-            let resolution = display.currentDisplayMode.map { mode in
-                CrispControlResolution(
-                    logicalWidth: mode.width,
-                    logicalHeight: mode.height,
-                    pixelWidth: mode.pixelWidth,
-                    pixelHeight: mode.pixelHeight,
-                    refreshRate: mode.refreshRate,
-                    isHiDPI: mode.isHiDPI
-                )
-            }
-            return CrispControlDisplay(
-                id: display.displayID,
-                name: display.name,
-                brightness: display.brightness,
-                maxBrightness: boostService.maximumBrightness(for: display),
-                isBuiltin: display.isBuiltin,
-                uuid: display.displayUUID,
-                resolution: resolution,
-                brightnessBackend: BrightnessService.shared.brightnessBackend(for: display),
-                connected: true
-            )
-        }
+        let displays = managedDisplays.map(Self.listed)
         // Plus the displays Crisp holds disconnected: CGGetOnlineDisplayList omits them, and `connect`
         // could not name its target otherwise.
         let held = PhysicalDisplayToggleService.shared.disconnected
@@ -199,6 +177,15 @@ final class CrispControlServer {
             rotation: { id in
                 managedDisplays.first(where: { $0.displayID == id && ResolutionService.shared.canRotate($0) })
                     .map { _ in DisplayRotation(degrees: CGDisplayRotation(id)).rawValue }
+            },
+            modes: { id in
+                managedDisplays.first(where: { $0.displayID == id }).map { display in
+                    self.modeList(for: display).map { row in
+                        var listed = Self.listed(row.mode)
+                        listed.isDefault = row.isDefault ? true : nil
+                        return listed
+                    }
+                }
             }
         )
         if let change = result.brightnessChange {
@@ -255,7 +242,63 @@ final class CrispControlServer {
 
     private func rotationOrVirtualDisplayReply(to result: CrispControlResult, among displays: [DisplayInfo]) async -> Data {
         if let change = result.rotationChange { return await rotate(change, among: displays) }
+        if let change = result.modeChange { return await switchMode(change, among: displays) }
+        if let change = result.volumeChange, let display = displays.first(where: { $0.displayID == change.displayID }) {
+            if let percent = change.percent {
+                VolumeService.shared.setVolume(percent, for: display)
+            } else {
+                VolumeService.shared.toggleMute(for: display)
+            }
+        }
         return await virtualDisplayReply(to: result)
+    }
+
+    private static func listed(_ display: DisplayInfo) -> CrispControlDisplay {
+        CrispControlDisplay(
+            id: display.displayID,
+            name: display.name,
+            brightness: display.brightness,
+            maxBrightness: BrightnessBoostService.shared.maximumBrightness(for: display),
+            isBuiltin: display.isBuiltin,
+            uuid: display.displayUUID,
+            resolution: display.currentDisplayMode.map(listed),
+            brightnessBackend: BrightnessService.shared.brightnessBackend(for: display),
+            connected: true,
+            // The level is raw / max * 100, which gives 28.999999999999996 for 29.
+            volume: display.volumeSupported ? (display.volume * 10).rounded() / 10 : nil
+        )
+    }
+
+    private static func listed(_ mode: DisplayMode) -> CrispControlResolution {
+        CrispControlResolution(
+            logicalWidth: mode.width, logicalHeight: mode.height, pixelWidth: mode.pixelWidth, pixelHeight: mode.pixelHeight,
+            refreshRate: mode.refreshRate, isHiDPI: mode.isHiDPI, isVariableRefresh: mode.isVariableRefresh ? true : nil
+        )
+    }
+
+    /// The rows of the panel's Resolution list, each with its refresh rates.
+    private func modeList(for display: DisplayInfo) -> [(mode: DisplayMode, isDefault: Bool)] {
+        DisplayModeController(display: display, displayManager: displayManager).resolutionGroups
+            .flatMap { group in group.modes.map { ($0, group.isDefault) } }
+    }
+
+    /// Through the panel's own switch, so a Smooth Scaling size is left first and two changes never overlap.
+    private func switchMode(_ change: CrispControlModeChange, among displays: [DisplayInfo]) async -> Data {
+        guard let display = displays.first(where: { $0.displayID == change.displayID }) else {
+            return CrispControlModel.encode(.failure("display not found"))
+        }
+        let modes = modeList(for: display)
+        guard modes.indices.contains(change.index) else {
+            return CrispControlModel.encode(.failure("the display's modes changed; list them again"))
+        }
+        let mode = modes[change.index].mode
+        let controller = DisplayModeController(display: display, displayManager: displayManager)
+        await withCheckedContinuation { done in controller.switchTo(mode) { done.resume() } }
+        // The switch moves the current mode only when it landed; one that was already running drops this one.
+        guard display.currentDisplayMode?.id == mode.id else {
+            return CrispControlModel.encode(.failure("the display did not change mode; run 'crispctl display mode get' and try again"))
+        }
+        return CrispControlModel.encode(.success(display: Self.listed(display)))
     }
 
     private func rotate(_ change: CrispControlRotationChange, among displays: [DisplayInfo]) async -> Data {

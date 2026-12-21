@@ -4672,6 +4672,22 @@
         }
       }
     },
+    "Set ${display} to ${width} × ${height}" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 ${display} 设为 ${width} × ${height}"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 ${display} 設為 ${width} × ${height}"
+          }
+        }
+      }
+    },
     "Set ${setting} of ${display} to ${value}" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4736,6 +4752,38 @@
         }
       }
     },
+    "Set Display Resolution" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置显示器分辨率"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定顯示器解析度"
+          }
+        }
+      }
+    },
+    "Set Display Volume" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置显示器音量"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定顯示器音量"
+          }
+        }
+      }
+    },
     "Set Extra Brightness" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4784,6 +4832,22 @@
         }
       }
     },
+    "Set the volume of ${display} to ${volume} %" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 ${display} 的音量设为 ${volume}%"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 ${display} 的音量設為 ${volume}%"
+          }
+        }
+      }
+    },
     "Set Image Adjustment" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4816,6 +4880,22 @@
         }
       }
     },
+    "Sets a display's resolution, the same as choosing it in the Resolution list in the menu. The refresh rate stays when the size has it, and HiDPI is used when the size has it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置显示器的分辨率，与在菜单的分辨率列表中选择相同。如果该尺寸支持当前刷新率则保持不变，并在该尺寸有 HiDPI 时使用 HiDPI。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定顯示器的解析度，與在選單的解析度列表中選擇相同。如果該尺寸支援目前的更新頻率則保持不變，並在該尺寸有 HiDPI 時使用 HiDPI。"
+          }
+        }
+      }
+    },
     "Sets every Image Adjustment slider back to neutral, the same as Reset All in the menu." : {
       "localizations" : {
         "zh-Hans" : {
@@ -4844,6 +4924,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "設定一個影像調整滑桿，與在選單中拖移它相同。大多數的範圍為 -100 到 100，0 為中性值；量化的範圍為 2 到 256。"
+          }
+        }
+      }
+    },
+    "Sets the volume of a monitor's speakers in percent, the same as the Volume slider in the menu." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以百分比设置显示器扬声器的音量，与菜单中的音量滑块相同。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以百分比設定顯示器揚聲器的音量，與選單中的音量滑桿相同。"
           }
         }
       }

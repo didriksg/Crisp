@@ -204,6 +204,53 @@ struct SetHDRIntent: AppIntent {
     }
 }
 
+struct SetVolumeIntent: AppIntent {
+    static let title: LocalizedStringResource = "Set Display Volume"
+    // swiftlint:disable:next line_length
+    static let description = IntentDescription("Sets the volume of a monitor's speakers in percent, the same as the Volume slider in the menu.")
+
+    @Parameter(title: "Display")
+    var display: DisplayEntity
+
+    @Parameter(title: "Volume")
+    var volume: Double
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Set the volume of \(\.$display) to \(\.$volume) %")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        _ = try await send(.init(command: .setVolume, selector: display.id, value: volume))
+        return .result()
+    }
+}
+
+struct SetResolutionIntent: AppIntent {
+    static let title: LocalizedStringResource = "Set Display Resolution"
+    // swiftlint:disable:next line_length
+    static let description = IntentDescription("Sets a display's resolution, the same as choosing it in the Resolution list in the menu. The refresh rate stays when the size has it, and HiDPI is used when the size has it.")
+
+    @Parameter(title: "Display")
+    var display: DisplayEntity
+
+    @Parameter(title: "Width")
+    var width: Int
+
+    @Parameter(title: "Height")
+    var height: Int
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Set \(\.$display) to \(\.$width) × \(\.$height)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        _ = try await send(.init(command: .setMode, selector: display.id, width: width, height: height))
+        return .result()
+    }
+}
+
 struct DisconnectDisplayIntent: AppIntent {
     static let title: LocalizedStringResource = "Disconnect Display"
     static let description = IntentDescription("Takes a display out of the layout, the same as Disconnect Display in the menu.")
