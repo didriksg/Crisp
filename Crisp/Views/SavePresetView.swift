@@ -3,9 +3,8 @@ import CoreGraphics
 
 // MARK: - SavePresetView
 
-/// Section in MenuBarView that lets users save the current display state as a
-/// named preset. Collapsed, it's a single "New Preset" row; expanded, the row
-/// is replaced by a bounded card with its own Cancel / Save buttons.
+/// Lets users save the current display state as a named preset: a "New Preset" row that expands into a
+/// bounded card with Cancel / Save.
 struct SavePresetView: View {
     @Binding var isShowingForm: Bool
     @State private var isHovered = false
@@ -49,7 +48,7 @@ struct SavePresetView: View {
                 .transition(.opacity)
             }
         }
-        // Collapse the form when the panel closes so it reopens fresh (fires while hidden).
+        // Collapse on panel close so it reopens fresh (fires while hidden).
         .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidClose)) { _ in
             isShowingForm = false
         }
@@ -58,12 +57,9 @@ struct SavePresetView: View {
 
 // MARK: - SavePresetForm
 
-/// Bounded card for naming and saving the current display state as a preset.
-/// Icon + color are tucked behind the icon button so the common case (name it,
-/// save) stays short.
+/// Bounded card for naming and saving the display state. Icon and color sit behind the icon button.
 struct SavePresetForm: View {
-    /// nil = creating a new preset (captures current state on save); non-nil =
-    /// editing an existing one (updates its identity + capture inclusions).
+    /// nil = new preset (captures current state on save); non-nil = editing one.
     var editing: DisplayPreset? = nil
     let onClose: () -> Void
 
@@ -78,16 +74,14 @@ struct SavePresetForm: View {
     @State private var includeConnection: Bool = false
     @State private var includeColor: Bool = false
     @State private var includeNightShift: Bool = false
-    /// Edit mode only: when on, Save re-captures current values instead of stored ones.
+    /// Edit mode only: when on, Save re-captures current values.
     @State private var recaptureValues: Bool = false
-    /// Global shortcut for this preset, held here until Save like name and icon
-    /// (#61); works at creation time too since this form is also the New Preset form.
+    /// Global shortcut (#61), held until Save like name and icon; also works in the New Preset form.
     @State private var recordedShortcut: KeyboardShortcut? = nil
     @State private var showIdentityPicker: Bool = false
     @State private var isSaving: Bool = false
     @State private var saveError: String?
-    /// Owned by the parent so it can focus via the reveal's completion handler
-    /// instead of mid-reveal, which janks the transition.
+    /// Owned by the parent so it can focus via the reveal's completion handler; focusing mid-reveal janks it.
     @FocusState.Binding var nameFocused: Bool
 
     init(editing: DisplayPreset? = nil,
@@ -107,7 +101,6 @@ struct SavePresetForm: View {
         _includeHDR = State(initialValue: editing?.includesHDR ?? false)
         _includeColor = State(initialValue: editing?.includesColor ?? false)
         _includeNightShift = State(initialValue: editing?.includes(.nightShift) ?? false)
-        // On when a display is off now: that is what such a preset is saved for.
         _includeConnection = State(initialValue: editing?.includesConnection
                                    ?? (!PhysicalDisplayToggleService.shared.disconnected.isEmpty
                                        || VirtualDisplayService.shared.configs.contains {
@@ -121,22 +114,21 @@ struct SavePresetForm: View {
             && !includeHDR && !includeConnection && !includeColor && !includeNightShift
     }
 
-    /// Stored resolution shown inline only for a single display (clean and
-    /// unambiguous); with several, per-display specifics live in the arrangement balloon.
+    /// Stored resolution shown inline for a single display only; with several, specifics live in the
+    /// arrangement balloon.
     private var resolutionDetail: String? {
         guard let editing else { return nil }
         let labels = editing.displays.compactMap { $0.width != nil ? $0.resolutionLabel : nil }
         return labels.count == 1 ? labels[0] : nil
     }
 
-    /// Stored brightness, same single-display-only inline treatment as resolution.
+    /// Stored brightness, single-display only like resolution.
     private var brightnessDetail: String? {
         guard let editing else { return nil }
         let vals = editing.displays.compactMap(\.brightness)
         return vals.count == 1 ? "\(Int((vals[0] * 100).rounded()))%" : nil
     }
 
-    /// The displays the stored preset turns off, by name.
     private var connectionDetail: String? {
         guard let editing else { return nil }
         let names = editing.displays.filter { $0.connected == false }.compactMap { entry in
@@ -148,7 +140,6 @@ struct SavePresetForm: View {
         return String(localized: "\(names.formatted(.list(type: .and))) off")
     }
 
-    /// The swatch currently picked in the Color picker; the icon button previews it live.
     private var selectedSwatch: Color {
         DisplayPreset.colorOptions.first(where: { $0.name == selectedColor })?.color ?? .indigo
     }
@@ -204,8 +195,8 @@ struct SavePresetForm: View {
                         Text("Icon")
                             .font(.caption)
                             .foregroundColor(.secondary)
-                        // Plain HStack, not LazyVGrid: lazy containers reposition
-                        // items mid-flight during animated panel resizes.
+                        // Plain HStack, not LazyVGrid: lazy containers reposition items mid-flight during
+                        // animated panel resizes.
                         // Measured: see docs/ui-notes.md (SavePresetView: icon grid width)
                         HStack(spacing: 3) {
                             ForEach(iconOptions, id: \.symbol) { option in
@@ -250,7 +241,6 @@ struct SavePresetForm: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Color.black.opacity(0.18))
                 )
-                // Fade in place, not a slide (same reasoning as the form fade above).
                 .transition(.opacity)
             }
 
@@ -265,7 +255,6 @@ struct SavePresetForm: View {
                                  label: "Brightness", detail: brightnessDetail, isOn: $includeBrightness)
                 CaptureToggleRow(icon: "display.2", color: .indigo,
                                  label: "Arrangement", isOn: $includeArrangement)
-                // Small diagram of the saved layout: raw x/y coordinates aren't legible.
                 if includeArrangement, let editing, editing.includesArrangement {
                     PresetArrangementThumbnail(preset: editing,
                                                includeResolution: includeResolution,
@@ -281,7 +270,6 @@ struct SavePresetForm: View {
                                  label: "Image Adjustment", isOn: $includeImageAdjustment)
                 CaptureToggleRow(icon: "paintpalette.fill", color: .pink,
                                  label: "Color Profile", isOn: $includeColor)
-                // Only where it can capture something: a display with the HDR row.
                 if editing?.includesHDR == true || PresetService.shared.anyHDRDisplay {
                     CaptureToggleRow(icon: "tv.fill", color: .purple,
                                      label: "HDR", isOn: $includeHDR)
@@ -322,7 +310,6 @@ struct SavePresetForm: View {
             HStack(spacing: 10) {
                 Spacer()
                 Button("Cancel") {
-                    // Same close-while-recording gap as Save (see save()).
                     NotificationCenter.default.post(name: .crispStopShortcutRecording, object: nil)
                     onClose()
                 }
@@ -363,7 +350,6 @@ struct SavePresetForm: View {
         saveError = nil
 
         if let editing {
-            // Preserves stored values for captures left unchanged.
             PresetService.shared.editPreset(
                 id: editing.id, name: name, icon: selectedIcon, colorName: selectedColor,
                 captures: Set([(PresetCapture.resolution, includeResolution),
@@ -375,7 +361,6 @@ struct SavePresetForm: View {
                                (.color, includeColor),
                                (.nightShift, includeNightShift)].filter(\.1).map(\.0))
             )
-            // Opt-in: refresh the stored values to the current display state.
             if recaptureValues {
                 PresetService.shared.updatePreset(id: editing.id)
             }
@@ -404,8 +389,8 @@ struct SavePresetForm: View {
 
 // MARK: - PresetIconButton
 
-/// The preset's icon shown in its color; tapping expands the icon + color
-/// picker. A small chevron badge marks it as a disclosure.
+/// The preset's icon in its color; tapping expands the icon + color picker (chevron badge marks the
+/// disclosure).
 struct PresetIconButton: View {
     let symbol: String
     let color: Color
@@ -445,14 +430,12 @@ struct PresetIconButton: View {
 
 // MARK: - CaptureToggleRow
 
-/// One "Captures" switch row: icon chip (colored when on, gray when off) + label + native switch.
-/// Mirrors the Settings toggle rows for the same panel look.
+/// One "Captures" switch row, mirroring the Settings toggle rows.
 struct CaptureToggleRow: View {
     let icon: String
     let color: Color
     let label: String
-    /// Stored value for this capture when editing (e.g. "1512x982 HiDPI", "72%").
-    /// Hidden when the capture is toggled off or when creating a new preset.
+    /// Stored value shown when editing (e.g. "1512x982 HiDPI", "72%"); hidden when off or creating.
     var detail: String? = nil
     @Binding var isOn: Bool
 
@@ -501,7 +484,7 @@ struct IconOptionButton: View {
                     RoundedRectangle(cornerRadius: 5)
                         .fill(isSelected ? tint : (isHovered ? Color.primary.opacity(0.08) : Color.clear))
                 )
-                // Without this, hover fires only over the glyph strokes, not the full box.
+                // Without this, hover fires only over the glyph strokes.
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -512,8 +495,7 @@ struct IconOptionButton: View {
 
 // MARK: - PresetArrangementThumbnail
 
-/// Static schematic of a preset's saved arrangement: outlined rectangles at
-/// their saved positions, a legible stand-in for the raw x/y coordinates.
+/// Schematic of a preset's saved arrangement; a legible stand-in for raw x/y coordinates.
 struct PresetArrangementThumbnail: View {
     let preset: DisplayPreset
     var includeResolution: Bool = true
@@ -535,7 +517,6 @@ struct PresetArrangementThumbnail: View {
                             }
                         }
                         .overlay(alignment: .top) {
-                            // Same hover callout as the arranger; connected displays only.
                             if hoveredID == item.id, let display = item.display {
                                 DisplayNameBadge(name: display.name, detail: detail(for: display))
                                     .transition(.scale(scale: 0.85, anchor: .bottom).combined(with: .opacity))
@@ -547,7 +528,6 @@ struct PresetArrangementThumbnail: View {
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
-        // Bounded canvas, echoing the real arranger's dark rounded stage.
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.black.opacity(0.18))
@@ -558,7 +538,6 @@ struct PresetArrangementThumbnail: View {
         )
     }
 
-    /// The arranger's wallpaper thumbnail when connected, else a neutral rounded panel.
     @ViewBuilder
     private func thumbnail(for display: DisplayInfo?) -> some View {
         if let display {
@@ -570,7 +549,6 @@ struct PresetArrangementThumbnail: View {
         }
     }
 
-    /// Saved resolution/brightness for the hover balloon, limited to captures on.
     private func detail(for display: DisplayInfo) -> String? {
         guard let e = preset.displays.first(where: { $0.matchesDisplay(uuid: display.presetUUID) }) else { return nil }
         var parts: [String] = []
@@ -585,7 +563,6 @@ struct PresetArrangementThumbnail: View {
         let display: DisplayInfo?
     }
 
-    /// Saved origins + live point-size (or stored resolution if offline), scaled to fit `size`.
     private func layout(in size: CGSize) -> [Placed] {
         let raw: [(screen: CGRect, display: DisplayInfo?)] = preset.displays.compactMap { e in
             guard let x = e.arrangementX, let y = e.arrangementY else { return nil }
@@ -615,7 +592,6 @@ struct PresetArrangementThumbnail: View {
         }
     }
 
-    /// Point footprint from the stored resolution, or a default 16:10 box.
     private func pointSize(_ e: DisplayPresetEntry) -> CGSize {
         guard let w = e.width, let h = e.height else {
             return CGSize(width: 1440, height: 900) // ponytail: default box, arrangement-only preset

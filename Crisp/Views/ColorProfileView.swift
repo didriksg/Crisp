@@ -1,11 +1,8 @@
 import SwiftUI
 
-/// Color profile selection as a native checkmarked list (same style as the
-/// resolution and preset lists): a flat list scoped to this display, like
-/// macOS's display color dropdown; checkmark on the active profile.
+/// Color profile selection as a checkmarked list scoped to this display, like macOS's display color dropdown.
 struct ColorProfileView: View {
     @ObservedObject var display: DisplayInfo
-    /// The parent row's subtitle; updated here so it refreshes immediately on switch.
     @Binding var activeProfileName: String
     @State private var profiles: [ICCProfile] = []
     @State private var isLoading: Bool = false
@@ -42,9 +39,8 @@ struct ColorProfileView: View {
             }
         }
         .task { await loadProfiles() }
-        // HDR mode switches (and System Settings) change the active profile
-        // while this list is expanded; re-snap the checkmark. Debounced
-        // because mode switches emit bursts of reconfigurations.
+        // HDR switches (and System Settings) change the active profile while the list is expanded; re-snap
+        // the checkmark, debounced because mode switches emit bursts.
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
                 .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
@@ -64,8 +60,7 @@ struct ColorProfileView: View {
 
     @MainActor
     private func loadProfiles() async {
-        // Spinner only on first load; silent re-snap when refreshing an
-        // already-populated list (screen reconfiguration).
+        // Spinner only on first load; silent re-snap when refreshing a populated list.
         isLoading = profiles.isEmpty
         let displayID = display.displayID
         let displayUUID = display.displayUUID
@@ -73,9 +68,8 @@ struct ColorProfileView: View {
         let loaded = await svc.enumerateProfiles(for: displayUUID)
         let currentURL = svc.currentProfileURL(for: displayID)
         profiles = loaded
-        // Snap to the enumerated entry by file path: the device registry URL
-        // and FileManager's can differ in percent-encoding, and the selection
-        // shows as unset unless the path matches exactly.
+        // Snap by file path: the registry URL and FileManager's can differ in percent-encoding, and the
+        // selection shows unset unless the path matches.
         if let cur = currentURL,
            let match = loaded.first(where: { $0.path.path == cur.path }) {
             selectedPath = match.path

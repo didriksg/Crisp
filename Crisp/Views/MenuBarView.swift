@@ -3,19 +3,16 @@ import ApplicationServices
 
 // MARK: - Shared Icon Helper
 
-/// A colored circular SF Symbol icon chip, macOS 26 Control Center style.
-/// `active` follows the native menu-bar rule: the colored chip is spent on
-/// state (connected, on, selected); inactive rows render a bare monochrome glyph.
+/// Colored circular SF Symbol chip, macOS 26 Control Center style; inactive rows render a bare monochrome
+/// glyph.
 struct MenuItemIcon: View {
     let systemName: String
     var color: Color = .blue
     var active: Bool = true
-    /// Optical size compensation: sparse glyphs read smaller than dense ones at the
-    /// same point size. Leave at 13 unless a call site needs the nudge.
+    /// Optical size compensation: sparse glyphs read smaller than dense ones.
     var glyphSize: CGFloat = 13
 
-    /// Colored chips keep the filled glyph; the gray inactive chip takes the outline
-    /// twin (falling back to the filled name if no outline variant exists).
+    /// Colored chips keep the filled glyph; the inactive chip takes the outline twin when one exists.
     private var glyph: String {
         guard !active else { return systemName }
         let outline = systemName.replacingOccurrences(of: ".fill", with: "")
@@ -23,98 +20,87 @@ struct MenuItemIcon: View {
     }
 
     var body: some View {
-        // One view, not two branches, so active<->inactive cross-fades the glyph
-        // and fill instead of hard-swapping.
+        // One view, not two branches, so active<->inactive cross-fades instead of hard-swapping.
         Image(systemName: glyph)
             .font(.system(size: glyphSize, weight: .regular))
             // Full label strength, not .secondary: color, not glyph dimness, marks inactive.
             .foregroundColor(active ? .white : .primary)
             .frame(width: 26, height: 26)
             .background(Circle().fill(active ? color : Color.primary.opacity(0.10)))
-            // Same curve as the panel's section reveal, so a toggle that recolors its
-            // icon and glides a section open move together.
+            // Same curve as the panel's section reveal.
             .animation(.panelResize, value: active)
     }
 }
 
-/// Native menus ignore activation for a moment after opening, so a fast
-/// second click aimed at the status item can't trigger whatever row happens
-/// to appear under the cursor. Same rule here.
+/// Native menus ignore activation briefly after opening, so a fast second status-item click can't hit the row
+/// under the cursor. Same rule here.
 @MainActor
 enum PanelOpenGuard {
     static var openedAt = Date.distantPast
     static var allowsActivation: Bool { Date().timeIntervalSince(openedAt) > 0.25 }
-    /// While true, the panel ignores resign-key and outside-click dismissal. Set around
-    /// a system-modal prompt we raise ourselves (e.g. the HiDPI-override admin dialog).
+    /// While true, the panel ignores resign-key and outside-click dismissal. Set around system-modal prompts
+    /// we raise (e.g. the HiDPI-override admin dialog).
     static var suppressAutoDismiss = false {
         didSet { if suppressAutoDismiss { suppressGeneration &+= 1 } }
     }
-    /// Bumped on every suppression window so a delayed reset from an older one can't
-    /// clear a newer one still in flight.
+    /// Bumped per suppression window so a delayed reset from an older one can't clear a newer one.
     static var suppressGeneration = 0
-    /// Ignore bare resign-key dismissals until this instant: WindowServer keeps stealing
-    /// key focus briefly after some settle operations. Real outside clicks still dismiss.
+    /// Ignore bare resign-key dismissals until this instant: WindowServer steals key focus briefly after some
+    /// settle operations.
     static var resignKeyGraceUntil = Date.distantPast
-    /// True while a SwiftUI `Menu` (e.g. a row's ⋯) is tracking: it renders outside the
-    /// panel frame, so a click on it would otherwise read as an outside-click.
+    /// True while a SwiftUI `Menu` (e.g. a row's ⋯) tracks: it renders outside the panel frame, so a
+    /// click on it would read as an outside click.
     static var isMenuTracking = false
-    /// True while an in-panel confirmation alert is presented, so an outside-click or
-    /// resign-key can't tear the panel down mid-decision.
+    /// True while an in-panel confirmation alert shows, so a resign-key can't tear the panel down
+    /// mid-decision.
     static var isConfirmationActive = false
 }
 
-/// Per-screen cap for the panel's scroll viewport, set on open.
 @MainActor
 enum PanelMetrics {
-    /// Set per-screen on panel open; the scroll viewport caps at this so the
-    /// panel only actually scrolls when content exceeds the screen.
+    /// Set per screen on open; the viewport scrolls only when content exceeds the screen.
     static var maxContentHeight: CGFloat = 600
 }
 
 extension Notification.Name {
-    /// Posted once the panel has finished hiding, so the menu content can reset
-    /// transient UI (collapse the tool/nav sections) and reopen fresh like a native menu.
+    /// Posted once the panel has hidden, so the menu content resets transient UI and reopens fresh.
     static let crispPanelDidClose = Notification.Name("crisp.panelDidClose")
 
-    /// Posted each time the panel opens, so content mirroring live external state can
-    /// re-read it (the view mounts once, so .onAppear can't re-fire on later opens).
+    /// Posted on each open so views mirroring live external state re-read it (the view mounts once, so
+    /// .onAppear won't re-fire).
     static let crispPanelDidOpen = Notification.Name("crisp.panelDidOpen")
 
-    /// Stops an in-flight shortcut recording elsewhere: posted by the preset form before
-    /// it commits/closes, and by a recorder row starting its own recording. A recorder's
-    /// onDisappear alone is too late, firing only after the close animation.
+    /// Stops a shortcut recording in progress; a recorder's onDisappear alone is too late (after the close
+    /// animation).
     static let crispStopShortcutRecording = Notification.Name("crisp.stopShortcutRecording")
 }
 
 extension Animation {
-    /// Duration shared by the SwiftUI curtains nested inside blocks and the
-    /// panel window's FrameSpring (PanelCanvas); change both by changing this.
+    /// Shared by the SwiftUI curtains inside blocks and the panel FrameSpring (PanelCanvas); change both
+    /// here.
     static let panelResizeDuration: Double = 0.16
-    /// The one curve every panel size change shares (rows, footer, window, icon fades):
-    /// the smooth spring Control Center panels use when a list expands.
+    /// The one curve every panel size change shares: the Control Center spring for list expansion.
     static let panelResize = Animation.smooth(duration: panelResizeDuration)
 }
 
-/// Native list expansion (the Wi-Fi panel's "Other Networks" format): the
-/// content is always laid out at full size and full opacity; expanding just
-/// uncovers it downward, collapsing covers it bottom-up. No fade, no squash.
+/// Native list expansion (Wi-Fi "Other Networks"): content is always laid out at full size; expanding
+/// uncovers it downward. No fade, no squash.
 struct CurtainReveal: ViewModifier {
     let isExpanded: Bool
     @State private var naturalHeight: CGFloat = 0
     func body(content: Content) -> some View {
         content
-            // Keep the content at its natural height even while the frame
-            // below clamps to 0, so rows never compress during the reveal.
+            // Natural height even while the frame clamps to 0, so rows never compress during the reveal.
             .fixedSize(horizontal: false, vertical: true)
-            // A nested curtain toggle changes this height in one step, so
-            // re-animate with the shared spring, or rows below this curtain jump instantly.
+            // A nested curtain changes this height in one step; re-animate with the shared spring or rows
+            // below jump.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { newHeight in
                 withAnimation(.panelResize) { naturalHeight = newHeight }
             }
             // Numeric endpoints (not nil) so the toggle is always animatable.
             .frame(height: isExpanded ? naturalHeight : 0, alignment: .top)
             .clipped()
-            // .clipped() only clips drawing; block clicks and VoiceOver too.
+            // .clipped() only clips drawing; this also blocks clicks and VoiceOver.
             .allowsHitTesting(isExpanded)
             .accessibilityHidden(!isExpanded)
     }
@@ -126,8 +112,7 @@ extension View {
     }
 }
 
-/// Control Center list-row hover: a rounded highlight inset from the panel
-/// edges (the flat full-width wash reads as pre-Tahoe).
+/// Control Center row hover: a rounded highlight inset from the panel edges.
 struct MenuRowHover: ViewModifier {
     let isHovered: Bool
     func body(content: Content) -> some View {
@@ -146,9 +131,8 @@ extension View {
 }
 
 extension View {
-    /// Keep scroll content pinned to the top during expansion, or the offset transiently
-    /// re-anchors and the panel content shifts up for a moment. Role-scoped anchors are
-    /// macOS 15+; the all-roles anchor on 14 is close enough.
+    /// Pin scroll content to the top during expansion, or the offset re-anchors and content shifts up.
+    /// Role-scoped anchors are macOS 15+; the all-roles anchor on 14 is close enough.
     @ViewBuilder func topAnchoredScroll() -> some View {
         if #available(macOS 15.0, *) {
             self.defaultScrollAnchor(.top, for: .sizeChanges)
@@ -161,8 +145,7 @@ extension View {
 
 // MARK: - SectionDivider
 
-/// The one canonical section separator, used across the whole panel so the
-/// divider rhythm is consistent everywhere.
+/// The one section separator used across the panel.
 struct SectionDivider: View {
     var body: some View {
         Divider()
@@ -174,8 +157,8 @@ struct SectionDivider: View {
 
 // MARK: - SectionHeader
 
-/// Secondary text that clears WCAG AA on the light popover background: system
-/// .secondary falls short there. Dark mode keeps the system color.
+/// Secondary text that clears WCAG AA on the light popover; system .secondary falls short. Dark mode keeps
+/// the system color.
 /// Measured: see docs/ui-notes.md (Color.secondaryReadable)
 extension Color {
     static let secondaryReadable = Color(nsColor: NSColor(name: nil) { appearance in
@@ -186,9 +169,8 @@ extension Color {
 }
 
 extension Color {
-    /// Group headers are dimmer than the values at the right of a row, as in the Battery
-    /// menu: measured there in dark mode, the header is about 40% white where the
-    /// secondary label is 55%. Light mode keeps secondaryReadable (not measured).
+    /// Group headers are dimmer than row values, as in the Battery menu (measured in dark mode: header about
+    /// 40% white, secondary label 55%). Light mode keeps secondaryReadable.
     static let groupHeader = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(white: 1.0, alpha: 0.40)
@@ -196,9 +178,8 @@ extension Color {
     })
 }
 
-/// A group label in the native menu-bar idiom (the "Known Networks" /
-/// "Energy Mode" captions in the Wi-Fi and Battery menus): a small semibold
-/// secondary caption sitting above a group of rows.
+/// Group label in the native menu idiom ("Known Networks", "Energy Mode"): a small semibold caption above a
+/// group of rows.
 struct SectionHeader: View {
     let title: String
     var body: some View {
@@ -223,9 +204,7 @@ struct ExpandableRow: View {
     @Binding var isExpanded: Bool
     @State private var isHovered = false
 
-    /// Resolve the label key through NSLocalizedString so Text(String) displays
-    /// the localized value (Text(_ content: String) does NOT auto-localize,
-    /// unlike Text(_ key: LocalizedStringKey)).
+    /// Resolve the key through NSLocalizedString: Text(String) does not auto-localize.
     private var localizedLabel: String {
         NSLocalizedString(label, comment: "")
     }
@@ -250,14 +229,14 @@ struct ExpandableRow: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 3)
-        // Highlight on hover only. The native Wi-Fi "Other Networks" header
-        // stays flat when expanded (just the chevron rotates), so we do too.
+        // Hover highlight only; the native "Other Networks" header stays flat when expanded (just the chevron
+        // rotates).
         .menuRowHover(isHovered)
         .contentShape(Rectangle())
         .onTapGesture {
             guard PanelOpenGuard.allowsActivation else { return }
-            // Content and window move as one: SwiftUI interpolates the layout
-            // and the panel window tracks it per frame via onGeometryChange.
+            // Content and window move as one: SwiftUI interpolates the layout, the panel window tracks it via
+            // onGeometryChange.
             withAnimation(.panelResize) {
                 isExpanded.toggle()
             }
@@ -271,8 +250,7 @@ struct ExpandableRow: View {
 
 // MARK: - UpdateRow
 
-/// Update notice styled like every other menu row (icon badge + label + hover),
-/// instead of a tinted banner, matching the native panel look.
+/// Update notice styled as a normal menu row, not a tinted banner.
 struct UpdateRow: View {
     let version: String
     let action: () -> Void
@@ -307,8 +285,8 @@ struct UpdateRow: View {
 
 // MARK: - SettingSwitchRow
 
-/// A switch row: the panel's icon row, or a plain form toggle in Advanced Settings, which
-/// has no icon chips (docs/DESIGN.md). Lets a view keep one copy of its logic for both.
+/// A switch row: the panel's icon row, or a plain toggle in Advanced Settings (no icon chips,
+/// docs/DESIGN.md).
 struct SettingSwitchRow: View {
     let inForm: Bool
     let icon: String
@@ -340,11 +318,9 @@ struct SettingSwitchRow: View {
 
 // MARK: - SupportRow
 
-/// Optional "buy me a coffee" link at the bottom of Settings, styled as a normal
-/// menu row so it's as findable as the update row. Never a popup or launch-time nag.
+/// Optional "buy me a coffee" link, styled as a normal menu row. Never a popup or launch-time nag.
 struct SupportRow: View {
-    // Owned by the parent (SettingsView) so its panel-close handler can collapse it,
-    // like every other submenu.
+    // Owned by the parent so its panel-close handler can collapse it.
     @Binding var expanded: Bool
 
     // Shared with Advanced Settings > About.
@@ -352,16 +328,14 @@ struct SupportRow: View {
     static let afdian = "https://ifdian.net/a/didriksg"
     static let github = "https://github.com/sponsors/didriksg"
 
-    /// Payment region can't be detected reliably in a sideloaded app, so the submenu
-    /// lists every link and this only orders them: mainland China needs Afdian's
-    /// WeChat/Alipay over the Stripe-based Ko-fi/GitHub checkouts.
+    /// Payment region can't be detected in a sideloaded app, so the submenu lists every link and this only
+    /// orders them: mainland China prefers Afdian (WeChat/Alipay) over Ko-fi/GitHub.
     static var prefersChinese: Bool {
         Locale.current.region?.identifier == "CN"
             || Bundle.main.preferredLocalizations.first?.hasPrefix("zh-Hans") == true
     }
 
-    /// Drop the "(Afdian)" romanization when the UI itself is Chinese (keyed on UI
-    /// language, not region).
+    /// Drop "(Afdian)" when the UI language is Chinese (not region).
     static var afdianTitle: String {
         Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
             ? "爱发电" : "爱发电 (Afdian)"
@@ -376,8 +350,7 @@ struct SupportRow: View {
                 isExpanded: $expanded
             )
 
-            // Always laid out so the curtain glides the links open with the panel spring
-            // instead of popping to full height.
+            // Always laid out so the curtain glides open with the panel spring.
             VStack(spacing: 0) {
                 if Self.prefersChinese {
                     SupportLinkRow(title: Self.afdianTitle, url: Self.afdian)
@@ -395,8 +368,7 @@ struct SupportRow: View {
     }
 }
 
-/// The last Settings row: opens the Advanced Settings window, which holds what Crisp
-/// works without (docs/DESIGN.md). An action, not a disclosure, so no chevron.
+/// Opens the Advanced Settings window (docs/DESIGN.md). An action, not a disclosure, so no chevron.
 private struct AdvancedSettingsRow: View {
     let action: () -> Void
     @State private var isHovered = false
@@ -423,9 +395,7 @@ private struct AdvancedSettingsRow: View {
     }
 }
 
-/// One external-link row inside the Support submenu: a label with the ↗ affordance
-/// that opens the platform's page in the browser. Brand names are verbatim so they
-/// are never localized or number-grouped.
+/// External-link row in the Support submenu. Brand names are verbatim: never localized or number-grouped.
 private struct SupportLinkRow: View {
     let title: String
     let url: String
@@ -462,14 +432,12 @@ private struct SupportLinkRow: View {
 
 struct SettingsView: View {
     @ObservedObject private var settings = SettingsService.shared
-    // SettingsView stays mounted across panel opens, so expansion state must be reset
-    // explicitly on close like every other section.
+    // Stays mounted across panel opens, so reset expansion state explicitly on close.
     @State private var showSupport = false
-    // The key access isn't observable, so re-read it on every open (below) or the
-    // section shows stale state after the user grants/revokes in System Settings.
+    // Key access isn't observable; re-read on every open or the section shows stale state after a grant in
+    // System Settings.
     @State private var keyAccess = BrightnessKeyService.shared.access
     @EnvironmentObject var displayManager: DisplayManager
-    /// Closes the panel and opens the Advanced Settings window (AppDelegate).
     let openAdvancedSettings: () -> Void
 
     private var physicalDisplays: [DisplayInfo] {
@@ -478,11 +446,9 @@ struct SettingsView: View {
         }
     }
 
-    /// Opt-in control for brightness-key redirection, shown only while the keys can't
-    /// work: the in-context trigger for the native trust prompt (nothing is requested
-    /// at launch). On grant the parent hides it. On macOS 27.3 the
-    /// grant takes steps in System Settings, so they show under the switch until the
-    /// keys work, and a "Choose Apps" grant gets a warning with the fix (#365).
+    /// Opt-in switch for brightness-key redirection, shown only while the keys can't work: the in-context
+    /// trigger for the trust prompt. On macOS 27.3 the grant takes steps in System Settings, shown under the
+    /// switch; a "Choose Apps" grant gets a warning (#365).
     private struct BrightnessKeysPermissionNotice: View {
         let access: KeyAccess
         // ponytail: local intent so the switch animates on tap; harmless if denied.
@@ -585,26 +551,25 @@ struct SettingsView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                // Returning from System Settings without granting: un-stick the toggle.
-                // Not on 27.3, where the steps under it are what the user comes back for.
+                // Back from System Settings without a grant: un-stick the toggle, except on 27.3, where the
+                // steps are what the user returns for.
                 if !splitPermissions && !AXIsProcessTrusted() { requesting = false }
             }
             .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidOpen)) { _ in
-                // The switch may have been turned on or off in the Keyboard tab.
+                // The switch may have been changed in the Keyboard tab.
                 if splitPermissions { requesting = BrightnessKeyService.shared.asked }
             }
         }
     }
 
     var body: some View {
-        // spacing 0: each row carries its own .vertical padding. Dividers/headers pad themselves.
+        // spacing 0: each row pads itself.
         VStack(alignment: .leading, spacing: 0) {
-            // Behavior preference, not a display feature, so it sits outside the Tools
-            // group and stays shown with no external connected (can be armed before docking).
+            // Behavior preference, not a display feature: outside the Tools group, shown with no external
+            // connected.
             AutoBrightnessView()
 
-            // Hidden unless more than one brightness slider exists, or "combined" would
-            // just duplicate the single slider.
+            // Hidden unless more than one brightness slider exists.
             if physicalDisplays.count > 1 {
                 Toggle(isOn: Binding(
                     get: { settings.showCombinedBrightness },
@@ -624,8 +589,8 @@ struct SettingsView: View {
                 .padding(.vertical, 3)
             }
 
-            // Only where the combined volume slider can appear: with the volume sliders
-            // shown and two or more externals with DDC speaker volume.
+            // Only where the combined volume slider can appear (volume sliders shown, two or more externals
+            // with DDC volume).
             if settings.showVolumeSliders,
                physicalDisplays.filter({ !$0.isBuiltin && $0.volumeSupported }).count > 1 {
                 Toggle(isOn: Binding(
@@ -646,9 +611,8 @@ struct SettingsView: View {
                 .padding(.vertical, 3)
             }
 
-            // Asks for access while the keys can't work: without it the brightness keys only
-            // reach the built-in, so the ask stays where everyone sees it. Which displays the
-            // keys adjust, once granted, is set in Advanced Settings > Keyboard.
+            // Asks while the keys can't work: without access they reach only the built-in. Which displays
+            // they adjust is set in Advanced Settings > Keyboard.
             if keyAccess != .full {
                 BrightnessKeysPermissionNotice(access: keyAccess)
             }
@@ -662,8 +626,7 @@ struct SettingsView: View {
                 .foregroundColor(.secondaryReadable)
                 .padding(.horizontal, 12)
 
-            // Tucked next to the version stamp where "about" info lives; no popup, no
-            // launch nag, every feature stays free.
+            // Tucked next to the version stamp; no popup, no launch nag.
             SupportRow(expanded: $showSupport)
         }
         .padding(.vertical, 6)
@@ -671,8 +634,7 @@ struct SettingsView: View {
             keyAccess = BrightnessKeyService.shared.access  // see keyAccess's declaration above
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            // Also refresh on reactivate, so the notice goes away after a grant without
-            // closing and reopening the panel.
+            // Also refresh on reactivate, so the notice goes away after a grant.
             keyAccess = BrightnessKeyService.shared.access
         }
         .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidClose)) { _ in
@@ -714,16 +676,14 @@ struct DisplayRowView: View {
         }
     }
 
-    /// The size, plus "HiDPI" when it is on and the size also has a 1x mode
-    /// (#369); the same twin rule as the HiDPI shortcut, so the two agree. Off
-    /// gets no word: the 1x mode is often the display's native one.
+    /// The size, plus "HiDPI" when on and the size also has a 1x mode (#369; same twin rule as the HiDPI
+    /// shortcut). Off gets no word: the 1x mode is often native.
     private static func subtitle(_ mode: DisplayMode, in modes: [DisplayMode]) -> String {
         guard mode.isHiDPI, HotkeyService.hiDPITwin(of: mode, in: modes) != nil else { return mode.resolutionString }
         return String(localized: "\(mode.resolutionString) HiDPI")
     }
 
     private var row: some View {
-        // Native Display panel style: bold name, gray subtitle, chevron, no icon chip.
         HStack {
             VStack(alignment: .leading, spacing: 1) {
                 Text(display.name)
@@ -739,10 +699,8 @@ struct DisplayRowView: View {
             }
             Spacer()
             if showsSwitch {
-                // Holds the space; the live switch is the overlay below.
                 connectionSwitch.hidden()
             } else {
-                // The switch takes the chevron's place at the edge, as in the Wi-Fi menu header.
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .regular))
                     .foregroundColor(.secondary)
@@ -752,8 +710,7 @@ struct DisplayRowView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 4)
-        // Keep .contentShape after the padding, so the clickable area matches the full
-        // padded row like the hover highlight: before the padding, the highlighted edge does not click.
+        // .contentShape after the padding, so the clickable area matches the highlight.
         .contentShape(Rectangle())
         .onTapGesture {
             guard PanelOpenGuard.allowsActivation else { return }
@@ -782,7 +739,7 @@ struct DisplayRowView: View {
         .accessibilityLabel(Text(verbatim: String(localized: "Display: \(display.name)") + "\(display.isMain ? NSLocalizedString(", main display", comment: "") : "")\(isExpanded ? NSLocalizedString(", expanded", comment: "") : NSLocalizedString(", collapsed", comment: ""))"))
         .accessibilityHint("Click to expand the control panel")
         .accessibilityAddTraits(.isButton)
-        // Laid over the row so the row's tap and VoiceOver label do not reach the switch.
+        // Laid over the row so the row's tap and VoiceOver label don't reach the switch.
         .overlay(alignment: .trailing) {
             if showsSwitch { connectionSwitch.padding(.trailing, 14) }
         }

@@ -1,26 +1,21 @@
 import SwiftUI
 
-/// The banner's content on macOS 27.2 and later, where the system HUD dropped
-/// the label and the end glyphs for one glyph and a bar of 16 segments.
+/// Banner content on macOS 27.2+, where the system HUD dropped the label and end glyphs for one glyph and a
+/// 16-segment bar.
 /// Measured: see docs/osd-notes.md (macOS 27.2 capsule shape and content).
 @available(macOS 26.0, *)
 struct OSDSegmentedBannerView: View {
     @ObservedObject var model: OSDBannerModel
 
-    /// Where the glyph's box and the bar start, from the capsule's left edge.
     private static let glyphLeading: CGFloat = 16.25
     private static let barLeading: CGFloat = 62.5
-    /// The suns are centred here; the speakers align on their leading edge so
-    /// the speaker stays put as its waves come and go.
+    /// Suns are centred; speakers align on their leading edge so the speaker stays put as waves come and go.
     private static let sunCentre: CGFloat = 36.25
-    /// Glyph and bar sit a quarter point above the capsule's middle row.
     private static let rowOffset: CGFloat = -0.25
-    /// The empty segments' lift: 28 levels added over any backdrop.
     private static let emptyLift = 28.0 / 255
 
-    /// Drawn at the capsule's final size and scaled with it, as the system's
-    /// content shrinks with its capsule on the exit; laid out again at each
-    /// size instead, the fixed bar slides into the capsule's right end.
+    /// Drawn at the capsule's final size and scaled with it, as the system's content shrinks on exit; laid
+    /// out at each size, the fixed bar slides into the right end.
     var body: some View {
         GeometryReader { geometry in
             row
@@ -32,10 +27,8 @@ struct OSDSegmentedBannerView: View {
 
     private var row: some View {
         HStack(spacing: 0) {
-            // The glyphs differ in size, so a level change inside an animation
-            // (the fill's slide, a slider drag) slid the new one in from the
-            // old one's place; the system swaps them in place. The bounce is
-            // its own effect and still runs.
+            // Glyphs differ in size, so a level change inside an animation slid the new one in from the old
+            // one's place; the system swaps in place. The bounce is its own effect and still runs.
             glyph
                 .transaction { $0.animation = nil }
                 .frame(width: Self.barLeading, alignment: .leading)
@@ -105,7 +98,6 @@ extension OSDImage {
     }
 }
 
-/// The 16 segments, round only at the bar's two outer ends.
 private struct SegmentsShape: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()

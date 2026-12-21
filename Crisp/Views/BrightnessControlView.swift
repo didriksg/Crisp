@@ -1,18 +1,15 @@
 import SwiftUI
 
-// The Brightness Control row of an external monitor in Advanced Settings > Displays: how its
-// brightness is done, Hardware (the backlight over DDC) or Software (the gamma table). Some
-// monitors ack brightness writes and ignore them, or stop answering after some writes, and no
-// probe can tell, so the choice is the user's, saved per display (docs/brightness-notes.md).
-// The row shows Software also when Crisp fell back by itself; Keep saves that, and Hardware
-// tries the monitor again. What it shows is decided in BrightnessControlRoute.
+// Brightness Control row in Advanced Settings > Displays: Hardware (DDC backlight) or Software (gamma table).
+// Some monitors ack writes and ignore them, or stop answering, and no probe can tell, so the user chooses,
+// saved per display (docs/brightness-notes.md). Shows Software also when Crisp fell back itself; Keep saves
+// that, Hardware retries. See BrightnessControlRoute.
 
 struct BrightnessControlPicker: View {
     @ObservedObject var display: DisplayInfo
     @State private var routeChanges = 0
 
     var body: some View {
-        // Read so a route change that publishes nothing on the display redraws the row.
         _ = routeChanges
         let row = BrightnessService.shared.brightnessControlRow(for: display)
         return Group {

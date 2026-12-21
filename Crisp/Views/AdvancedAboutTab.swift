@@ -2,8 +2,8 @@ import AppKit
 import OSLog
 import SwiftUI
 
-/// Advanced Settings > About: what Crisp is, its version, an update check, a debug report
-/// for bug reports, and the donation links (the panel's Support Crisp row has the same).
+/// Advanced Settings > About: version, update check, debug report, and the donation links (the panel's
+/// Support row has the same).
 struct AdvancedAboutTab: View {
     @EnvironmentObject var displayManager: DisplayManager
     @State private var copying = false
@@ -100,7 +100,6 @@ struct AdvancedAboutTab: View {
     }
 }
 
-/// Gathers the facts for `DebugReport`.
 private enum DebugInfo {
     @MainActor
     static func display(_ display: DisplayInfo) -> DebugReport.Display {
@@ -124,11 +123,9 @@ private enum DebugInfo {
         return String(bytes: buffer.prefix { $0 != 0 }, encoding: .utf8)
     }
 
-    /// Crisp's log lines from the last 30 minutes, the window the bug template's
-    /// `log show --last 30m` uses, and the same lines: every run in that window (so a
-    /// freeze or crash that ended in a relaunch is in it), info lines from this run only
-    /// (macOS never saves info lines). The full store needs an admin user; anyone else
-    /// gets this run alone, and `allRuns` says which.
+    /// Crisp's log lines from the last 30 minutes, as the bug template's `log show --last 30m`: every run in
+    /// the window, info lines from this run only (macOS never saves info lines). The full store needs an
+    /// admin user; `allRuns` says which.
     static func recentLog() -> (lines: [String], allRuns: Bool) {
         let local = try? OSLogStore.local()
         guard let store = local ?? (try? OSLogStore(scope: .currentProcessIdentifier)),
@@ -145,7 +142,6 @@ private enum DebugInfo {
 }
 
 private extension View {
-    /// The pointing hand over a link, as the panel's link rows show it.
     func handCursor() -> some View {
         onHover { hovering in
             if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }

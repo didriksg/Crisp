@@ -1,9 +1,8 @@
 import SwiftUI
 import CoreGraphics
 
-// DisplayServices private framework, the macOS "Automatically adjust brightness"
-// (ambient light compensation) setting, same dlopen already used by BrightnessService.
-// See supported() below for what counts as unsupported.
+// macOS "Automatically adjust brightness" through the DisplayServices private framework (same dlopen as
+// BrightnessService); see supported().
 private let _DSAmbientEnabled: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<UInt8>) -> Int32)? = {
     guard let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
           let sym = dlsym(h, "DisplayServicesAmbientLightCompensationEnabled") else { return nil }
@@ -16,9 +15,8 @@ private let _DSAmbientSet: (@convention(c) (CGDirectDisplayID, UInt8) -> Int32)?
 }()
 
 enum SystemAutoBrightness {
-    /// Supported only where the OS ambient-light auto-brightness applies (built-in and
-    /// ALS-equipped panels like Studio Display). The getter returns 0 there and an error
-    /// on sensor-less externals, so its success IS the support check, no model guessing.
+    /// Supported only where the OS ambient-light setting applies (built-in, ALS panels like Studio Display):
+    /// the getter returns 0 there and an error on sensor-less externals, so success IS the check.
     static func supported(_ id: CGDirectDisplayID) -> Bool {
         guard let get = _DSAmbientEnabled else { return false }
         var on: UInt8 = 0
@@ -34,21 +32,20 @@ enum SystemAutoBrightness {
     }
 }
 
-/// Toggle for macOS "Automatically adjust brightness" (ambient light) on this display.
-/// In Advanced Settings only (set once), under the display it adjusts, as System
-/// Settings places it. Absent on sensor-less externals (see supported()).
+/// Toggle for macOS "Automatically adjust brightness" in Advanced Settings, under its display as in System
+/// Settings. Absent on sensor-less externals.
 struct SystemAutoBrightnessView: View {
     @ObservedObject var display: DisplayInfo
     @State private var isOn = false
 
-    // Read the live OS value on appear and whenever Crisp comes to the front: the user
-    // can flip this in System Settings while the window stays open.
+    // Read the live value on appear and when Crisp comes to the front: the user can flip it in System
+    // Settings.
     private func sync() { isOn = SystemAutoBrightness.isEnabled(display.displayID) }
 
     var body: some View {
         if SystemAutoBrightness.supported(display.displayID) {
-            // Custom binding so a programmatic sync() only moves the switch; the
-            // setter writes to the OS solely on real user interaction.
+            // Custom binding so a programmatic sync() only moves the switch; the setter writes to the OS on
+            // user interaction only.
             Toggle("Automatically adjust brightness", isOn: Binding(
                 get: { isOn },
                 set: { newValue in

@@ -4,26 +4,20 @@ import os.log
 /// Same category as HotkeyService so one log stream shows the whole chain.
 private let recorderLog = Logger(subsystem: "com.crisp.app", category: "hotkey")
 
-/// One record-in-place shortcut row, shared by Settings > Shortcuts and the
-/// preset form (issue #61). Tapping toggles recording; a local keyDown
-/// monitor captures the next valid combo, Esc cancels. All registered hotkeys
-/// are suspended while recording so bound combos can be re-captured. Commit
-/// semantics live in the binding: Settings commits immediately, the preset
-/// form holds the value in @State until Save.
+/// Record-in-place shortcut row for Settings and the preset form (#61). Tapping toggles recording; a local
+/// keyDown monitor captures the next valid combo, Esc cancels. All hotkeys are suspended while recording.
+/// Settings commits at once; the preset form holds the value until Save.
 struct ShortcutRecorderRow: View {
     let label: String
     @Binding var shortcut: KeyboardShortcut?
-    /// Extra leading inset so the row aligns under a section's icon chip.
     var leadingInset: CGFloat = 0
-    /// The panel's row inset; 0 in a Settings form, which insets its rows itself.
     var horizontalPadding: CGFloat = 12
     /// False in the Advanced Settings window, where a panel close must not cancel a recording.
     var stopsOnPanelClose = true
     @State private var isRecording = false
     @State private var monitor: Any? = nil
     @State private var isHovered = false
-    /// Identity for the takeover notification, so this row can ignore its own
-    /// post (see startRecording).
+    /// Identity for the takeover notification, so this row ignores its own post (see startRecording).
     @State private var rowID = UUID()
 
     var body: some View {
@@ -70,9 +64,8 @@ struct ShortcutRecorderRow: View {
             if stopsOnPanelClose { stopRecording() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .crispStopShortcutRecording)) { note in
-            // The preset form is committing/closing (nil object), or another row
-            // is taking over. Skip our own takeover post (see startRecording):
-            // SwiftUI can deliver it back to us after the monitor is installed.
+            // The preset form is committing or closing (nil object), or another row is taking over. Skip our
+            // own takeover post: SwiftUI can deliver it back after the monitor is installed.
             if note.object as? UUID != rowID { stopRecording() }
         }
         // The preset form unmounts on Save/Cancel; don't leak the monitor.
@@ -81,12 +74,10 @@ struct ShortcutRecorderRow: View {
 
     private func startRecording() {
         guard monitor == nil else { return }
-        // Only one recording at a time: stop any other mid-recording row first.
-        // Tagged with our own id, or SwiftUI delivering it back to us after this
-        // function returns would cancel the recording we just started.
+        // One recording at a time: stop any other first, tagged with our id, or SwiftUI delivering it back
+        // would cancel this recording.
         NotificationCenter.default.post(name: .crispStopShortcutRecording, object: rowID)
         isRecording = true
-        // Free every bound combo so any of them can be re-recorded here.
         HotkeyService.shared.beginSuspension()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             recorderLog.info("recorder keyDown: code \(event.keyCode)")
@@ -96,7 +87,6 @@ struct ShortcutRecorderRow: View {
             }
             let label = KeyboardShortcut.keyLabel(
                 keyCode: event.keyCode, characters: event.charactersIgnoringModifiers)
-            // nil = no ⌘⌥⌃ anchor yet (typing, not a shortcut): swallow, keep listening.
             if let recorded = KeyboardShortcut(
                 keyCode: event.keyCode, nsModifierFlags: event.modifierFlags.rawValue,
                 keyLabel: label) {

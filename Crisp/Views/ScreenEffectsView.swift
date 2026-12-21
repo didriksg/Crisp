@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Night Shift / True Tone quick toggles (system-level, via CoreBrightnessService).
-/// Circular button + label below, modeled on the Dark Mode / Night Shift / True Tone row in the macOS 26 system displays panel.
+/// Night Shift / True Tone quick toggles (via CoreBrightnessService), modeled on the macOS 26 system displays
+/// panel row.
 struct ScreenEffectsView: View {
     @ObservedObject private var effects = CoreBrightnessService.shared
 
@@ -48,19 +48,15 @@ struct ScreenEffectsView: View {
     }
 }
 
-/// No press feedback: the dark mode crossfade snapshot freezes anything else
-/// mid-flight (reads as a stuck button), and transaction tampering would also
-/// strip the panel's layout spring, making the row jump instead of riding
-/// section expansions.
+/// No press feedback: the dark mode crossfade snapshot freezes anything else mid-flight (a stuck button), and
+/// transaction tampering would strip the panel's layout spring.
 private struct InstantPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
     }
 }
 
-/// Same circular toggle style as the system panel: off is a translucent dark
-/// circle, on is the effect's own tint (white/orange/blue for Dark Mode/Night
-/// Shift/True Tone).
+/// Circular toggle like the system panel: off is a translucent dark circle, on is the effect's tint.
 private struct EffectCircleButton: View {
     let glyph: EffectGlyph
     let label: String
@@ -69,8 +65,7 @@ private struct EffectCircleButton: View {
     var onIcon: Color = .black
     let action: () -> Void
 
-    /// Resolve the label key through NSLocalizedString; Text(String) does not
-    /// auto-localize unlike Text(LocalizedStringKey).
+    /// Resolve the key through NSLocalizedString; Text(String) does not auto-localize.
     private var localizedLabel: String {
         NSLocalizedString(label, comment: "")
     }
@@ -104,10 +99,8 @@ private struct EffectCircleButton: View {
 }
 
 // MARK: - Effect glyphs
-//
-// Dark Mode uses the public SF Symbol `circle.lefthalf.filled`. Night Shift and True
-// Tone have no public symbol, so they are hand-drawn (sun-with-moon, sun-with-stripes)
-// as original vector shapes rather than reproductions of Apple's private glyphs.
+// Dark Mode uses the public `circle.lefthalf.filled`; Night Shift and True Tone have no public symbol, so
+// they are hand-drawn originals.
 
 enum EffectGlyph { case darkMode, nightShift, trueTone }
 
@@ -131,8 +124,7 @@ private struct EffectGlyphView: View {
     }
 }
 
-/// Eight short rounded rays around the center, the shared base of the Night Shift
-/// and True Tone glyphs.
+/// Eight short rounded rays, the base of the Night Shift and True Tone glyphs.
 private struct SunRaysGlyph: View {
     let color: Color
     var body: some View {
@@ -149,7 +141,6 @@ private struct SunRaysGlyph: View {
     }
 }
 
-/// Crescent moon (a disc with an offset disc erased), the Night Shift center.
 private struct CrescentGlyph: View {
     let color: Color
     var body: some View {
@@ -167,7 +158,6 @@ private struct CrescentGlyph: View {
     }
 }
 
-/// Disc crossed by horizontal gaps (a striped circle), the True Tone center.
 private struct StripedDiscGlyph: View {
     let color: Color
     var body: some View {
