@@ -77,14 +77,7 @@ final class AutoBrightnessService: ObservableObject, @unchecked Sendable {
 
     /// 0.0-1.0, nil without a built-in. Safe off the main thread.
     nonisolated func readBuiltinBrightness() -> Double? {
-        var displayCount: UInt32 = 0
-        CGGetActiveDisplayList(0, nil, &displayCount)
-        guard displayCount > 0 else { return nil }
-
-        var displays = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-        CGGetActiveDisplayList(displayCount, &displays, &displayCount)
-
-        guard let builtinID = displays.first(where: { CGDisplayIsBuiltin($0) != 0 }) else {
+        guard let builtinID = CGHelpers.activeDisplays().first(where: { CGDisplayIsBuiltin($0) != 0 }) else {
             return nil
         }
 

@@ -410,10 +410,7 @@ enum DesktopWallpaper {
     private static var cache: [URL: NSImage] = [:]
 
     static func image(for displayID: CGDirectDisplayID, maxPixel: Int = 400) async -> NSImage? {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        guard let screen = NSScreen.screens.first(where: {
-            ($0.deviceDescription[key] as? NSNumber)?.uint32Value == displayID
-        }), let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
+        guard let screen = NSScreen.screen(for: displayID), let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
             return nil
         }
         if let cached = cache[url] { return cached }
@@ -449,10 +446,7 @@ enum DisplayIdentifierOverlay {
 
     static func show(for displayID: CGDirectDisplayID) {
         guard shownID != displayID else { return }
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        guard let screen = NSScreen.screens.first(where: {
-            ($0.deviceDescription[key] as? NSNumber)?.uint32Value == displayID
-        }) else { hide(); return }
+        guard let screen = NSScreen.screen(for: displayID) else { hide(); return }
         shownID = displayID
         let w = window ?? makeWindow()
         window = w

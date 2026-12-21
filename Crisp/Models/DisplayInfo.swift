@@ -39,14 +39,7 @@ class DisplayInfo: ObservableObject, Identifiable {
     @Published var nominalMaxNits: Double?
 
     var displayUUID: String {
-        Self.cgDisplayUUID(displayID) ?? "v\(vendorNumber)-m\(modelNumber)-s\(serialNumber)"
-    }
-
-    /// nil while offline. Static because init needs it before `self` is fully formed.
-    static func cgDisplayUUID(_ displayID: CGDirectDisplayID) -> String? {
-        guard let cfUUID = CGDisplayCreateUUIDFromDisplayID(displayID),
-              let uuidStr = CFUUIDCreateString(nil, cfUUID.takeRetainedValue()) else { return nil }
-        return uuidStr as String
+        CGHelpers.uuidString(for: displayID) ?? "v\(vendorNumber)-m\(modelNumber)-s\(serialNumber)"
     }
 
     /// The highest non-HiDPI resolution, in CG's rotated space (portrait on a 90/270 display, like
@@ -83,7 +76,7 @@ class DisplayInfo: ObservableObject, Identifiable {
         // Seed from the last brightness seen: a reconnect or displayID reshuffle must not park the
         // slider on a fictional 50 that the next click would write; BrightnessService corrects it once
         // DDC lands.
-        let seed = Self.cgDisplayUUID(displayID).flatMap {
+        let seed = CGHelpers.uuidString(for: displayID).flatMap {
             SettingsService.shared.brightness(forDisplayUUID: $0)
         }
         self.brightness = seed ?? 50.0

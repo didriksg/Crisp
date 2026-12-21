@@ -154,11 +154,7 @@ final class InputSwitchService: ObservableObject {
     // MARK: - Private
 
     private static func onlineDisplayID(uuid: String) -> CGDirectDisplayID? {
-        var count: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &count)
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetOnlineDisplayList(count, &ids, &count)
-        return ids.prefix(Int(count)).first { DisplayInfo.cgDisplayUUID($0) == uuid }
+        CGHelpers.onlineDisplays().first { CGHelpers.uuidString(for: $0) == uuid }
     }
 
     private func saveMacInput() {

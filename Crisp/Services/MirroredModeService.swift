@@ -163,12 +163,7 @@ final class MirroredModeService: ObservableObject {
     /// Frees a display left mirroring a stray mirror virtual (a crashed session's); unmirrors, we hold no
     /// object.
     func recoverStrandedMirrors() {
-        var count: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &count)
-        guard count > 0 else { return }
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetOnlineDisplayList(count, &ids, &count)
-        for id in ids where CGDisplayVendorNumber(id) == VirtualDisplayService.crispVirtualVendorID
+        for id in CGHelpers.onlineDisplays() where CGDisplayVendorNumber(id) == VirtualDisplayService.crispVirtualVendorID
             && CGDisplaySerialNumber(id) == Self.mirrorSerialMarker
             && !active.values.contains(where: { $0.displayID == id }) {
             guard let target = MirrorService.shared.mirrorTargets(of: id) else { continue }
@@ -299,11 +294,7 @@ final class MirroredModeService: ObservableObject {
     }
 
     private func waitForDisplayOffline(_ displayID: CGDirectDisplayID) async {
-        var count: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &count)
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetOnlineDisplayList(count, &ids, &count)
-        guard ids.contains(displayID) else { return }
+        guard CGHelpers.onlineDisplays().contains(displayID) else { return }
         await ReconfigEvents.shared.next(for: displayID, matching: .removeFlag, timeout: 1.5)
     }
 }

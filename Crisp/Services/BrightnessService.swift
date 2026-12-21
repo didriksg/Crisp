@@ -2,7 +2,6 @@ import Foundation
 import IOKit
 import IOKit.graphics
 import CoreGraphics
-// For CGDisplayCreateUUIDFromDisplayID (ApplicationServices, not CoreGraphics).
 import AppKit
 import os.log
 
@@ -117,7 +116,7 @@ final class BrightnessService: @unchecked Sendable {
 
     /// UUID-keyed like GammaPersistenceKey (#32): a raw ID could hand this dimming factor to another display.
     private func softBrightnessKey(for displayID: CGDirectDisplayID) -> String {
-        if let uuid = Self.displayUUIDString(for: displayID) {
+        if let uuid = CGHelpers.uuidString(for: displayID) {
             return "crisp.softBrightness.uuid.\(uuid)"
         }
         // UUID lookup failed (display just went offline): legacy raw-ID key.
@@ -126,13 +125,6 @@ final class BrightnessService: @unchecked Sendable {
 
     private static func legacySoftBrightnessKey(for displayID: CGDirectDisplayID) -> String {
         "crisp.softBrightness_\(displayID)"
-    }
-
-    /// Same primary path as DisplayInfo.displayUUID (CG UUID of an online
-    /// display), so both produce identical key strings.
-    private static func displayUUIDString(for displayID: CGDirectDisplayID) -> String? {
-        guard let cfUUID = CGDisplayCreateUUIDFromDisplayID(displayID) else { return nil }
-        return CFUUIDCreateString(nil, cfUUID.takeRetainedValue()) as String?
     }
 
     /// Moves legacy displayID-keyed factors onto the UUID key. Same rules as
@@ -822,14 +814,7 @@ final class BrightnessService: @unchecked Sendable {
 
     /// Non-retained port: the caller does not release.
     private func builtinIOService() -> io_service_t? {
-        var displayCount: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &displayCount)
-        var displayIDs = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-        CGGetOnlineDisplayList(displayCount, &displayIDs, &displayCount)
-
-        guard let builtinID = (0..<Int(displayCount))
-            .map({ displayIDs[$0] })
-            .first(where: { CGDisplayIsBuiltin($0) != 0 }) else {
+        guard let builtinID = CGHelpers.onlineDisplays().first(where: { CGDisplayIsBuiltin($0) != 0 }) else {
             return nil
         }
 
@@ -842,11 +827,7 @@ final class BrightnessService: @unchecked Sendable {
     }
 
     private func builtinDisplayID() -> CGDirectDisplayID? {
-        var displayCount: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &displayCount)
-        var displayIDs = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-        CGGetOnlineDisplayList(displayCount, &displayIDs, &displayCount)
-        return (0..<Int(displayCount)).map { displayIDs[$0] }.first { CGDisplayIsBuiltin($0) != 0 }
+        CGHelpers.onlineDisplays().first { CGDisplayIsBuiltin($0) != 0 }
     }
 
     private func getInternalBrightness() -> Double? {
@@ -869,19 +850,11 @@ final class BrightnessService: @unchecked Sendable {
         }
 
         // Fallback: iterate IODisplayConnect, excluding known external ports.
-        var displayCount: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &displayCount)
-        var displayIDs = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-        CGGetOnlineDisplayList(displayCount, &displayIDs, &displayCount)
-
         var externalPorts = Set<io_service_t>()
-        for i in 0..<Int(displayCount) {
-            let id = displayIDs[i]
-            if CGDisplayIsBuiltin(id) == 0 {
-                let port = CGDisplayIOServicePort(id)
-                if port != MACH_PORT_NULL && port != 0 {
-                    externalPorts.insert(port)
-                }
+        for id in CGHelpers.onlineDisplays() where CGDisplayIsBuiltin(id) == 0 {
+            let port = CGDisplayIOServicePort(id)
+            if port != MACH_PORT_NULL && port != 0 {
+                externalPorts.insert(port)
             }
         }
 
@@ -925,19 +898,11 @@ final class BrightnessService: @unchecked Sendable {
         }
 
         // Fallback: iterate IODisplayConnect, skipping known external ports
-        var displayCount: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &displayCount)
-        var displayIDs = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-        CGGetOnlineDisplayList(displayCount, &displayIDs, &displayCount)
-
         var externalPorts = Set<io_service_t>()
-        for i in 0..<Int(displayCount) {
-            let id = displayIDs[i]
-            if CGDisplayIsBuiltin(id) == 0 {
-                let port = CGDisplayIOServicePort(id)
-                if port != MACH_PORT_NULL && port != 0 {
-                    externalPorts.insert(port)
-                }
+        for id in CGHelpers.onlineDisplays() where CGDisplayIsBuiltin(id) == 0 {
+            let port = CGDisplayIOServicePort(id)
+            if port != MACH_PORT_NULL && port != 0 {
+                externalPorts.insert(port)
             }
         }
 
@@ -974,7 +939,7 @@ extension BrightnessService {
     /// The user's Software choice, or DDC turned off for the display (#346).
     private func isSoftwareForced(displayID: CGDirectDisplayID) -> Bool {
         if DDCService.isOff(displayID) { return true }
-        guard let uuid = Self.displayUUIDString(for: displayID) else { return false }
+        guard let uuid = CGHelpers.uuidString(for: displayID) else { return false }
         return ddcAvailableLock.withLock { forcedSoftwareUUIDs.contains(uuid) }
     }
 

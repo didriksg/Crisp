@@ -151,13 +151,10 @@ class DisplayManager: ObservableObject {
         DDCService.shared.invalidateAllChannelMappings()
         VolumeService.shared.forgetAudioOutputTies()
 
-        var displayCount: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &displayCount)
-        var displayIDs = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-        CGGetOnlineDisplayList(displayCount, &displayIDs, &displayCount)
+        let displayIDs = CGHelpers.onlineDisplays()
 
         let currentIDs = Set(displays.map { $0.displayID })
-        let newIDSet = Set((0..<Int(displayCount)).map { displayIDs[$0] })
+        let newIDSet = Set(displayIDs)
         invalidateDDCTopologyForChangedChannels(online: newIDSet)
 
         let removedIDs = currentIDs.subtracting(newIDSet)
@@ -177,8 +174,7 @@ class DisplayManager: ObservableObject {
         var updatedDisplays: [DisplayInfo] = []
         var addedDisplays: [DisplayInfo] = []
 
-        for i in 0..<Int(displayCount) {
-            let id = displayIDs[i]
+        for id in displayIDs {
             // A mirror virtual (#65) is a rendering trick, not a display: keep it out entirely.
             if MirroredModeService.isMirrorVirtual(id) { continue }
             if let existing = existingByID[id] {

@@ -1,6 +1,5 @@
 import Foundation
 import CoreGraphics
-import ColorSync
 import IOKit
 import IOKit.i2c
 import IOKit.graphics
@@ -72,13 +71,7 @@ final class DDCService: @unchecked Sendable {
 
     /// See docs/ddc-notes.md (AVService pairing) for the matching order.
     private func buildAVServiceMapByProximity() -> (map: [CGDirectDisplayID: IOAVService], ordered: [IOAVService]) {
-        var displayCount: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &displayCount)
-        var displayIDs = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-        CGGetOnlineDisplayList(displayCount, &displayIDs, &displayCount)
-        let externalIDs = (0..<Int(displayCount))
-            .map { displayIDs[$0] }
-            .filter { CGDisplayIsBuiltin($0) == 0 }
+        let externalIDs = CGHelpers.onlineDisplays().filter { CGDisplayIsBuiltin($0) == 0 }
         guard !externalIDs.isEmpty else { return ([:], []) }
 
         let root = IORegistryGetRootEntry(kIOMainPortDefault)
@@ -847,8 +840,7 @@ extension DDCService {
 
     static func isOff(_ displayID: CGDirectDisplayID) -> Bool {
         guard let off = UserDefaults.standard.stringArray(forKey: offKey), !off.isEmpty,
-              let cfUUID = CGDisplayCreateUUIDFromDisplayID(displayID),
-              let uuid = CFUUIDCreateString(nil, cfUUID.takeRetainedValue()) as String? else { return false }
+              let uuid = CGHelpers.uuidString(for: displayID) else { return false }
         return off.contains(uuid)
     }
 

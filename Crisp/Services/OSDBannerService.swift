@@ -382,7 +382,7 @@ final class OSDBannerService {
     }
 
     private static func displayID(of screen: NSScreen) -> CGDirectDisplayID? {
-        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+        screen.displayIDIfKnown
     }
 
     /// Filters are baked in when the layers are made, so panels are rebuilt on the first banner after

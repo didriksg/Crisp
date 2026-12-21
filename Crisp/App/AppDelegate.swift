@@ -710,11 +710,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// `preferOrigin` re-anchors there once it is back online.
     private var panelOriginDisplayUUID: String?
 
-    private func displayUUID(for displayID: CGDirectDisplayID) -> String? {
-        guard let cfUUID = CGDisplayCreateUUIDFromDisplayID(displayID) else { return nil }
-        return CFUUIDCreateString(nil, cfUUID.takeRetainedValue()) as String
-    }
-
     private func positionPanel(_ p: MenuPanel, preferOrigin: Bool = false) {
         guard let btnWindow = statusItem?.button?.window else { return }
         let btnFrame = btnWindow.frame
@@ -731,7 +726,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // After a reconnect storm prefer the display the panel opened on, or the screen of a press on the
         // item. The menu bar mirrors across displays: mirror the item's offset from the right edge.
         let target = preferOrigin
-            ? NSScreen.screens.first { displayUUID(for: $0.displayID) == panelOriginDisplayUUID }
+            ? NSScreen.screens.first { CGHelpers.uuidString(for: $0.displayID) == panelOriginDisplayUUID }
             : Self.pressedScreen
         if let origin = target, let bs = btnScreen, origin != bs {
             screen = origin
@@ -766,7 +761,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         canvas.retargetLinkIfNeeded()
         canvas.wakeSpring()
         rebuildBlocksIfNeeded()
-        panelOriginDisplayUUID = displayManager.activePanelDisplayID.flatMap { displayUUID(for: $0) }
+        panelOriginDisplayUUID = displayManager.activePanelDisplayID.flatMap { CGHelpers.uuidString(for: $0) }
 
         // Re-applies appearance-tied rim/shadow before becoming visible: colors
         // are otherwise only refreshed on a flight, so first open or a mode
@@ -1096,7 +1091,7 @@ extension AppDelegate {
     /// resets them only once its fade ends.
     func collapseIfOtherScreen() {
         guard let last = panelOriginDisplayUUID,
-              last != displayManager.activePanelDisplayID.flatMap({ displayUUID(for: $0) }) else { return }
+              last != displayManager.activePanelDisplayID.flatMap({ CGHelpers.uuidString(for: $0) }) else { return }
         sectionState.collapseAll()
         NotificationCenter.default.post(name: .crispPanelDidClose, object: nil)
     }
