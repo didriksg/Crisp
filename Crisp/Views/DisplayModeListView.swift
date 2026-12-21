@@ -280,9 +280,7 @@ final class DisplayModeController: ObservableObject {
         // Measured: see docs/ui-notes.md (DisplayModeListView: beyond-cap synthetic stops)
         if smoothModesPresent {
             ladder += MirroredModeService.beyondCapStops(for: display)
-                .map { DisplayMode(id: -Int32($0.width), width: $0.width, height: $0.height,
-                                   pixelWidth: $0.width * 2, pixelHeight: $0.height * 2,
-                                   refreshRate: 0, isHiDPI: true, isNative: false) }
+                .map { MirroredModeService.stopMode(width: $0.width, height: $0.height) }
         }
         return ladder.sorted { $0.width == $1.width ? $0.height < $1.height : $0.width < $1.width }
     }

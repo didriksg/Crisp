@@ -331,7 +331,7 @@ class DisplayManager: ObservableObject {
                 let newMode = await Task.detached(priority: .userInitiated) {
                     DisplayMode.currentMode(for: display.displayID)
                 }.value
-                display.currentDisplayMode = newMode
+                display.currentDisplayMode = MirroredModeService.shared.stopMode(for: display.displayID) ?? newMode
             }
         }
     }
