@@ -263,8 +263,9 @@ final class PhysicalDisplayToggleService: ObservableObject {
             uuid: display.displayUUID,
             displayID: displayID,
             name: display.name,
-            width: display.pixelWidth,
-            height: display.pixelHeight,
+            // The size the panel row shows now; pixelWidth is from when the entry was built.
+            width: display.currentDisplayMode?.width ?? display.pixelWidth,
+            height: display.currentDisplayMode?.height ?? display.pixelHeight,
             isBuiltin: display.isBuiltin,
             returnInput: returnInput,
             companions: companions
