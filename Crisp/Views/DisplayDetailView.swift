@@ -118,7 +118,6 @@ struct ImageBodyBlock: View {
     }
 }
 
-/// The plain rows below the dropdown sections.
 /// The detail rows come in groups, each opened by a divider and a header, the way the
 /// Battery and Wi-Fi menus group theirs: Picture, Color, Brightness, Connection.
 struct GroupHeaderBlock: View {

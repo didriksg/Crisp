@@ -57,7 +57,7 @@ enum CombinedBrightnessMath {
     /// Forced-software counterpart of `targetBrightness`: the whole range goes
     /// through the gamma table, whose linear factors the panel curves into
     /// luminance ∝ factor², so the percent for a desired luminance fraction is
-    /// its square root — the DDC-linear mapping leaves such a display far
+    /// its square root; the DDC-linear mapping leaves such a display far
     /// darker than the combined handle asks for. Without nits metadata the
     /// square root stays on a 1:1 scale (the curve belongs to the route, not
     /// to the metadata).

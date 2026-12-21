@@ -38,7 +38,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Whether the OSD banner is asking for the menu bar item to be lit. The
     /// open panel asks for the same light, so both are read together.
     private var bannerLightsStatusItem = false
-    /// Drives the menu-bar Keep Awake indicator (keep-awake indicator).
+    /// Drives the menu-bar Keep Awake indicator.
     private var keepAwakeCancellable: AnyCancellable?
     private var keepAwakeBadge: NSView?
     private var keepAwakeItem: KeepAwakeStatusItem?
@@ -90,7 +90,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         // Route brightness keys to the display under the cursor, but only if
         // Accessibility is already granted: creating the tap surfaces the OS
-        // prompt. New users opt in via the Brightness Keys toggle. (jv1b)
+        // prompt. New users opt in via the Brightness Keys toggle.
         // trustedSinceLaunch also makes the service here, so its launch read is at launch.
         if BrightnessKeyService.shared.trustedSinceLaunch {
             BrightnessKeyService.shared.start()
@@ -266,7 +266,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Drop EDR overlays and restore SDR on externals Crisp switched to HDR,
         // so no monitor is left bright with no boost and no DDC control.
         BrightnessBoostService.shared.prepareForTermination()
-        // GammaService already handles CGDisplayRestoreColorSyncSettings via willTerminateNotification observer.
         // Unmirror before the virtual displays die, so no panel is left showing
         // a mirror of a display that just vanished.
         MirroredModeService.shared.teardownAll()
@@ -276,8 +275,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - Startup behavior
 
     private func setupStartupBehavior() {
-        // Launch must never touch display state the user didn't ask for: no
-        // automatic arrange-external-above-builtin.
         onWake = { [weak self] in
             guard let self, self.wakeTask == nil else { return }
             let dm = self.displayManager
@@ -303,7 +300,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         // can read the up-to-date factor when it re-applies its formula.
                         BrightnessService.shared.reapplySoftwareBrightnessIfNeeded(for: display)
                         GammaService.shared.reapplyIfNeeded(for: display)
-                        // Re-apply any custom resolution that macOS may have reset on wake
                         DisplayColorModeService.shared.restoreAfterWakeIfNeeded(for: display)
                     }
                     DitherService.shared.reapply()
@@ -387,7 +383,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
 
-        // Small dot on the icon shows Keep Awake is on, at a glance. (keep-awake indicator)
+        // Small dot on the icon shows Keep Awake is on, at a glance.
         updateStatusIcon(active: KeepAwakeService.shared.isActive, animated: false)
         // The cup (#266) already says Keep Awake is on, so the dot hides while it shows.
         keepAwakeCancellable = KeepAwakeService.shared.$isActive
@@ -397,7 +393,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// Fades a small orange dot in/out over the (unchanged) menu-bar icon to reflect Keep Awake.
-    /// Only the dot animates; the base symbol stays put. (keep-awake indicator)
+    /// Only the dot animates; the base symbol stays put.
     private func updateStatusIcon(active: Bool, animated: Bool) {
         guard let button = statusItem?.button else { return }
         let badge = keepAwakeBadge ?? makeKeepAwakeBadge(on: button)
@@ -413,7 +409,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// A small orange dot pinned to the icon's bottom-right corner, layer-backed so its alpha can
     /// animate. Starts hidden (alpha 0); updateStatusIcon fades it in when Keep Awake turns on.
-    /// (keep-awake indicator)
     private func makeKeepAwakeBadge(on button: NSStatusBarButton) -> NSView {
         let d: CGFloat = 6
         let dot = NSView()

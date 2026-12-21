@@ -36,7 +36,7 @@ struct ExtraBrightnessView: View {
     private func request(_ newValue: Bool) {
         isOn = newValue
         Task { @MainActor in
-            // Quiet revert, per the spec: no dialogs.
+            // Quiet revert: no dialogs.
             if !(await BrightnessBoostService.shared.setEnabled(newValue, for: display)) { isOn = false }
         }
     }

@@ -20,7 +20,7 @@ final class ResolutionService: @unchecked Sendable {
     nonisolated private static let log = Logger(subsystem: "com.crisp.app", category: "display")
 
     /// Held by attributes, not the volatile ioDisplayModeID, which macOS reassigns whenever
-    /// the mode list rebuilds. See docs/display-notes.md (ResolutionService). (w18z)
+    /// the mode list rebuilds. See docs/display-notes.md (ResolutionService).
     private struct SavedMode: Equatable {
         let width: Int
         let height: Int
@@ -28,8 +28,8 @@ final class ResolutionService: @unchecked Sendable {
         let hidpi: Bool
     }
 
-    /// Each active display's mode as the screens went to sleep, keyed by uuid; lives for
-    /// one sleep only. See docs/display-notes.md (ResolutionService).
+    /// Each active display's mode as the screens went to sleep, keyed by uuid; replaced
+    /// at each sleep. See docs/display-notes.md (ResolutionService).
     private var sleepModes: [String: SavedMode]?
 
     /// Records what every display is at, called as the screens go to sleep.
@@ -69,7 +69,7 @@ final class ResolutionService: @unchecked Sendable {
     }
 
     /// Restores the pre-sleep mode if macOS brought the display back on a different one; skips
-    /// rather than forces a fallback when the exact size no longer exists. (w18z)
+    /// rather than forces a fallback when the exact size no longer exists.
     /// See docs/display-notes.md (ResolutionService).
     /// Returns the restore task, or nil when no restore is attempted.
     @discardableResult

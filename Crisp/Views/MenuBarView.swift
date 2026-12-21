@@ -63,9 +63,7 @@ enum PanelOpenGuard {
     static var isConfirmationActive = false
 }
 
-/// The content view remounts on every panel open, resetting @State. Remembering
-/// the measured height lets the panel render at the right size on the first
-/// frame instead of reflowing (which shifts rows under a stationary cursor).
+/// Per-screen cap for the panel's scroll viewport, set on open.
 @MainActor
 enum PanelMetrics {
     /// Set per-screen on panel open; the scroll viewport caps at this so the
@@ -468,7 +466,7 @@ struct SettingsView: View {
     // explicitly on close like every other section.
     @State private var showSupport = false
     // The key access isn't observable, so re-read it on every open (below) or the
-    // section shows stale state after the user grants/revokes in System Settings. (vx44)
+    // section shows stale state after the user grants/revokes in System Settings.
     @State private var keyAccess = BrightnessKeyService.shared.access
     @EnvironmentObject var displayManager: DisplayManager
     /// Closes the panel and opens the Advanced Settings window (AppDelegate).
@@ -482,7 +480,7 @@ struct SettingsView: View {
 
     /// Opt-in control for brightness-key redirection, shown only while the keys can't
     /// work: the in-context trigger for the native trust prompt (nothing is requested
-    /// at launch). On grant the parent hides it. (b00d.1, jv1b) On macOS 27.3 the
+    /// at launch). On grant the parent hides it. On macOS 27.3 the
     /// grant takes steps in System Settings, so they show under the switch until the
     /// keys work, and a "Choose Apps" grant gets a warning with the fix (#365).
     private struct BrightnessKeysPermissionNotice: View {
@@ -670,7 +668,7 @@ struct SettingsView: View {
         }
         .padding(.vertical, 6)
         .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidOpen)) { _ in
-            keyAccess = BrightnessKeyService.shared.access  // vx44, see keyAccess's declaration above
+            keyAccess = BrightnessKeyService.shared.access  // see keyAccess's declaration above
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // Also refresh on reactivate, so the notice goes away after a grant without

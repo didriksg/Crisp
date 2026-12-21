@@ -29,7 +29,7 @@ enum DDCServiceMatcher {
         /// Service index chosen for each display, keyed by `CGDirectDisplayID`.
         let byDisplayID: [CGDirectDisplayID: Int]
         /// True iff the traversal-order fallback had to guess among >1 indistinguishable
-        /// leftover display (the UI surfaces `mappingWarning` only then).
+        /// leftover display.
         let ambiguous: Bool
     }
 

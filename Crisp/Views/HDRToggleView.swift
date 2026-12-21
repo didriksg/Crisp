@@ -44,7 +44,7 @@ struct HDRToggleView: View {
             _ = await BrightnessBoostService.shared.setHDRPreference(newValue, for: display)
             // Read back the live state rather than trust newValue:
             // this both confirms success and is the quiet revert
-            // on failure, per the spec: no dialogs.
+            // on failure: no dialogs.
             isOn = BrightnessBoostService.shared.isHDREnabled(for: display)
             requestInFlight = false
         }

@@ -1,4 +1,3 @@
-// Crisp/Services/EDROverlayManager.swift
 import AppKit
 import CoreGraphics
 import Metal
