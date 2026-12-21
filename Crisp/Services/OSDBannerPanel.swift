@@ -324,6 +324,8 @@ final class OSDBannerPanel: NSPanel {
 
     private func fadeOut() {
         exiting = true
+        // A second dismissal inside the exit: the first one's work would fire into a banner shown since.
+        keepAliveWork?.cancel()
         let service = OSDBannerService.self
         let reversed = glass != nil
         let duration = reversed ? service.glassWindowOutDuration : service.fadeOutDuration
