@@ -14,39 +14,10 @@ final class HiDPIService: @unchecked Sendable {
 
     // MARK: - Public API
 
-    /// Checks whether HiDPI is enabled for the given display via plist override.
-    func isHiDPIEnabled(for displayID: CGDirectDisplayID, vendor: UInt32, product: UInt32) -> Bool {
-        FileManager.default.fileExists(atPath: overridePlistURL(vendor: vendor, product: product).path)
-    }
-
     /// Checks whether HiDPI is enabled for the given display via plist override only.
     func isHiDPIEnabled(vendor: UInt32, product: UInt32) -> Bool {
         let plistURL = overridePlistURL(vendor: vendor, product: product)
         return FileManager.default.fileExists(atPath: plistURL.path)
-    }
-
-    /// Enables HiDPI via plist override; requires a display reconnect (or reboot) to apply.
-    /// Returns nil on success, or an error string.
-    func enableHiDPI(for displayID: CGDirectDisplayID,
-                     vendor: UInt32,
-                     product: UInt32,
-                     nativeWidth: Int,
-                     nativeHeight: Int) async -> String? {
-        return await enableHiDPIPlist(vendor: vendor, product: product,
-                                nativeWidth: nativeWidth, nativeHeight: nativeHeight)
-    }
-
-    /// Legacy single-path enable (plist only).
-    func enableHiDPI(vendor: UInt32, product: UInt32, nativeWidth: Int, nativeHeight: Int) async -> String? {
-        await enableHiDPIPlist(vendor: vendor, product: product,
-                         nativeWidth: nativeWidth, nativeHeight: nativeHeight)
-    }
-
-    /// Disables HiDPI for an external display by removing the plist override.
-    func disableHiDPI(for displayID: CGDirectDisplayID,
-                      vendor: UInt32,
-                      product: UInt32) async -> String? {
-        return await disableHiDPIPlist(vendor: vendor, product: product)
     }
 
     /// Legacy single-path disable (plist only).
@@ -109,13 +80,6 @@ final class HiDPIService: @unchecked Sendable {
     }
 
     // MARK: - Plist Override
-
-    private func enableHiDPIPlist(vendor: UInt32, product: UInt32,
-                                  nativeWidth: Int, nativeHeight: Int) async -> String? {
-        await writeScaledModesPlist(vendor: vendor, product: product,
-                              scaledModes: generateScaledModes(nativeWidth: nativeWidth,
-                                                               nativeHeight: nativeHeight))
-    }
 
     /// Writes the override plist with the given scale-resolutions entries via admin auth,
     /// then re-probes so macOS re-enumerates modes. Shared by normal HiDPI and smooth scaling.
@@ -256,19 +220,6 @@ final class HiDPIService: @unchecked Sendable {
               let existing = dict["scale-resolutions"] as? [Data]
         else { return false }
         return Set(existing) == Set(scaledModes)
-    }
-
-    private func generateScaledModes(nativeWidth: Int, nativeHeight: Int) -> [Data] {
-        // Coarse HiDPI ladder matching macOS's usual scaled set: native plus a few standard
-        // steps. Each entry is the backing (pixel) resolution = logical × 2.
-        var logical: [(Int, Int)] = [(nativeWidth, nativeHeight)]
-        for scale in [0.75, 0.625, 0.5] {
-            let w = Int((Double(nativeWidth) * scale).rounded()) & ~1
-            let h = Int((Double(nativeHeight) * scale).rounded()) & ~1
-            guard w >= 800, h >= 600 else { continue }
-            logical.append((w, h))
-        }
-        return logical.map { encodeScaledMode(backingW: $0.0 * 2, backingH: $0.1 * 2) }
     }
 
     /// Dense HiDPI "looks like" ladder for smooth scaling, opt-in per display since it

@@ -1,5 +1,4 @@
 import Foundation
-import Combine
 import CoreGraphics
 import ColorSync
 import IOKit
@@ -30,7 +29,7 @@ private let coreDisplayCreateInfoDictionary:
 ///   - x86_64 (Intel):        IOFramebuffer I2C via IOFBCopyI2CInterfaceForBus
 /// Each display's I2C operations run on their own private background queue, so
 /// one blocked channel cannot stall another (see docs/ddc-notes.md).
-final class DDCService: ObservableObject, @unchecked Sendable {
+final class DDCService: @unchecked Sendable {
     static let shared = DDCService()
 
     // VCP feature codes (DDC/CI standard)
@@ -49,7 +48,6 @@ final class DDCService: ObservableObject, @unchecked Sendable {
     private static func hex(_ code: UInt8) -> String { String(format: "0x%02X", code) }
     /// Last logged pairing outcome, guarded by avServiceLock; reset on the map flush.
     private var lastPairingSummary = ""
-    static let powerVCP: UInt8      = 0xD6
 
     private let operationQueues = DDCOperationQueuePool()
 
@@ -95,10 +93,6 @@ final class DDCService: ObservableObject, @unchecked Sendable {
 
 #if arch(arm64)
     // MARK: - ARM64 IORegistry-based AVService matching
-
-    /// Mapping warning exposed to UI when more than one external display is connected
-    /// and we fall back to traversal-order AVService assignment.
-    @Published var mappingWarning: String? = nil
 
     /// Builds a display->AVService map by walking the IOService registry depth-first.
     /// See docs/ddc-notes.md (AVService pairing) for why and the matching order.
@@ -202,12 +196,6 @@ final class DDCService: ObservableObject, @unchecked Sendable {
         for (displayID, serviceIndex) in result.byDisplayID {
             map[displayID] = ordered[serviceIndex]
         }
-
-        // Warn only when the fallback had to guess among >1 indistinguishable displays.
-        let warning = result.ambiguous
-            ? "Multiple external displays: DDC identity matching failed; using traversal order"
-            : nil
-        DispatchQueue.main.async { self.mappingWarning = warning }
 
         return (map, ordered)
     }
@@ -855,64 +843,6 @@ final class DDCService: ObservableObject, @unchecked Sendable {
         avServiceLock.withLock { _ = noChannelSince.removeValue(forKey: displayID) }
 #endif
         return await writeInput(displayID: displayID, value: value)
-    }
-
-    /// Reads a batch of common VCP codes asynchronously.
-    /// Every requested code appears in the result dictionary:
-    ///   - `.some(value)` means the code was read successfully (or served from cache)
-    ///   - `.none` means the I2C read was attempted but failed
-    func readBatchVCPCodes(displayID: CGDirectDisplayID) async -> [UInt8: UInt16?] {
-        let codes: [UInt8] = [0x10, 0x12, 0x14, 0x16, 0x18, 0x1A, 0x60, 0x62, 0x87, 0xD6, 0xDC]
-
-        // Check if we have a full fresh cache for all codes
-        let cachedResult: [UInt8: UInt16?]? = cacheLock.withLock {
-            guard let existingCache = vcpCache[displayID] else { return nil }
-            let allCached = codes.allSatisfy { existingCache[$0].map { !$0.isExpired } ?? false }
-            guard allCached else { return nil }
-            return Dictionary(uniqueKeysWithValues: codes.map { code -> (UInt8, UInt16?) in
-                guard let entry = existingCache[code] else { return (code, nil) }
-                return (code, entry.current)
-            })
-        }
-        if let cachedResult {
-            return cachedResult
-        }
-
-        return await withCheckedContinuation { continuation in
-            operationQueues.queue(for: displayID).async {
-                var result: [UInt8: UInt16?] = [:]
-                var cachedCodes = Set<UInt8>()
-
-                // Seed result with any still-valid cached values
-                self.cacheLock.lock()
-                if let cache = self.vcpCache[displayID] {
-                    for code in codes {
-                        if let entry = cache[code], !entry.isExpired {
-                            result[code] = entry.current
-                            cachedCodes.insert(code)
-                        }
-                    }
-                }
-                self.cacheLock.unlock()
-
-                for code in codes {
-                    if cachedCodes.contains(code) { continue }
-                    if let r = self.readSynchronous(displayID: displayID, command: code) {
-                        result[code] = r.current
-                        self.cacheLock.lock()
-                        if self.vcpCache[displayID] == nil { self.vcpCache[displayID] = [:] }
-                        self.vcpCache[displayID]![code] = VCPCacheEntry(
-                            current: r.current, max: r.max, timestamp: Date()
-                        )
-                        self.cacheLock.unlock()
-                        // No extra delay here, arm64Read already waits for the reply
-                    } else {
-                        result[code] = nil
-                    }
-                }
-                continuation.resume(returning: result)
-            }
-        }
     }
 }
 

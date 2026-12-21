@@ -559,34 +559,4 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         DisplayManagerAccessor.shared.displays.contains { $0.isOnline && !imageAdjustment(of: $0).isNeutral }
     }
 
-    /// Returns the preset ID that matches the current display state, if any.
-    func currentPresetMatch() -> UUID? {
-        let displays = DisplayManagerAccessor.shared.displays
-        let virtual = VirtualDisplayService.shared
-        let disconnected = Set((PhysicalDisplayToggleService.shared.disconnected.map(\.uuid)
-            + virtual.configs.filter { !virtual.isActive($0.id) }.map(\.displayUUID))
-            .map(CrispVirtualDisplayIdentity.canonicalUUID))
-        let currentMirrors = currentHardwareMirrors(in: displays)
-        for preset in presets {
-            // Match is resolution-defined; brightness/arrangement-only presets don't participate.
-            guard preset.includesResolution else { continue }
-            let matches = preset.displays.allSatisfy { entry in
-                if entry.connected == false { return disconnected.contains(entry.stableDisplayUUID) }
-                guard let display = displays.first(where: { entry.matchesDisplay(uuid: $0.presetUUID) }),
-                      display.isOnline else { return false }
-                if let desiredMirror = entry.stableMirrorSourceUUID {
-                    let actualMirror = currentMirrors[entry.stableDisplayUUID] ?? ""
-                    guard actualMirror == desiredMirror else { return false }
-                    if !desiredMirror.isEmpty { return true }
-                }
-                // Entry without a resolution doesn't gate on it
-                guard let w = entry.width, let h = entry.height else { return true }
-                let mode = display.currentDisplayMode
-                return mode?.width == w && mode?.height == h
-            }
-            if matches && !preset.displays.isEmpty { return preset.id }
-        }
-        return nil
-    }
-
 }

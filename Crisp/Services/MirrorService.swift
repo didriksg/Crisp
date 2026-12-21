@@ -15,11 +15,6 @@ final class MirrorService: @unchecked Sendable {
         return source
     }
 
-    /// Returns true when `displayID` is currently mirroring another display.
-    func isMirroring(_ displayID: CGDirectDisplayID) -> Bool {
-        mirrorSource(for: displayID) != nil
-    }
-
     // MARK: - Enable
 
     /// Makes `target` mirror `source`, timeout-guarded via `CGHelpers.runWithTimeout` so
@@ -45,12 +40,6 @@ final class MirrorService: @unchecked Sendable {
     }
 
     // MARK: - Query (source perspective)
-
-    /// Returns true when `displayID` is acting as a mirror source, 
-    /// i.e., at least one other online display is cloning it.
-    func isMirrorSource(_ displayID: CGDirectDisplayID) -> Bool {
-        mirrorTargets(of: displayID) != nil
-    }
 
     /// Returns the first display that is mirroring `sourceID`, or nil if none.
     func mirrorTargets(of sourceID: CGDirectDisplayID) -> CGDirectDisplayID? {

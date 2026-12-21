@@ -73,7 +73,6 @@ final class OSDBannerService {
     static let segmentedFillSlide: TimeInterval = 0.13
     /// One point, as on 26.
     static let rimWidth: CGFloat = 1.15
-    static let rimInset: CGFloat = 0
     /// The rim: an additive white line (not blended) along the top and bottom
     /// edge only, with a short inner glow, fitted to the system HUD.
     /// Measured: see docs/osd-notes.md (Rim colour and glow).
