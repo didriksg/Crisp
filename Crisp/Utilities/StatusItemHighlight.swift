@@ -1,9 +1,8 @@
 import AppKit
 
-/// The lit pill behind Crisp's menu bar icon while the panel or the banner is
-/// up. `NSStatusBarButton.highlight(_:)` paints nothing on macOS 27, so there
-/// the pill is drawn here instead, in the button's own layer.
-/// See docs/panel-resize.md (StatusItemHighlight) for the measured shape and colors.
+/// The lit pill behind the menu bar icon while the panel or banner is up. On macOS 27
+/// `NSStatusBarButton.highlight(_:)` paints nothing, so it is drawn here in the button's layer.
+/// Measured shape and colors: docs/panel-resize.md (StatusItemHighlight).
 enum StatusItemHighlight {
     private static let barInset: CGFloat = 3
     private static let overhang: CGFloat = 2
@@ -20,8 +19,6 @@ enum StatusItemHighlight {
         draw(lit, on: button)
     }
 
-    /// True when `point` is over the item's whole window (the press area), not the
-    /// button's own smaller rect.
     @MainActor
     static func isPointerOver(_ button: NSStatusBarButton?, at point: NSPoint) -> Bool {
         guard let window = button?.window else { return false }
@@ -32,9 +29,8 @@ enum StatusItemHighlight {
     private static func draw(_ lit: Bool, on button: NSStatusBarButton) {
         button.wantsLayer = true
         guard let host = button.layer else { return }
-        // A layer change alone did not reach the copy of the menu bar on a screen
-        // without focus, which kept showing the pill after the panel closed (seen
-        // once, 2026-12-01), so the button is redrawn too.
+        // A layer change alone didn't reach the menu bar copy on a screen without focus, which kept
+        // showing the pill after close (seen once, 2026-12-01): redraw the button too.
         defer { button.needsDisplay = true }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -48,8 +44,6 @@ enum StatusItemHighlight {
         layer.cornerRadius = frame.height / 2
     }
 
-    /// The pill's frame in the button's own coordinates, sized off the menu bar
-    /// (not the button: a notched bar is a different height).
     @MainActor
     private static func frame(in button: NSStatusBarButton) -> CGRect? {
         guard let window = button.window, let screen = window.screen else { return nil }
@@ -64,9 +58,8 @@ enum StatusItemHighlight {
                       height: height)
     }
 
-    /// Widens the item's window by the overhang, once, so the pill isn't
-    /// clipped. Call before the item is ever lit: widening later visibly shifts
-    /// the icon.
+    /// Widens the item's window by the overhang, once, so the pill isn't clipped. Call before the
+    /// item is first lit: widening later visibly shifts the icon.
     @MainActor
     static func makeRoom(for button: NSStatusBarButton?) {
         guard SystemLook.isMacOS27OrLater, let button, let window = button.window else { return }
@@ -79,7 +72,6 @@ enum StatusItemHighlight {
         button.frame = NSRect(x: 0, y: button.frame.minY, width: frame.width, height: button.frame.height)
     }
 
-    /// The widened window width, so the widening happens once per layout.
     @MainActor private static var widened: CGFloat = 0
 
     private static let name = "crisp.statusItemHighlight"

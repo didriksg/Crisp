@@ -1,7 +1,7 @@
 import Foundation
 
-/// The text Copy Debug Info (Advanced Settings > About) puts on the clipboard: what the bug
-/// report template asks for, with no serial number or UUID, as the template promises.
+/// The text Copy Debug Info (Advanced Settings > About) copies: what the bug report template
+/// asks for, with no serial number or UUID, as the template promises.
 enum DebugReport {
     struct Display: Equatable {
         let name: String
@@ -12,8 +12,7 @@ enum DebugReport {
         let mode: String?  // "1280 × 720 HiDPI, 60 Hz"
     }
 
-    /// `allRuns` false: the log covers only Crisp's current run (the reader could not open
-    /// the full log store), so the heading says so.
+    /// `allRuns` false: the log covers only the current run (the full store couldn't be opened).
     static func text(crisp: String, macOS: String, mac: String, displays: [Display],
                      log: [String], allRuns: Bool) -> String {
         var lines = ["Crisp \(crisp)", "macOS \(macOS)", "Mac \(mac)", "", "Displays:"]
@@ -30,8 +29,8 @@ enum DebugReport {
         return lines.joined(separator: "\n")
     }
 
-    /// Crisp logs display UUIDs as public, and a UUID names one physical monitor. Each one
-    /// becomes uuid-1, uuid-2, ... in order of first use, so lines about one display still match.
+    /// Crisp logs display UUIDs as public, and a UUID names one monitor. Each becomes uuid-1,
+    /// uuid-2, ... in order of first use, so lines about one display still match.
     private static func numberingUUIDs(_ log: [String]) -> [String] {
         var numbers: [String: Int] = [:]
         return log.map { line in

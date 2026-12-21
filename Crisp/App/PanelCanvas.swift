@@ -2,32 +2,24 @@ import AppKit
 import SwiftUI
 import os.log
 
-// The split-canvas panel resize engine. Architecture and the failure map that
-// forced every rule here: docs/panel-resize.md. In short: the shell layer, not
-// the window, is the only per-tick animator; SwiftUI never animates geometry;
-// blocks are stacked by explicit integral frames each tick, so content below a
-// toggling section rides the shell edge atomically. The window frame itself
-// changes only at rest.
+// Split-canvas panel resize engine (docs/panel-resize.md has the architecture and failure map).
+// The shell layer, not the window, is the per-tick animator; SwiftUI never animates geometry;
+// blocks are stacked by explicit integral frames, and the window frame changes only at rest.
 
-/// Top-left origin so blocks stack downward from the pinned top edge and a
-/// clip's height change reveals its content top-first, curtain style.
 class FlippedView: NSView {
     override var isFlipped: Bool { true }
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = true
-        // Do NOT disable postsFrameChangedNotifications: NSHostingView needs
-        // ancestor frame-change notifications for hit-zone mapping. See
-        // docs/panel-resize.md (failure map #8).
+        // Do NOT disable postsFrameChangedNotifications: NSHostingView needs them for hit-zone
+        // mapping (docs/panel-resize.md, failure map #8).
     }
     required init?(coder: NSCoder) { fatalError() }
 }
 
-/// Window-filling root, larger than the visible panel: transparent margins
-/// host the layer shadow, and the window itself never resizes mid-animation
-/// (docs/panel-resize.md, "Why the public paths fail"). Clicks in the margins
-/// are outside-clicks, closing the panel like native menus.
+/// Window-filling root, larger than the panel: transparent margins host the layer shadow so
+/// the window never resizes mid-animation. Margin clicks are outside-clicks.
 final class PanelRootView: NSView {
     weak var shell: NSView?
     var onOutsideClick: (() -> Void)?
@@ -46,8 +38,6 @@ final class PanelRootView: NSView {
     }
 }
 
-/// The scrollable region (everything above the footer). Manual offset scroll:
-/// no elastic, no indicators, matching how the panel's ScrollView behaved.
 /// ponytail: raw wheel deltas only; add momentum if it ever feels off.
 final class PanelViewport: FlippedView {
     var onScroll: ((CGFloat) -> Void)?
@@ -58,10 +48,8 @@ final class PanelViewport: FlippedView {
     }
 }
 
-/// Vsync-locked critically damped spring on a scalar (the blocks' total
-/// height). Every rule here is load-bearing, see docs/panel-resize.md (failure
-/// map). Main actor: the link ticks on the main run loop, and PanelCanvas is
-/// its only owner.
+/// Vsync-locked critically damped spring on the blocks' total height. Every rule here is
+/// load-bearing (docs/panel-resize.md). Main actor: the link ticks on the main run loop.
 @MainActor
 final class FrameSpring: NSObject {
     private var link: CADisplayLink?
@@ -83,9 +71,8 @@ final class FrameSpring: NSObject {
         link = l
     }
 
-    /// The link syncs to whatever display it was created on; recreate it when
-    /// the panel moves screens, or a 165Hz monitor gets fed 120Hz updates
-    /// (judder). Safe at open time: the link is hot long before the first toggle.
+    /// The link syncs to the display it was created on: recreate it when the panel moves screens,
+    /// or a 165Hz monitor gets 120Hz updates (judder).
     func retarget(view: NSView) {
         link?.invalidate()
         link = nil
@@ -97,9 +84,7 @@ final class FrameSpring: NSObject {
         target = Double(tg)
         v0 = velocity
         t = 0
-        // Resets lastTick to now: the link ticks (and updates lastTick) even
-        // while idle, so skipping this burns a stale frame off t on the first
-        // active tick.
+        // Resets lastTick: the link ticks even while idle, so skipping this burns a stale frame off t.
         lastTick = CACurrentMediaTime()
         active = true
     }
@@ -111,8 +96,7 @@ final class FrameSpring: NSObject {
 
     var isAnimating: Bool { active }
 
-    /// Pauses (never invalidates) the link while hidden. See docs/panel-resize.md
-    /// (failure map #2).
+    /// Pauses (never invalidates) the link while hidden (docs/panel-resize.md, failure map #2).
     func setPaused(_ paused: Bool) {
         link?.isPaused = paused
     }
@@ -122,8 +106,7 @@ final class FrameSpring: NSObject {
         let gap = (now - lastTick) * 1000
         lastTick = now
         guard active else { return }
-        // Wall time clamped to a short catch-up window. See docs/panel-resize.md
-        // (failure map #3).
+        // Wall time clamped to a short catch-up window (docs/panel-resize.md, failure map #3).
         let period = l.targetTimestamp - l.timestamp
         t += min(gap / 1000, 0.021)
         let e = exp(-omega * t)
@@ -141,7 +124,6 @@ final class FrameSpring: NSObject {
             let start = CACurrentMediaTime()
             onTick?(x)
             let cost = (CACurrentMediaTime() - start) * 1000
-            // Per-tick logging costs real budget at 165Hz; log misses only.
             let periodMs = (period > 0 && period < 0.05) ? period * 1000 : 8.3
             if gap > periodMs * 1.7 {
                 PanelCanvas.log.log("miss gap=\(gap, format: .fixed(precision: 1))ms period=\(periodMs, format: .fixed(precision: 1))ms x=\(x, format: .fixed(precision: 1)) cost=\(cost, format: .fixed(precision: 1))ms")
@@ -155,14 +137,11 @@ final class FrameSpring: NSObject {
 /// thread only.
 final class CountedHostingView: NSHostingView<AnyView> {
     nonisolated(unsafe) static var layoutCount = 0
-    /// issue #28: mutes a static block's SwiftUI layout during a flight (its
-    /// geometry is unchanged); forced live again at settle.
+    /// #28: mutes a static block's SwiftUI layout during a flight; forced live again at settle.
     var muteLayout = false
-    /// The block's content until its first open: a closed block holds an empty
-    /// view, because building every closed section at launch cost about 40 MB.
+    /// The block's content until its first open: building every closed section at launch cost ~40 MB.
     var pending: AnyView?
 
-    /// Puts the pending content in; false when it was already built.
     func buildIfNeeded() -> Bool {
         guard let pending else { return false }
         self.pending = nil
@@ -177,9 +156,6 @@ final class CountedHostingView: NSHostingView<AnyView> {
     }
 }
 
-/// One block of panel content: a hosting view at natural size inside a clip
-/// that animates between 0 and the content height. Fixed blocks are always
-/// open; height still animates when content height changes.
 @MainActor
 final class PanelBlock {
     let id: String
@@ -187,15 +163,12 @@ final class PanelBlock {
     let host: NSView
     var contentHeight: CGFloat = 0
     let isOpen: () -> Bool
-    /// Displayed clip height right now (animates toward `target`).
     var current: CGFloat = 0
-    /// Detail blocks paint their shaded band on the clip's layer (tintBands),
-    /// not the SwiftUI content: fading it with the content left a bare-glass
-    /// hole mid-collapse.
+    /// Detail blocks paint their band on the clip layer (tintBands): fading it with the content left a
+    /// bare-glass hole mid-collapse.
     var banded = false
-    /// Keeps SwiftUI layout live during a flight even when height is static: a
-    /// chevron's rotation needs per-frame render, and muting froze it until
-    /// settle.
+    /// Keeps SwiftUI layout live during a flight even at static height: a chevron's rotation needs
+    /// per-frame render.
     var liveInFlight = false
     var target: CGFloat { isOpen() ? contentHeight : 0 }
 
@@ -208,25 +181,21 @@ final class PanelBlock {
     }
 }
 
-/// Owns the block stack, the scroll viewport, the footer, and the spring, and
-/// keeps window frame + block frames consistent every tick.
 @MainActor
 final class PanelCanvas {
     nonisolated static let log = Logger(subsystem: "com.crisp.app", category: "panelcanvas")
 
     let width: CGFloat = 308
-    /// Transparent window margins hosting the layer shadow.
     let sideMargin: CGFloat = 40
     let bottomMargin: CGFloat = 48
-    /// Room above the shell for the twin's rim stroke: flush to the window top,
-    /// the outset twin would clip and the top rim line would vanish in flight.
+    /// Room above the shell for the twin's rim stroke: flush to the window top, the top rim line
+    /// would clip in flight.
     let topMargin: CGFloat = 2
     private let topInset: CGFloat = 8
     private let docTopInset: CGFloat = 4
     private let docBottomInset: CGFloat = 4
-    /// Slack above each block's content height so BlockHost's top-glue pins
-    /// content to the top during a mid-reveal curtain. See docs/panel-resize.md
-    /// (hostSlack).
+    /// Slack above each block's content so BlockHost's top-glue pins content to the top during a
+    /// curtain (docs/panel-resize.md, hostSlack).
     private let hostSlack: CGFloat = 1200
 
     private(set) var blocks: [PanelBlock] = []
@@ -238,47 +207,37 @@ final class PanelCanvas {
     private weak var shellView: NSView?
     private weak var shadowView: NSView?
     weak var shadowMask: CAShapeLayer?
-    /// macOS 27's own bottom rim line, drawn here since the system doesn't.
-    /// See docs/panel-resize.md (bottomEdge).
+    /// macOS 27's bottom rim line, drawn here since the system doesn't (docs/panel-resize.md, bottomEdge).
     private let bottomEdge = CALayer()
-    /// True when the shadow twin's bottom stroke is cut (macOS 27 dark mode).
-    /// Cached, not read per tick. See docs/panel-resize.md (bottomEdge).
+    /// True when the twin's bottom stroke is cut (macOS 27 dark mode); cached, not read per tick.
     private var hidesBottomRim = false
-    /// Fitted against a native menu bar pill. See docs/panel-resize.md (bottomEdge).
+    /// Fitted against a native menu bar pill (docs/panel-resize.md, bottomEdge).
     private static let bottomEdgeColor = NSColor(white: 1, alpha: 0.175)
     private static let bottomEdgeWidth: CGFloat = 1
-    /// Settled shell height from the last layout, for windowTight().
     private var lastShellH: CGFloat = 0
     var isShown: () -> Bool = { false }
 
-    /// Screen-space anchor of the pinned top edge, set by positionPanel.
     private var anchorTopY: CGFloat = 0
     private var anchorX: CGFloat = 0
 
     private var animFrom: [CGFloat] = []
-    /// Captured at animate start; per-tick math must never read live block
-    /// targets. See docs/panel-resize.md (failure map #7).
+    /// Captured at animate start; per-tick math must never read live block targets (failure map #7).
     private var animTarget: [CGFloat] = []
     private var animTargetSum: CGFloat = 0
     private var animFromSum: CGFloat = 0
-    /// Blocks fading with this flight: opening from zero fades in, closing to
-    /// zero fades out, tracking the spring. Mirrors the .opacity transition
-    /// SwiftUI gives in-block curtains.
+    /// Blocks fading with this flight (in from zero, out to zero), mirroring SwiftUI's in-block curtain.
     private var fadeInIdx: Set<Int> = []
     private var fadeOutIdx: Set<Int> = []
     private var scrollOffset: CGFloat = 0
     private var animatePending = false
-    /// The shell presents its frame change in the CURRENT CATransaction;
-    /// SwiftUI presents its curtain render ONE frame later. Applying each tick
-    /// one frame late lands both on the same frame. Reset per flight.
+    /// The shell presents its frame change in the current CATransaction, SwiftUI its curtain render one
+    /// frame later: applying each tick one frame late lands both together. Reset per flight.
     private var pendingScalar: CGFloat?
     private var flightTicks = 0
     private var flightHostLayouts0 = 0
-    /// Window height last handed to setFrame; a mismatch at the next layout
-    /// means someone else resized the window (EXT in the log).
+    /// Window height last handed to setFrame; a mismatch at the next layout means someone else
+    /// resized the window (EXT in the log).
     private var lastSetWindowH: CGFloat = -1
-    /// True only during warm-up pre-paint, so every block lies inside the
-    /// viewport and genuinely draws once.
     private var ignoreCap = false
 
     func install(shell: NSView, shadow: NSView, panel: NSPanel) {
@@ -305,8 +264,8 @@ final class PanelCanvas {
         spring.onTick = { [weak self] x in
             guard let self else { return }
             self.flightTicks += 1
-            // One-frame buffer: apply the previous tick, hold this one (pendingScalar).
-            // onSettle supersedes with exact targets, so the last frame lands precisely.
+            // One-frame buffer: apply the previous tick, hold this one (pendingScalar). onSettle
+            // supersedes with exact targets.
             if let prev = self.pendingScalar { self.applyScalar(prev) }
             self.pendingScalar = CGFloat(x)
         }
@@ -315,8 +274,8 @@ final class PanelCanvas {
             for (i, b) in self.blocks.enumerated() { b.current = self.animTarget[i] }
             PanelCanvas.log.log("flight ticks=\(self.flightTicks) hostLayouts=\(CountedHostingView.layoutCount - self.flightHostLayouts0) blocks=\(self.blocks.count)")
             self.layoutNow()
-            // Unmute and replay frame notifications: one full host resync at
-            // rest, refreshing the hit-zone mappings deferred during the flight.
+            // Unmute and replay frame notifications: one full host resync at rest refreshes the hit-zone
+            // mappings deferred during the flight.
             self.endFlightMuting()
             self.windowTight()
             self.useRestShadow()
@@ -337,17 +296,14 @@ final class PanelCanvas {
         footer?.current = footer?.target ?? 0
     }
 
-    /// Puts the existing display sections in a new order (an open on another screen
-    /// puts that screen's display first). Building the blocks anew costs 140 to 200 ms,
-    /// nearly all of it the first layout of 54 new hosting views (measured 2026-12-01).
-    /// A display section is every block whose id ends in "-<uuid>"; false when the
-    /// sections do not match `uuids`, so the caller builds them anew.
+    /// Reorders the existing display sections (an open on another screen puts that display first).
+    /// Building anew costs 140 to 200 ms, nearly all first layout of 54 hosting views (measured
+    /// 2026-12-01). A display section is every block whose id ends in "-<uuid>"; false when they
+    /// don't match `uuids`.
     func reorderSections(_ uuids: [String]) -> Bool {
         func owner(_ b: PanelBlock) -> String? { uuids.first { b.id.hasSuffix("-\($0)") } }
         let sections = Dictionary(grouping: blocks.filter { owner($0) != nil }, by: { owner($0) ?? "" })
         guard sections.count == uuids.count else { return false }
-        // Blocks are placed by frame, not by view order, so they stay in the view
-        // tree. Only a section's header changes height with the order (its top gap).
         blocks = uuids.flatMap { sections[$0] ?? [] } + blocks.filter { owner($0) == nil }
         for header in uuids.compactMap({ sections[$0]?.first }) {
             header.host.layoutSubtreeIfNeeded()
@@ -357,8 +313,8 @@ final class PanelCanvas {
         return true
     }
 
-    /// fittingSize right after init is nondeterministic; force layout first.
-    /// See docs/panel-resize.md (failure map #5).
+    /// fittingSize right after init is nondeterministic; force layout first (docs/panel-resize.md,
+    /// failure map #5).
     func measureAll() {
         for b in blocks + [footer].compactMap({ $0 }) {
             b.host.layoutSubtreeIfNeeded()
@@ -366,10 +322,8 @@ final class PanelCanvas {
         }
     }
 
-    /// Builds the blocks that opened since the last pass and measures them, so their
-    /// targets are right before anything reads them. A block that is drawn for the
-    /// first time paints a frame late (failure map #6), so it gets one display pass
-    /// at full size here, while its clip still holds it at 0.
+    /// Builds the blocks opened since the last pass and measures them. A block drawn the first time
+    /// paints a frame late (failure map #6): give it one display pass at full size, clip still at 0.
     private func buildOpenedBlocks() {
         for b in blocks where b.isOpen() {
             guard let host = b.host as? CountedHostingView, host.buildIfNeeded() else { continue }
@@ -381,11 +335,9 @@ final class PanelCanvas {
         }
     }
 
-    /// SwiftUI reports a block's natural height once (initial layout, a nested
-    /// reveal's end state, presets changing); the spring then animates the clip
-    /// to it, and layoutNow keeps content top-aligned during the reveal.
+    /// SwiftUI reports a block's natural height once (initial layout, nested reveal end state,
+    /// presets changing); the spring then animates the clip to it.
     func contentChanged(_ id: String, height: CGFloat) {
-        // height 0 is legitimate (the update row while no update is known).
         if let f = footer, f.id == id {
             guard abs(f.contentHeight - height) > 0.5 else { return }
             f.contentHeight = height
@@ -396,8 +348,8 @@ final class PanelCanvas {
         guard let b = blocks.first(where: { $0.id == id }),
               abs(b.contentHeight - height) > 0.5 else { return }
         b.contentHeight = height
-        // A height report is a nested curtain animating inside this block:
-        // it needs live SwiftUI layout even mid-flight, so lift its mute.
+        // A height report is a nested curtain animating inside the block: it needs live layout, so lift
+        // its mute.
         if let host = b.host as? CountedHostingView, host.muteLayout {
             host.muteLayout = false
             host.needsLayout = true
@@ -405,9 +357,7 @@ final class PanelCanvas {
         requestApply()
     }
 
-    /// Section state changed (or content resized): animate to targets when the
-    /// panel is visible, snap silently when hidden. Coalesces bursts (one
-    /// user action can flip several published properties).
+    /// Animate to targets when visible, snap silently when hidden. Coalesces bursts.
     func requestApply() {
         guard !animatePending else { return }
         animatePending = true
@@ -436,7 +386,6 @@ final class PanelCanvas {
         let targetSum = blocks.reduce(0) { $0 + $1.target }
         if let f = footer { f.current = f.target }
         guard abs(targetSum - fromSum) > 0.5 else {
-            // No net height change (or nothing moved): settle exactly.
             for b in blocks { b.current = b.target }
             layoutNow()
             return
@@ -446,9 +395,8 @@ final class PanelCanvas {
         animFromSum = fromSum
         animTargetSum = targetSum
         pendingScalar = nil
-        // Reveals fade the HOST (content), not the clip (which carries the band
-        // for detail blocks): opening blocks start invisible; everything else
-        // snaps opaque in case a prior flight was mid-fade.
+        // Reveals fade the host, not the clip (which carries the band): opening blocks start invisible;
+        // the rest snap opaque in case a prior flight was mid-fade.
         fadeInIdx.removeAll()
         fadeOutIdx.removeAll()
         for i in blocks.indices {
@@ -460,17 +408,14 @@ final class PanelCanvas {
             let a: CGFloat = fadeInIdx.contains(i) ? 0 : 1
             if blocks[i].host.alphaValue != a { blocks[i].host.alphaValue = a }
         }
-        // Grows the window once per toggle, here at rest so its WindowServer
-        // cost cannot cause a jump; shadow swaps first so the grow's setFrame
-        // is shadowless.
+        // Grows the window once per toggle, at rest, so its WindowServer cost can't cause a jump;
+        // shadow swaps first so the grow's setFrame is shadowless.
         useFlightShadow()
         windowForFlight()
         flightTicks = 0
         flightHostLayouts0 = CountedHostingView.layoutCount
-        // Mutes static blocks' SwiftUI layout during the flight (walking every
-        // host per clip resize is too costly at 60-165Hz); the animating
-        // block's own host stays live for nested curtains. Unmuted again at
-        // rest (endFlightMuting).
+        // Mutes static blocks' SwiftUI layout during the flight (walking every host per clip resize
+        // is too costly at 60-165Hz); the animating block stays live. Unmuted by endFlightMuting.
         for (i, b) in blocks.enumerated() {
             (b.host as? CountedHostingView)?.muteLayout =
                 (animFrom[i] == animTarget[i]) && !b.liveInFlight
@@ -480,12 +425,9 @@ final class PanelCanvas {
         spring.animate(from: fromSum, to: targetSum)
     }
 
-    /// Unmute every host and force a real layout pass, so anything skipped
-    /// mid-flight (hover states, live value changes, hit-zone mappings) lands
-    /// now, at rest.
+    /// Unmute every host and force a layout pass so skipped mid-flight work (hover, hit-zone
+    /// mappings) lands at rest.
     private func endFlightMuting() {
-        // Fades land fully opaque; a closed block is invisible through its
-        // zero-height clip regardless of alpha.
         for b in blocks where b.host.alphaValue != 1 { b.host.alphaValue = 1 }
         fadeInIdx.removeAll()
         fadeOutIdx.removeAll()
@@ -509,18 +451,15 @@ final class PanelCanvas {
         for i in fadeOutIdx { blocks[i].host.alphaValue = 1 - fade }
         for (i, b) in blocks.enumerated() {
             let exact = animFrom[i] + s * (animTarget[i] - animFrom[i])
-            // Bounds by the flight's start height, not current contentHeight: a
-            // nested reveal that shrinks its contentHeight before the flight
-            // starts must still collapse in step with the curtain, not snap
-            // instantly.
+            // Bounded by the flight's start height, not current contentHeight: a nested reveal that
+            // shrinks it before the flight must still collapse in step with the curtain.
             b.current = min(max(exact, 0), max(animFrom[i], animTarget[i]))
         }
         layoutNow()
     }
 
-    /// Stacks blocks with cumulative integral rounding, then derives the window
-    /// frame. Only integral frames reach AppKit. See docs/panel-resize.md
-    /// (failure map #4).
+    /// Stacks blocks with cumulative integral rounding, then derives the window frame; only integral
+    /// frames reach AppKit (failure map #4).
     func layoutNow() {
         guard let panel else { return }
         var cursor = docTopInset
@@ -531,8 +470,8 @@ final class PanelCanvas {
             let h = y - cursor
             let clipR = NSRect(x: 0, y: cursor, width: width, height: h)
             if b.clip.frame != clipR { b.clip.frame = clipR }
-            // hostSlack keeps this canvas taller than the content so BlockHost's
-            // top-glue pins it to the top; the clip above reveals only `current`.
+            // hostSlack keeps this canvas taller than the content so BlockHost's top-glue pins it to the
+            // top; the clip reveals only `current`.
             let hostR = NSRect(x: 0, y: 0, width: width,
                                height: (b.contentHeight + hostSlack).rounded(.up))
             if b.host.frame != hostR { b.host.frame = hostR }
@@ -550,8 +489,6 @@ final class PanelCanvas {
         scrollOffset = min(max(scrollOffset, 0), max(0, docH - viewportH))
         let docR = NSRect(x: 0, y: -scrollOffset, width: width, height: docH)
         if doc.frame != docR { doc.frame = docR }
-        // Shell is non-flipped: footer hugs the shell bottom, viewport spans
-        // from 8pt below the shell top down to the footer.
         let vpR = NSRect(x: 0, y: footerH, width: width, height: viewportH)
         if viewport.frame != vpR { viewport.frame = vpR }
         if let f = footer {
@@ -566,8 +503,6 @@ final class PanelCanvas {
         let shellR = NSRect(x: sideMargin, y: (rootH - topMargin - shellH).rounded(),
                             width: width, height: shellH)
         if let shell = shellView, shell.frame != shellR { shell.frame = shellR }
-        // Bottom left of the shell's own layer, which is unflipped, so the
-        // line stays put through a flight and only follows the panel width.
         let edgeR = CGRect(x: 0, y: 0, width: width, height: Self.bottomEdgeWidth)
         if bottomEdge.frame != edgeR {
             CATransaction.begin()
@@ -575,8 +510,8 @@ final class PanelCanvas {
             bottomEdge.frame = edgeR
             CATransaction.commit()
         }
-        // Shadow twin geometry (outset px, macOS 27 dark-mode bottom stroke,
-        // blur cut above the top row): see docs/panel-resize.md (Shadow twin).
+        // Shadow twin geometry (outset px, macOS 27 dark-mode bottom stroke, blur cut above the top
+        // row): docs/panel-resize.md (Shadow twin).
         let px = 1 / max(panel.backingScaleFactor, 1)
         let svR = hidesBottomRim ? NSRect(x: shellR.minX - px, y: shellR.minY,
                                           width: shellR.width + 2 * px, height: shellR.height + px)
@@ -600,12 +535,9 @@ final class PanelCanvas {
         lastShellH = shellH
     }
 
-    /// Window frames are set ONLY here, at rest: even a shadowless transparent
-    /// window resize is a WindowServer transaction kept out of the per-tick path.
     private func setWindowHeight(_ h: CGFloat) {
         guard let panel else { return }
-        // h is the visible height below anchorTopY; the window extends topMargin
-        // above it (rim headroom, covered by the menu bar).
+        // h is the visible height below anchorTopY; the window extends topMargin above it (rim headroom).
         let fullHeight = h.rounded() + topMargin
         let f = NSRect(x: anchorX - sideMargin, y: anchorTopY + topMargin - fullHeight,
                        width: width + 2 * sideMargin, height: fullHeight)
@@ -616,41 +548,35 @@ final class PanelCanvas {
         }
     }
 
-    /// Room for the whole flight, grown once at animate start (at rest).
     private func windowForFlight() {
         let footerH = (footer?.contentHeight ?? 0).rounded()
         setWindowHeight(topInset + PanelMetrics.maxContentHeight.rounded() + footerH + bottomMargin)
     }
 
-    /// Hug the settled shell again, so the margin (whose clicks read as
-    /// outside-clicks) covers as little screen as possible at rest.
+    /// Hug the settled shell again: margin clicks read as outside-clicks.
     private func windowTight() {
         setWindowHeight(lastShellH + bottomMargin)
     }
 
-    /// The panel wears the CA clone shadow at all times, in flight and at rest:
-    /// switching between native and clone shadow per frame flashes at settle
-    /// (they render on different schedules). See docs/panel-resize.md (Shadow twin).
+    /// The CA clone shadow is always worn: switching native/clone per frame flashes at settle
+    /// (docs/panel-resize.md, Shadow twin).
     private func useFlightShadow() {
-        // Disabled actions: raw layer changes implicitly animate (0.25s fade),
-        // but the native shadow they replace vanishes instantly, reading as a
-        // rim flash.
+        // Disabled actions: raw layer changes animate implicitly (0.25s fade), but the native shadow
+        // they replace vanishes instantly, reading as a rim flash.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shadowView?.isHidden = false
-        // Appearance read from NSApp, not the panel (still off screen, and
-        // unresolved, when first applied). Rim, blur, and border values are
-        // calibrated per mode: see docs/panel-resize.md (Shadow twin).
+        // Appearance from NSApp, not the panel (off screen and unresolved when first applied). Values
+        // are calibrated per mode (docs/panel-resize.md, Shadow twin).
         let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        // macOS 27 flattens the rim to the bottom edge only (bottomEdge draws it).
         let flat = SystemLook.isMacOS27OrLater
         shellView?.layer?.borderWidth = dark && !flat ? 1 : 0
         bottomEdge.isHidden = !dark
         hidesBottomRim = flat && dark
         shadowView?.layer?.borderColor = NSColor.black
             .withAlphaComponent(dark ? (flat ? 0.58 : 0.85) : 0.29).cgColor
-        // A whole NSShadow, not a mutated color: AppKit only syncs the view's
-        // shadow property onto its layer on a display pass.
+        // A whole NSShadow, not a mutated color: AppKit syncs the view's shadow to its layer only on
+        // a display pass.
         let menuShadow = NSShadow()
         menuShadow.shadowColor = NSColor.black
             .withAlphaComponent(dark ? 0.37 : (flat ? 0.08 : 0.21))
@@ -661,23 +587,20 @@ final class PanelCanvas {
         panel?.hasShadow = false
     }
 
-    /// Settle path: keep the clone, just refresh appearance-tied colors.
     private func useRestShadow() {
         useFlightShadow()
     }
 
-    /// Re-applies the appearance-tied rim and shadow tints: useFlightShadow only
-    /// runs on a flight or settle, so a light/dark switch (or first open, before
-    /// launch appearance resolves) would otherwise show the wrong mode's rim.
+    /// Re-applies appearance-tied rim and shadow tints: useFlightShadow runs only on a flight or
+    /// settle, so a light/dark switch or first open would show the wrong rim.
     func refreshAppearance() {
         guard panel != nil else { return }
         useRestShadow()
         tintBands()
     }
 
-    /// Paints the detail band (labelColor at 8%, matching the SwiftUI
-    /// Color.primary band the detail rows show) on banded blocks' clip layers,
-    /// resolved against the current appearance.
+    /// Paints the detail band (labelColor at 8%, matching SwiftUI's Color.primary band) on banded
+    /// blocks' clip layers, resolved against the current appearance.
     func tintBands() {
         let appearance = shellView?.effectiveAppearance ?? NSApp.effectiveAppearance
         var band = NSColor.labelColor.withAlphaComponent(0.08).cgColor
@@ -690,8 +613,6 @@ final class PanelCanvas {
         }
     }
 
-    /// Screen rect of the VISIBLE panel. The window frame includes the
-    /// transparent shadow margins, so outside-click tests use this.
     func visibleScreenFrame() -> NSRect {
         guard let panel, let shell = shellView, let root = panel.contentView else { return .zero }
         return panel.convertToScreen(root.convert(shell.frame, to: nil))
@@ -704,7 +625,6 @@ final class PanelCanvas {
 
     private weak var linkScreen: NSScreen?
 
-    /// Re-sync the spring's display link to the screen the panel is on now.
     func retargetLinkIfNeeded() {
         guard let panel, let screen = panel.screen, let v = panel.contentView,
               screen !== linkScreen else { return }
@@ -713,9 +633,6 @@ final class PanelCanvas {
         PanelCanvas.log.log("link fps=\(screen.maximumFramesPerSecond)")
     }
 
-    /// Stops vsync wakeups while hidden (idle ticks aren't free at 60-165Hz).
-    /// Snaps any in-flight animation first so a paused link can't strand
-    /// onSettle's cleanup.
     func parkSpring() {
         if spring.isAnimating { snapToTargets() }
         spring.setPaused(true)
@@ -725,13 +642,12 @@ final class PanelCanvas {
         spring.setPaused(false)
     }
 
-    /// Warm-up pre-paint: draw every block once while the panel is invisible
-    /// so no first reveal is ever a first paint (failure map item 6).
+    /// Warm-up pre-paint: draw every block once while invisible (failure map #6).
     func prePaint() {
         ignoreCap = true
         for b in blocks { b.current = b.contentHeight }
         footer?.current = footer?.contentHeight ?? 0
-        // The window must hold EVERY block at full height for this one paint.
+        // The window must hold every block at full height for this one paint.
         let needed = blocks.reduce(topInset + docTopInset + docBottomInset) { $0 + $1.contentHeight }
             + (footer?.contentHeight ?? 0) + bottomMargin
         setWindowHeight(needed.rounded())

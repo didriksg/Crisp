@@ -1,11 +1,9 @@
 import Foundation
 import CoreGraphics
 
-/// Keeps DDC operations serial per physical display without coupling displays.
 final class DDCOperationQueuePool: @unchecked Sendable {
-    /// One outstanding `hold`; a reference type so release only signals the
-    /// queues its own hold parked. Unchecked: fields are immutable or move
-    /// only under the pool's lock.
+    /// One outstanding `hold`; a reference type so release signals only the queues its own hold
+    /// parked. Unchecked: fields are immutable or move only under the pool's lock.
     private final class Hold: @unchecked Sendable {
         let gate = DispatchSemaphore(value: 0)
         let timeout: TimeInterval
@@ -15,8 +13,8 @@ final class DDCOperationQueuePool: @unchecked Sendable {
     }
 
     private let lock = NSLock()
-    /// Kept for process lifetime: a reused displayID must land on the same
-    /// queue, or a new operation could overlap an in-flight one.
+    /// Kept for process lifetime: a reused displayID must land on the same queue, or a new
+    /// operation could overlap an in-flight one.
     private var queues: [CGDirectDisplayID: DispatchQueue] = [:]
     private var activeHolds: [Hold] = []
 
@@ -31,7 +29,6 @@ final class DDCOperationQueuePool: @unchecked Sendable {
             qos: .userInitiated
         )
         queues[displayID] = queue
-        // A display that gets its first operation during a hold is held too.
         let holds = activeHolds
         for hold in holds { hold.parked += 1 }
         lock.unlock()
@@ -41,9 +38,9 @@ final class DDCOperationQueuePool: @unchecked Sendable {
         return queue
     }
 
-    /// Parks every per-display queue, present and future, until the returned closure
-    /// runs; `onIdle` fires once queued work drains, so the caller knows I2C is free.
-    /// Each queue gives up after `timeout` so a lost release cannot wedge DDC.
+    /// Parks every per-display queue, present and future, until the returned closure runs;
+    /// `onIdle` fires once queued work drains (I2C is free). Each queue gives up after `timeout`
+    /// so a lost release can't wedge DDC.
     func hold(timeout: TimeInterval, onIdle: @escaping () -> Void) -> @Sendable () -> Void {
         let hold = Hold(timeout: timeout)
         lock.lock()

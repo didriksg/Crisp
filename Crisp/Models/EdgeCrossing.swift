@@ -1,17 +1,14 @@
 import CoreGraphics
 
-/// Where displays of different sizes meet, part of each shared edge has no display behind
-/// it and macOS stops the pointer there. This finds the nearest point on the display beyond
-/// that edge, so the pointer moves on instead of meeting a wall.
-/// All rects and points are in global display coordinates (origin top left, y down).
+/// Where displays of different sizes meet, part of a shared edge has no display behind it and
+/// macOS stops the pointer. This finds the nearest point on the display beyond, so the pointer
+/// moves on. Rects and points are in global coordinates (origin top left, y down).
 enum EdgeCrossing {
-    /// The point to warp to when the pointer at `point`, moving by `delta`, pushes against
-    /// an edge that another display touches but not at the pointer's height (or width).
-    /// Nil leaves the move to macOS: no push, no neighbour on that side, or the neighbour
-    /// already covers the spot (macOS crosses there by itself).
+    /// The point to warp to when the pointer at `point`, moving by `delta`, pushes against an edge
+    /// another display touches but not at the pointer's height (or width). Nil leaves it to macOS:
+    /// no push, no neighbour, or the neighbour already covers the spot.
     static func target(from point: CGPoint, delta: CGVector, displays: [CGRect]) -> CGPoint? {
         guard let here = displays.first(where: { $0.contains(point) }) else { return nil }
-        // The pointer stops within a point of the edge, fractionally on a scaled display.
         let slack: CGFloat = 1
         var best: (point: CGPoint, slide: CGFloat)?
         func offer(_ candidate: CGPoint, slide: CGFloat) {
@@ -38,25 +35,22 @@ enum EdgeCrossing {
     }
 }
 
-/// A jump that a move back takes back: a small push past the edge should not cost
-/// the pointer its place, so moving back across the edge before going far on the new
-/// display returns the pointer to `origin` instead of the height it slid to.
+/// A jump that a move back takes back: moving back across the edge before going far on the
+/// new display returns the pointer to `origin`, not the height it slid to.
 struct EdgeReturn {
     // ponytail: tuned by feel (40 was too small); no time limit, on purpose.
     static let reach: CGFloat = 150
 
-    /// Where the pointer was before the jump, on the display `from`.
     let origin: CGPoint
     let from: CGRect
-    /// Where the jump put it, on the display across the edge.
     let landing: CGPoint
 
     enum Step: Equatable { case wait, back(CGPoint), expire }
 
     func step(at point: CGPoint, delta: CGVector) -> Step {
         guard hypot(point.x - landing.x, point.y - landing.y) <= Self.reach else { return .expire }
-        // How far past `from` the pointer is on the crossing axis (1 on the landing edge,
-        // 0 or less once back on `from`), and the move's part back toward `from` and along the edge.
+        // How far past `from` the pointer is on the crossing axis (1 on the landing edge, 0 or less
+        // once back on `from`), and the move's part back toward `from` and along the edge.
         let gap, back, along: CGFloat
         if landing.x >= from.maxX {
             (gap, back, along) = (point.x - from.maxX + 1, -delta.dx, delta.dy)
@@ -67,7 +61,6 @@ struct EdgeReturn {
         } else {
             (gap, back, along) = (from.minY - point.y, delta.dy, delta.dx)
         }
-        // Mostly back, so a slide along the edge does not count.
         return gap <= 1 && back > abs(along) ? .back(origin) : .wait
     }
 }

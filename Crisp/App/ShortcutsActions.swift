@@ -1,8 +1,8 @@
 import AppIntents
 
-// Crisp's actions in the Shortcuts app (#188). Each one sends the request crispctl
-// would, through CrispControlServer.handle, so the checks, the errors and the
-// serialisation of connection changes are crispctl's. Metadata: scripts/appintents.sh.
+// Crisp's actions in Shortcuts (#188). Each sends the request crispctl would, through
+// CrispControlServer.handle, so checks, errors and connection serialisation are crispctl's.
+// Metadata: scripts/appintents.sh.
 
 /// Sends one crispctl request in-process; a refusal becomes the action's error.
 @MainActor
@@ -27,7 +27,7 @@ enum ShortcutsActionError: Error, CustomLocalizedStringResourceConvertible {
 
 // MARK: - Entities
 
-/// A saved preset as the Shortcuts app lists it.
+/// A saved preset as Shortcuts lists it.
 struct PresetEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Crisp Preset"
     static let defaultQuery = PresetQuery()
@@ -52,8 +52,8 @@ struct PresetQuery: EntityQuery {
     }
 }
 
-/// A display as the Shortcuts app lists it, by uuid, which survives an unplug or a
-/// wake. Displays Crisp holds disconnected are listed too, so Reconnect can name them.
+/// A display as Shortcuts lists it, by uuid, which survives an unplug or wake. Displays held
+/// disconnected are listed too, so Reconnect can name them.
 struct DisplayEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Crisp Display"
     static let defaultQuery = DisplayQuery()
@@ -78,8 +78,8 @@ struct DisplayQuery: EntityQuery {
     }
 }
 
-/// The Image Adjustment sliders, named as in the menu. Invert stays in crispctl: a
-/// switch does not fit the action's number.
+/// The Image Adjustment sliders, named as in the menu. Invert stays in crispctl: a switch
+/// doesn't fit the action's number.
 enum ImageSettingEntity: String, AppEnum {
     case contrast, gamma, gain, temperature
     case redGamma = "red-gamma", greenGamma = "green-gamma", blueGamma = "blue-gamma"

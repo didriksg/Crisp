@@ -1,8 +1,8 @@
 import Foundation
 
-/// Per-display software image adjustment parameters. Slider values run -100...+100
-/// with 0 = neutral, except quantizationLevels (2...256, 256 = no quantization).
-/// See docs/brightness-notes.md (gamma and software brightness) for the slider math.
+/// Per-display software image adjustment. Sliders run -100...+100 with 0 neutral, except
+/// quantizationLevels (2...256, 256 = none). Slider math: docs/brightness-notes.md (gamma and
+/// software brightness).
 struct GammaAdjustment: Codable, Equatable {
     var contrast: Double = 0.0
     var gammaVal: Double = 0.0          // gamma exponent 1.0 at 0
@@ -18,7 +18,6 @@ struct GammaAdjustment: Codable, Equatable {
     var isInverted: Bool = false
     var isPaused: Bool = false
 
-    /// Every value at neutral (pause does not count): nothing to apply or save.
     var isNeutral: Bool {
         contrast == 0 && gammaVal == 0 && gain == 0 && colorTemperature == 0 &&
         rGamma == 0 && gGamma == 0 && bGamma == 0 &&
@@ -26,8 +25,8 @@ struct GammaAdjustment: Codable, Equatable {
         quantizationLevels == 256
     }
 
-    /// The step `fraction` (0...1) of the way to `target`, for a fade. Invert and
-    /// pause cannot blend, so they take the target's value at the end.
+    /// The step `fraction` (0...1) of the way to `target`, for a fade. Invert and pause can't
+    /// blend, so they take the target's value at the end.
     func interpolated(to target: GammaAdjustment, fraction: Double) -> GammaAdjustment {
         guard fraction < 1 else { return target }
         func mix(_ from: Double, _ to: Double) -> Double { from + (to - from) * fraction }
@@ -47,8 +46,6 @@ struct GammaAdjustment: Codable, Equatable {
     }
 }
 
-/// crispctl's names for the adjustment (CrispControlImageSetting): clearer on the
-/// command line than the field names, which the saved state already uses.
 extension GammaAdjustment {
     func setting(_ setting: CrispControlImageSetting, to value: Double) -> GammaAdjustment {
         var adjustment = self

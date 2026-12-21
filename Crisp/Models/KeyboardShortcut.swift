@@ -1,31 +1,25 @@
 import Foundation
 
-/// A recorded global shortcut: a virtual key code plus Carbon modifier flags, with the
-/// key's display label captured at record time (layout-dependent, so it can't be
-/// re-derived later). Carbon/NSEvent masks are redeclared as raw values so this file
-/// stays Foundation-only and compiles into CrispTests without an app host.
+/// A recorded global shortcut: a virtual key code plus Carbon modifiers, with the key's label
+/// captured at record time (layout-dependent). Carbon/NSEvent masks are redeclared as raw values
+/// so this file stays Foundation-only and compiles into CrispTests.
 struct KeyboardShortcut: Equatable, Codable {
-    /// Virtual key code (kVK_*), the value RegisterEventHotKey wants.
     let keyCode: UInt32
-    /// Carbon modifier mask (cmdKey | shiftKey | optionKey | controlKey subset).
     let carbonModifiers: UInt32
-    /// Display label for the key itself ("H", "F5", "←"), captured at record time.
     let keyLabel: String
 
-    // Carbon HIToolbox modifier masks (Events.h).
     static let carbonCommand: UInt32 = 0x0100
     static let carbonShift: UInt32 = 0x0200
     static let carbonOption: UInt32 = 0x0800
     static let carbonControl: UInt32 = 0x1000
 
-    // NSEvent.ModifierFlags raw bits.
     private static let nsShift: UInt = 1 << 17
     private static let nsControl: UInt = 1 << 18
     private static let nsOption: UInt = 1 << 19
     private static let nsCommand: UInt = 1 << 20
 
-    /// Fails when the combo has none of ⌘, ⌥, ⌃: a bare key (or shift+key) is
-    /// typing, not a shortcut, and registering it would swallow normal input.
+    /// Fails without ⌘, ⌥ or ⌃: a bare key (or shift+key) is typing, and registering it
+    /// would swallow input.
     init?(keyCode: UInt16, nsModifierFlags: UInt, keyLabel: String) {
         var carbon: UInt32 = 0
         if nsModifierFlags & Self.nsCommand != 0 { carbon |= Self.carbonCommand }
@@ -38,7 +32,6 @@ struct KeyboardShortcut: Equatable, Codable {
         self.keyLabel = keyLabel
     }
 
-    /// "⌃⌥⇧⌘H": modifier glyphs in the canonical macOS order, then the key.
     var display: String {
         var glyphs = ""
         if carbonModifiers & Self.carbonControl != 0 { glyphs += "⌃" }
@@ -48,20 +41,17 @@ struct KeyboardShortcut: Equatable, Codable {
         return glyphs + keyLabel
     }
 
-    /// Same physical combo regardless of the captured label (layouts differ).
     func sameKeys(as other: KeyboardShortcut) -> Bool {
         keyCode == other.keyCode && carbonModifiers == other.carbonModifiers
     }
 
-    /// Named glyphs for keys with no printable character, else the typed character
-    /// uppercased. `characters` is the event's charactersIgnoringModifiers.
+    /// Named glyphs for keys with no printable character, else the typed character uppercased.
     static func keyLabel(keyCode: UInt16, characters: String?) -> String {
         if let special = specialKeyLabels[keyCode] { return special }
         guard let ch = characters, !ch.isEmpty else { return "" }
         return ch.uppercased()
     }
 
-    /// Virtual key codes (Carbon Events.h kVK_*) for keys without a printable character.
     private static let specialKeyLabels: [UInt16: String] = [
         36: "↩", 48: "⇥", 49: "Space", 51: "⌫", 76: "⌤",
         114: "Help", 115: "↖", 116: "⇞", 117: "⌦", 119: "↘", 121: "⇟",

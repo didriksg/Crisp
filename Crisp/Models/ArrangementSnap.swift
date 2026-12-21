@@ -1,9 +1,8 @@
 import CoreGraphics
 
-/// Snapping for a display dragged in Arrange Displays. All rects are in global display
+/// Snapping for a display dragged in Arrange Displays. Rects are in global display
 /// coordinates (origin top left, y down).
 enum ArrangementSnap {
-    /// A line through both centers, from the far edge of one display to the far edge of the other.
     struct Guide: Equatable {
         var from: CGPoint
         var to: CGPoint
@@ -15,9 +14,9 @@ enum ArrangementSnap {
         var centerGuide: Guide?
     }
 
-    /// Hugs the nearest neighbour's side, then slides along that side to line up an edge or
-    /// the center with it, whichever is nearest within its leeway. An alignment that would
-    /// slide into a third display is dropped.
+    /// Hugs the nearest neighbour's side, then slides along it to line up an edge or the center,
+    /// whichever is nearest within its leeway. An alignment that would slide into a third
+    /// display is dropped.
     static func snapped(_ rect: CGRect, others: [CGRect], edgeThreshold: CGFloat,
                         centerThreshold: CGFloat) -> Result {
         var r = rect
@@ -51,7 +50,6 @@ enum ArrangementSnap {
             return Result(rect: r)
         }
 
-        // Slide along the shared side: top/bottom (or left/right) edges, or the centers.
         let edges = sideBySide
             ? [partner.minY - r.minY, partner.maxY - r.maxY]
             : [partner.minX - r.minX, partner.maxX - r.maxX]
@@ -67,7 +65,6 @@ enum ArrangementSnap {
             if !overlaps { r = slid }
         }
 
-        // Rounding to whole points can leave a center half a point off.
         let centered = sideBySide ? abs(partner.midY - r.midY) <= 0.5 : abs(partner.midX - r.midX) <= 0.5
         guard centered else { return Result(rect: r) }
         let guide = sideBySide

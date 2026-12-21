@@ -1,8 +1,8 @@
 import AppKit
 import Combine
 
-/// The opt-in cup in the menu bar (#266): a click turns Keep Awake on or off with no limit,
-/// a right click opens a menu with the time limits. Shown while the setting is on.
+/// The opt-in cup in the menu bar (#266): a click toggles Keep Awake with no limit, a right
+/// click opens the time limits. Shown while the setting is on.
 @MainActor
 final class KeepAwakeStatusItem: NSObject {
     private var item: NSStatusItem?
@@ -31,7 +31,7 @@ final class KeepAwakeStatusItem: NSObject {
     }
 
     private func makeItem() -> NSStatusItem {
-        // Same length rule as Crisp's own item (see AppDelegate.setupStatusItem).
+        // Same length rule as Crisp's own item (AppDelegate.setupStatusItem).
         let length = SystemLook.isMacOS27OrLater ? NSStatusItem.variableLength : NSStatusItem.squareLength
         let item = NSStatusBar.system.statusItem(withLength: length)
         item.autosaveName = "crisp.keepAwake"
