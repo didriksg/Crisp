@@ -351,6 +351,7 @@ struct AdvancedDisplaysTab: View {
                 ForEach(displays) { display in
                     DisplayPicture(display: display, isSelected: display.displayID == selected?.displayID)
                         .onTapGesture { selection = display.displayID }
+                        .accessibilityAction { selection = display.displayID }
                 }
             }
             .padding(.horizontal, 20)

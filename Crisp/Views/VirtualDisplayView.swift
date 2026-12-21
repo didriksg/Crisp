@@ -45,8 +45,7 @@ struct VirtualDisplayView: View {
                 openManager()
             }
             .onHover { manageHovered = $0 }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
+            .rowButton(openManager)
         }
     }
 

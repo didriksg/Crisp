@@ -136,6 +136,8 @@ struct PresetRow: View {
                 .font(.body)
                 .fontWeight(isCurrentMatch ? .semibold : .regular)
                 .lineLimit(1)
+                // The name, not the row: the options menu stays its own element.
+                .rowButton(apply)
 
             Spacer()
 
@@ -173,15 +175,19 @@ struct PresetRow: View {
         .menuRowHover(isHovered)
         .contentShape(Rectangle())
         .onTapGesture {
-            // The checkmarked row applies again too: a change made outside Crisp leaves the checkmark on
-            // (#212).
-            guard PanelOpenGuard.allowsActivation, !PresetService.shared.isApplying else { return }
-            Task { await PresetService.shared.applyPreset(preset) }
+            guard PanelOpenGuard.allowsActivation else { return }
+            apply()
         }
         .onHover { isHovered = $0 }
         .help(resolutionSummary ?? "")
         .contextMenu { rowActions }
         .disabled(PresetService.shared.isApplying)
+    }
+
+    /// The checkmarked row applies again too: a change made outside Crisp leaves the checkmark on (#212).
+    private func apply() {
+        guard !PresetService.shared.isApplying else { return }
+        Task { await PresetService.shared.applyPreset(preset) }
     }
 
     @ViewBuilder

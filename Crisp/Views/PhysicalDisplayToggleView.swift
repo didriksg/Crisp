@@ -28,20 +28,8 @@ struct DisconnectDisplayRow: View {
                 .menuRowHover(isHovered)
                 .onHover { isHovered = $0 }
                 .contentShape(Rectangle())
-                .onTapGesture {
-                    guard !busy else { return }
-                    busy = true
-                    errorMessage = nil
-                    Task { @MainActor in
-                        let result = await service.disconnect(display)
-                        displayManager.refreshDisplays()
-                        if case .failure(let err) = result {
-                            errorMessage = err.description
-                            clearErrorLater { [shown = errorMessage] in if errorMessage == shown { errorMessage = nil } }
-                        }
-                        busy = false
-                    }
-                }
+                .onTapGesture(perform: disconnect)
+                .rowButton(disconnect)
 
                 // Outlives a replug and reboot (PhysicalDisplayToggleService.reconcile); nothing else shows
                 // the state, so say it here.
@@ -59,6 +47,21 @@ struct DisconnectDisplayRow: View {
                         .padding(.bottom, 4)
                 }
             }
+        }
+    }
+
+    private func disconnect() {
+        guard !busy else { return }
+        busy = true
+        errorMessage = nil
+        Task { @MainActor in
+            let result = await service.disconnect(display)
+            displayManager.refreshDisplays()
+            if case .failure(let err) = result {
+                errorMessage = err.description
+                clearErrorLater { [shown = errorMessage] in if errorMessage == shown { errorMessage = nil } }
+            }
+            busy = false
         }
     }
 }
@@ -152,10 +155,12 @@ private struct DisconnectedDisplayRow: View {
             guard !busy else { return }
             onReconnect()
         }
-        .accessibilityElement(children: .combine)
+        .rowButton {
+            guard !busy else { return }
+            onReconnect()
+        }
         .accessibilityLabel("\(record.name), disconnected")
         .accessibilityHint("Reconnect this display")
-        .accessibilityAddTraits(.isButton)
     }
 }
 

@@ -146,6 +146,7 @@ struct ImageAdjustmentView: View {
                 .foregroundColor(.blue)
                 .frame(width: 18)
                 .font(.caption)
+                .accessibilityHidden(true)
 
             Text("Quantization")
                 .font(.caption)
@@ -157,6 +158,7 @@ struct ImageAdjustmentView: View {
                    in: 2...256) { _ in
                 commitAdjustment()
             }
+            .accessibilityLabel("Quantization")
 
             Text(quantLevels >= 255 ? "∞" : "\(Int(quantLevels))")
                 .font(.caption)
@@ -246,6 +248,7 @@ private struct AdjustRow: View {
                 .foregroundColor(accent)
                 .frame(width: 18)
                 .font(.caption)
+                .accessibilityHidden(true)
 
             Text(label)
                 .font(.caption)
@@ -262,6 +265,8 @@ private struct AdjustRow: View {
                 }
             }
             .tint(accent)
+            .accessibilityLabel(label)
+            .accessibilityValue(percentLabel(value))
 
             Text(percentLabel(value))
                 .font(.caption)
