@@ -21,6 +21,10 @@ final class AutoBrightnessService: ObservableObject, @unchecked Sendable {
         didSet {
             if isEnabled {
                 needsRebaseline = true
+                // Turning it on syncs now: without this the first apply waits for the built-in to move 2%
+                // from the level of the last time it was on, or for 30 s after a manual change.
+                lastAppliedBrightness = -1
+                lastExternalManualAdjust = nil
                 startPolling()
             } else {
                 stopPolling()
