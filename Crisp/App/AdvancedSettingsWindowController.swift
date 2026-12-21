@@ -130,6 +130,18 @@ final class AdvancedSettingsWindowController: NSWindowController, NSWindowDelega
         // A recording in this window must not leave every hotkey suspended.
         NotificationCenter.default.post(name: .crispStopShortcutRecording, object: nil)
         NSApp.setActivationPolicy(.accessory)
+        // A kept window holds every tab's view graph, about 17 MB once each tab was shown (measured
+        // 2026-12-21, `footprint`). The next open builds it again; frame and tab are saved.
+        Task { @MainActor in
+            guard window?.isVisible == false else { return }  // opened again in the same turn
+            displaysWatch = nil
+            heights = [:]
+            // AppKit keeps the closed window itself a while longer, so take the tabs out of it. The
+            // autosave name goes first, or the emptied window's frame would be saved.
+            window?.setFrameAutosaveName("")
+            window?.contentViewController = nil
+            window = nil
+        }
     }
 }
 
