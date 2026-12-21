@@ -182,6 +182,7 @@ class DisplayManager: ObservableObject {
             GammaService.shared.invalidate(for: $0)
             BrightnessBoostService.shared.invalidate(for: $0)
             VolumeService.shared.invalidate(for: $0)
+            InputSwitchService.shared.invalidate(for: $0)
         }
         // Checked against the online list, not removedIDs: the mirror virtual is never in
         // `displays`, so its death wouldn't show up there otherwise.
