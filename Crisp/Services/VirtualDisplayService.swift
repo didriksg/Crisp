@@ -340,8 +340,6 @@ final class VirtualDisplayService: ObservableObject, @unchecked Sendable {
         return true
     }
 
-    /// Bounded wait for a torn-down virtual display to leave the online list: dropping the
-    /// strong reference starts async teardown, but WindowServer finishes on its own time.
     private func isDisplayOnline(_ displayID: CGDirectDisplayID) -> Bool {
         var count: UInt32 = 0
         guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return false }
@@ -350,6 +348,8 @@ final class VirtualDisplayService: ObservableObject, @unchecked Sendable {
         return ids.prefix(Int(count)).contains(displayID)
     }
 
+    /// Bounded wait for a torn-down virtual display to leave the online list: dropping the
+    /// strong reference starts async teardown, but WindowServer finishes on its own time.
     private func waitForDisplayOffline(_ displayID: CGDirectDisplayID) async {
         guard isDisplayOnline(displayID) else { return }
         await ReconfigEvents.shared.next(for: displayID, matching: .removeFlag, timeout: 1.5)

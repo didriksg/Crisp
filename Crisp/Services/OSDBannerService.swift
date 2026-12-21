@@ -203,6 +203,9 @@ final class OSDBannerService {
             .insetBy(dx: -windowMargin, dy: -windowMargin)
     }
 
+    private static var fullScreenCache: [CGDirectDisplayID: (value: Bool, at: Date)] = [:]
+    private static let fullScreenCacheLife: TimeInterval = 0.5
+
     /// Whether `screen` is showing a full-screen space: the system then
     /// centres its capsule on the midline instead of hanging under the menu
     /// bar item, which moves off that screen. Only a window owned by an app
@@ -210,9 +213,6 @@ final class OSDBannerService {
     /// misdetects as full screen. Cached briefly per display since the window
     /// list is a window-server round trip.
     /// Measured: see docs/osd-notes.md (Full-screen detection).
-    private static var fullScreenCache: [CGDirectDisplayID: (value: Bool, at: Date)] = [:]
-    private static let fullScreenCacheLife: TimeInterval = 0.5
-
     private static func showsFullScreenWindow(_ screen: NSScreen) -> Bool {
         guard let displayID = displayID(of: screen) else { return false }
         if let hit = fullScreenCache[displayID],

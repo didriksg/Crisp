@@ -1,4 +1,3 @@
-// Crisp/Services/BrightnessBoostService.swift
 import AppKit
 import CoreGraphics
 
@@ -476,7 +475,7 @@ final class BrightnessBoostService {
         )
     }
 
-    // MARK: - MonitorPanel HDR mode (private API; selectors verified by the Task 1 spike)
+    // MARK: - MonitorPanel HDR mode (private API)
 
     private func mpDisplay(for displayID: CGDirectDisplayID) -> NSObject? {
         guard let displays = manager?.value(forKey: "displays") as? [NSObject] else { return nil }

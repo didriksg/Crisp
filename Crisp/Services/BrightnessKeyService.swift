@@ -39,7 +39,7 @@ final class BrightnessKeyService: @unchecked Sendable {
     private var selfRetained: Unmanaged<BrightnessKeyService>?
     /// Monotonic time (systemUptime) of the last tap disable. retryUntilArmed
     /// waits rearmSettleDelay past this before re-arming, to avoid the freeze
-    /// a re-arm during an unresolved revoke causes. (kome)
+    /// a re-arm during an unresolved revoke causes.
     private var disabledAt: TimeInterval = 0
     /// The current tap has received an event. On macOS 27.3 a tap made under a
     /// "Choose Apps" grant never does (see KeyAccess).
@@ -85,7 +85,7 @@ final class BrightnessKeyService: @unchecked Sendable {
     // MARK: - Start / Stop
 
     /// Starts the tap whenever trust is effective, not only at launch: after an upgrade
-    /// the launch-time check can read false while macOS re-validates the bundle (vx44).
+    /// the launch-time check can read false while macOS re-validates the bundle.
     func startIfTrusted() {
         if AXIsProcessTrusted() { start() }
     }
@@ -155,7 +155,7 @@ final class BrightnessKeyService: @unchecked Sendable {
     // MARK: - Accessibility retry
     // No system notification exists for Accessibility-trust changes, so this polls and also
     // retries on app-activation. Do not bound it to a fixed timeout and give up: that leaves
-    // the feature dead until an app restart. (b00d.2)
+    // the feature dead until an app restart.
 
     private var pollTimer: Timer?
     private var activationObserver: NSObjectProtocol?
@@ -183,7 +183,7 @@ final class BrightnessKeyService: @unchecked Sendable {
     }
 
     /// Long enough to outlast the AXIsProcessTrusted()/TCC lag that follows a
-    /// revoke; re-arming before that churns and freezes input. (kome)
+    /// revoke; re-arming before that churns and freezes input.
     private static let rearmSettleDelay: TimeInterval = 3.0
 
     /// disabledAt is 0 on the initial grant flow, so this arms immediately then.
@@ -210,7 +210,7 @@ final class BrightnessKeyService: @unchecked Sendable {
     // MARK: - Trust watchdog
     // A revoke freezes clicks system-wide for ~1s while WindowServer force-times-out the tap;
     // waiting for that timeout event means waiting through the freeze. So this polls trust
-    // faster than that timeout and tears the tap down itself the instant it drops. (kome)
+    // faster than that timeout and tears the tap down itself the instant it drops.
 
     private var trustWatchdog: Timer?
 
@@ -253,7 +253,7 @@ final class BrightnessKeyService: @unchecked Sendable {
         // AXIsProcessTrusted() keeps returning a cached true for a second or
         // two, and re-enabling in that window churns and freezes clicks
         // system-wide. Tear it down instead and let retryUntilArmed re-install
-        // it once trust has actually resolved. (kome)
+        // it once trust has actually resolved.
         if type.rawValue == CGEventType.tapDisabledByTimeout.rawValue ||
            type.rawValue == CGEventType.tapDisabledByUserInput.rawValue {
             Self.log.notice("key tap disabled by the system (\(type.rawValue == CGEventType.tapDisabledByTimeout.rawValue ? "timeout" : "user input", privacy: .public)), re-arming after settle")

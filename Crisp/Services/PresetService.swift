@@ -306,7 +306,6 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         await applyMirroring(of: preset, displays: displays)
         applyNightShift(preset.nightShift)
         activePresetID = preset.id
-        // DisplayManager is not a singleton; callers with a DisplayManager ref can call refreshDisplays().
     }
 
     /// Breaks hardware mirrors that would block disconnecting a master or changing a display's

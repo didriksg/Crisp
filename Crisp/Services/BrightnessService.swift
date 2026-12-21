@@ -201,12 +201,12 @@ final class BrightnessService: @unchecked Sendable {
 
     // MARK: - DDC Availability Cache
 
-    /// Tracks whether hardware DDC is available for each external display.
+    private static let log = Logger(subsystem: "com.crisp.app", category: "brightness")
+
+    /// Whether hardware DDC is available for each external display.
     /// nil  = not yet determined
     /// true = DDC write succeeded at least once
     /// false = DDC write has failed; use software (gamma) fallback
-    private static let log = Logger(subsystem: "com.crisp.app", category: "brightness")
-
     private var ddcAvailable: [CGDirectDisplayID: Bool] = [:]
     private let ddcAvailableLock = NSLock()
 

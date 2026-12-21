@@ -190,7 +190,6 @@ struct AdvancedVirtualDisplaysTab: View {
         }
     }
 
-    /// + makes and turns on a new display at the first size not saved yet, then selects it.
     /// + opens the create sheet, starting at the first size not saved yet.
     private func add() {
         let size = Self.sizes.first { size in
@@ -341,7 +340,7 @@ private struct VirtualDisplayEditor: View {
         return options.contains(draft.refreshRate) ? options : (options + [draft.refreshRate]).sorted()
     }
 
-    /// Same bounds as before the move: 640...8192 by 480...8192.
+    /// 640...8192 by 480...8192.
     private var customSize: (width: Int, height: Int)? {
         guard let width = Int(customWidth), let height = Int(customHeight),
               CrispControlModel.virtualWidths.contains(width), CrispControlModel.virtualHeights.contains(height) else { return nil }

@@ -447,7 +447,7 @@ enum CrispControlModel {
         }
         return .success(hdr: .init(displayID: displayID, enabled: enabled))
     }
-    static let hdrUncertainRecovery = "outcome is uncertain; do not retry automatically—run "
+    static let hdrUncertainRecovery = "outcome is uncertain; do not retry automatically; run "
         + "'crispctl hdr get <display>' before deciding whether to retry"
 
     static func handle(

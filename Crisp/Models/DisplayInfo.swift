@@ -43,7 +43,7 @@ class DisplayInfo: ObservableObject, Identifiable {
 
     /// Persists across sleep/wake even if macOS reassigns the CGDirectDisplayID.
     var displayUUID: String {
-        // Fallback: vendor+model+serial hash is more stable than raw displayID
+        // Fallback: vendor, model and serial are more stable than the raw displayID
         Self.cgDisplayUUID(displayID) ?? "v\(vendorNumber)-m\(modelNumber)-s\(serialNumber)"
     }
 
