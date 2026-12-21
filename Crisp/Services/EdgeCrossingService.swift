@@ -11,7 +11,6 @@ final class EdgeCrossingService {
     private var monitors: [Any] = []
     private var screenObserver: NSObjectProtocol?
     private var displayBounds: [CGRect] = []
-    /// The last jump, while a move back can still take it back.
     private var lastJump: EdgeReturn?
 
     func setEnabled(_ enabled: Bool) {

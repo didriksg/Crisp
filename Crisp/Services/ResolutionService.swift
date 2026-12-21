@@ -3,24 +3,22 @@ import Foundation
 import ColorSync // CGDisplayCreateUUIDFromDisplayID
 import os
 
-// CGDisplayMode isn't Sendable; needed to pass a main-actor-read mode to the nonisolated
-// apply path (same reason as VirtualDisplayService's CGVirtualDisplay conformances).
+// CGDisplayMode isn't Sendable; this passes a main-actor-read mode to the nonisolated apply path (as
+// VirtualDisplayService's conformances).
 extension CGDisplayMode: @unchecked @retroactive Sendable {}
 
-/// Reads and changes display resolution modes. See docs/display-notes.md (ResolutionService).
+/// See docs/display-notes.md (ResolutionService).
 @MainActor
 final class ResolutionService: @unchecked Sendable {
     static let shared = ResolutionService()
     private init() {
-        // Stale key from the old always-remember store this replaced; clearing it prevents
-        // a future reader resurrecting a preference the user never set for this display set.
         UserDefaults.standard.removeObject(forKey: "crisp.ResolutionService.savedModesByUUID")
     }
 
     nonisolated private static let log = Logger(subsystem: "com.crisp.app", category: "display")
 
-    /// Held by attributes, not the volatile ioDisplayModeID, which macOS reassigns whenever
-    /// the mode list rebuilds. See docs/display-notes.md (ResolutionService).
+    /// Held by attributes, not ioDisplayModeID, which macOS reassigns when the mode list rebuilds. See
+    /// docs/display-notes.md (ResolutionService).
     private struct SavedMode: Equatable {
         let width: Int
         let height: Int
@@ -32,7 +30,6 @@ final class ResolutionService: @unchecked Sendable {
     /// at each sleep. See docs/display-notes.md (ResolutionService).
     private var sleepModes: [String: SavedMode]?
 
-    /// Records what every display is at, called as the screens go to sleep.
     func snapshotModesForSleep() {
         var snapshot: [String: SavedMode] = [:]
         for displayID in Self.onlineDisplayIDs() {
@@ -45,8 +42,8 @@ final class ResolutionService: @unchecked Sendable {
         Self.log.notice("screens asleep: remembered \(snapshot.count, privacy: .public) display mode(s)")
     }
 
-    /// Online, not active: a display keeps its mode while it sleeps but drops out
-    /// of the active list, and the snapshot is taken exactly as that happens.
+    /// Online, not active: a display keeps its mode asleep but drops out of the active list just as the
+    /// snapshot is taken.
     private static func onlineDisplayIDs() -> [CGDirectDisplayID] {
         var count: UInt32 = 0
         guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
@@ -68,10 +65,9 @@ final class ResolutionService: @unchecked Sendable {
         return abs(a - b) < 1.0
     }
 
-    /// Restores the pre-sleep mode if macOS brought the display back on a different one; skips
-    /// rather than forces a fallback when the exact size no longer exists.
+    /// Restores the pre-sleep mode if macOS brought the display back on another; skips (no fallback) when
+    /// the exact size is gone. Returns the restore task, or nil.
     /// See docs/display-notes.md (ResolutionService).
-    /// Returns the restore task, or nil when no restore is attempted.
     @discardableResult
     func restoreModeAfterWakeIfNeeded(for displayID: CGDirectDisplayID) -> Task<Bool, Never>? {
         // A mirrored beyond-cap size (#65) belongs to MirroredModeService to restore, not us.
@@ -79,11 +75,10 @@ final class ResolutionService: @unchecked Sendable {
         guard let snapshot = sleepModes, let key = Self.uuidKey(for: displayID),
               let saved = snapshot[key] else { return nil }
 
-        // Display set changed while asleep (different desk); skip rather than clear, since
-        // a later wake pass may still see the old set again.
+        // Display set changed while asleep (different desk): skip rather than clear, a later wake pass may
+        // see the old set again.
         guard Set(snapshot.keys) == Set(Self.onlineDisplayIDs().compactMap(Self.uuidKey(for:))) else { return nil }
 
-        // Already at the saved resolution? Nothing to do.
         if let cur = CGDisplayCopyDisplayMode(displayID),
            cur.width == saved.width, cur.height == saved.height,
            (cur.pixelWidth > cur.width) == saved.hidpi,
@@ -110,9 +105,8 @@ final class ResolutionService: @unchecked Sendable {
         }
     }
 
-    /// Re-applies the first mode in the menu's list that matches, hidden HiDPI variants
-    /// included: mode IDs renumber when the list rebuilds, and the public call cannot set a
-    /// hidden mode, so a restore goes the way the menu does. nil when no mode matches.
+    /// Re-applies the first mode in the menu's list that matches, hidden HiDPI variants included: mode IDs
+    /// renumber on a rebuild and the public call cannot set a hidden mode. nil when none matches.
     func reapply(on displayID: CGDirectDisplayID, where match: (DisplayMode) -> Bool) async -> Bool? {
         guard let mode = DisplayMode.availableModes(for: displayID).first(where: match) else { return nil }
         let options: CFDictionary = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
@@ -126,8 +120,7 @@ final class ResolutionService: @unchecked Sendable {
 
     // MARK: - Apply
 
-    /// Sets a display mode; mirror-aware (applies to the mirror source, not target).
-    /// See docs/display-notes.md (ResolutionService).
+    /// Mirror-aware: applies to the mirror source. See docs/display-notes.md (ResolutionService).
     func setDisplayMode(_ mode: DisplayMode, for displayID: CGDirectDisplayID) async -> Bool {
         PresetService.shared.noteManualChange()
         let (targetID, isMirrorRedirect) = resolvedTargetDisplayID(for: displayID)
@@ -137,37 +130,33 @@ final class ResolutionService: @unchecked Sendable {
 
         let options: CFDictionary = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
 
-        // Enumerate modes off the main thread to avoid blocking the UI
         let cgMode: CGDisplayMode? = await Task.detached(priority: .userInitiated) {
             guard let allRaw = CGDisplayCopyAllDisplayModes(targetID, options) as? [CGDisplayMode] else {
                 return nil
             }
 
-            // First try: exact modeID match (works when targetID == displayID)
             if let exact = allRaw.first(where: { $0.ioDisplayModeID == mode.ioDisplayModeID }) {
                 return exact
             }
 
-            // Second try: size+HiDPI match, but only on a mirror redirect (different modeID
-            // space). For a normal display a missing id is a CGS hidden mode; size-matching
-            // there would wrongly pick CG's low-refresh twin, so fall through to CGS instead.
+            // Size+HiDPI match, only on a mirror redirect (different modeID space). On a normal display a
+            // missing id is a CGS hidden mode, and size-matching would pick CG's low-refresh twin, so fall
+            // through to CGS.
             return isMirrorRedirect ? ResolutionService.bestMatchingMode(in: allRaw, for: mode) : nil
         }.value
 
         guard let cgMode else {
-            // No CGDisplayMode with this id: a CGS-hidden HiDPI variant, or the mirror-source
-            // last resort. Both apply through the CGS transaction API.
+            // No CGDisplayMode with this id: a CGS-hidden HiDPI variant or the mirror-source last resort;
+            // both apply through CGS.
             return await cgsFallback(modeID: UInt32(bitPattern: mode.ioDisplayModeID), on: targetID, scope: scope)
         }
 
-        // Apply via standard public CG API (off main thread to avoid blocking the UI)
         let success = await Task.detached(priority: .userInitiated) {
             await ResolutionService.applyModeSync(cgMode, on: targetID, scope: scope)
         }.value
 
         if success { return true }
 
-        // Fallback: CGSConfigureDisplayMode
         return await cgsFallback(modeID: UInt32(bitPattern: cgMode.ioDisplayModeID), on: targetID, scope: scope)
     }
 
@@ -198,15 +187,12 @@ final class ResolutionService: @unchecked Sendable {
 
     // MARK: - Mirror resolution
 
-    /// Returns the display ID that should receive the mode change, plus a flag indicating
-    /// whether a mirror redirect occurred.
     private func resolvedTargetDisplayID(for displayID: CGDirectDisplayID) -> (CGDirectDisplayID, Bool) {
         let mirrorSource = CGDisplayMirrorsDisplay(displayID)
         guard mirrorSource != kCGNullDirectDisplay else {
             return (displayID, false)
         }
 
-        // Verify the source exists and has modes
         let options: CFDictionary = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
         guard let sourceModes = CGDisplayCopyAllDisplayModes(mirrorSource, options) as? [CGDisplayMode],
               !sourceModes.isEmpty else {
@@ -218,9 +204,7 @@ final class ResolutionService: @unchecked Sendable {
 
     // MARK: - Mode attribute matching
 
-    /// Best CGDisplayMode match for `mode`'s logical size, preferring an exact HiDPI-flag match.
     nonisolated static func bestMatchingMode(in rawModes: [CGDisplayMode], for mode: DisplayMode) -> CGDisplayMode? {
-        // Exact logical size + HiDPI
         let exact = rawModes.first(where: {
             $0.width == mode.width &&
             $0.height == mode.height &&
@@ -229,7 +213,6 @@ final class ResolutionService: @unchecked Sendable {
         })
         if let m = exact { return m }
 
-        // Relax HiDPI constraint
         return rawModes.first(where: {
             $0.width == mode.width &&
             $0.height == mode.height &&
@@ -239,8 +222,6 @@ final class ResolutionService: @unchecked Sendable {
 
     // MARK: - Commit via public CG API (async, call off main thread)
 
-    /// Applies a mode change off the calling thread; the whole Begin/Configure/Complete
-    /// transaction runs inside `CGHelpers.runWithTimeout` so it cannot block WindowServer IPC forever.
     nonisolated static func applyModeSync(
         _ cgMode: CGDisplayMode,
         on displayID: CGDirectDisplayID,

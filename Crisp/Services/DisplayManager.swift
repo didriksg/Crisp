@@ -36,10 +36,9 @@ private func displayReconfigCallback(
     }
 }
 
-/// Awaitable bridge over the CG reconfiguration callback: suspend until `displayID` posts a
-/// completed event matching `flags`, or the timeout elapses. Replaces blind sleeps/polls.
-/// Events aren't replayed, so callers must check their condition right before awaiting; a
-/// MainActor caller is race-free with the resolving callback, others bound the miss to `timeout`.
+/// Awaitable bridge over the CG reconfiguration callback: waits until `displayID` posts a completed event
+/// matching `flags`, or the timeout. Events are not replayed, so check the condition right before awaiting;
+/// a MainActor caller is race-free with the callback, others lose at most `timeout`.
 @MainActor
 final class ReconfigEvents {
     static let shared = ReconfigEvents()
@@ -52,7 +51,6 @@ final class ReconfigEvents {
     }
     private var waiters: [UUID: Waiter] = [:]
 
-    /// Called from the reconfiguration callback for completed changes only.
     func resolve(displayID: CGDirectDisplayID, flags: CGDisplayChangeSummaryFlags) {
         for (token, waiter) in waiters
         where waiter.displayID == displayID && !flags.isDisjoint(with: waiter.flags) {
@@ -82,17 +80,15 @@ final class ReconfigEvents {
 @MainActor
 class DisplayManager: ObservableObject {
     @Published var displays: [DisplayInfo] = []
-    /// Display whose menu bar the panel was opened on; listed first, like the native displays panel.
     @Published var activePanelDisplayID: CGDirectDisplayID?
 
-    /// A smooth-scaling toggle soft-reconnects the display, which drops it from the list and
-    /// re-adds it as a fresh DisplayInfo, wiping its row's expansion @State. The enable flow
-    /// sets this to the display's stable UUID afterward so the menu re-expands that display's
-    /// detail and Resolution section, landing the user back where they were. Cleared once applied.
+    /// A smooth-scaling toggle soft-reconnects the display, re-adding it as a fresh DisplayInfo and wiping
+    /// its row's expansion @State. The enable flow sets this to the display's UUID so the menu re-expands
+    /// its Resolution section. Cleared once applied.
     @Published var pendingResolutionExpandUUID: String?
 
-    /// What each external display ID named at the last refresh, so only the IDs whose
-    /// fingerprint actually changed invalidate their DDC transport (not an untouched display).
+    /// What each external ID named at the last refresh: only IDs whose fingerprint changed invalidate their
+    /// DDC transport.
     private var externalChannelFingerprints: [CGDirectDisplayID: String] = [:]
 
     // nonisolated(unsafe) so deinit (nonisolated in Swift 6) can access this.
@@ -103,9 +99,8 @@ class DisplayManager: ObservableObject {
         PhysicalDisplayToggleService.shared.displayManager = self
         refreshDisplays()
         setupReconfigCallback()
-        // The CG reconfiguration callback fires before NSScreen.screens includes a new
-        // display, so DisplayInfo.init can miss its localized name; this notification is the
-        // first moment AppKit's screen list is guaranteed current.
+        // The CG callback fires before NSScreen.screens has a new display, so DisplayInfo.init can miss its
+        // name; this notification is the first moment the screen list is current.
         screenParamsObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
@@ -125,8 +120,6 @@ class DisplayManager: ObservableObject {
         }
     }
 
-    /// Replaces a "Display N" fallback left by the connect-time race (see init), and
-    /// tracks renames macOS applies to its own list.
     private func refreshDisplayNames() {
         for display in displays where !display.isBuiltin {
             if let real = NSScreen.screen(for: display.displayID)?.localizedName,
@@ -136,8 +129,8 @@ class DisplayManager: ObservableObject {
         }
     }
 
-    /// Invalidates DDC only for externals whose physical channel actually changed, not every
-    /// online display, so plugging in one monitor can't cancel a pending write or fade on another.
+    /// Invalidates DDC only for externals whose physical channel changed, so plugging in one monitor cannot
+    /// cancel a write or fade on another.
     private func invalidateDDCTopologyForChangedChannels(online newIDSet: Set<CGDirectDisplayID>) {
         var fingerprints: [CGDirectDisplayID: String] = [:]
         for id in newIDSet where CGDisplayIsBuiltin(id) == 0 && !MirroredModeService.isMirrorVirtual(id) {
@@ -189,7 +182,6 @@ class DisplayManager: ObservableObject {
         // `displays`, so its death wouldn't show up there otherwise.
         MirroredModeService.shared.reconcile(online: newIDSet)
 
-        // Keep existing DisplayInfo objects to preserve @Published state.
         let existingByID = Dictionary(uniqueKeysWithValues: displays.map { ($0.displayID, $0) })
 
         var updatedDisplays: [DisplayInfo] = []
@@ -197,7 +189,6 @@ class DisplayManager: ObservableObject {
 
         for i in 0..<Int(displayCount) {
             let id = displayIDs[i]
-            // A mirror virtual (#65) is a rendering trick, not a display: keep it out entirely.
             if MirroredModeService.isMirrorVirtual(id) { continue }
             if let existing = existingByID[id] {
                 updatedDisplays.append(existing)
@@ -211,18 +202,16 @@ class DisplayManager: ObservableObject {
         displays = updatedDisplays
         DisplayManagerAccessor.shared.displays = updatedDisplays
 
-        // Reconcile any legacy CGDirectDisplayID-keyed gamma adjustment onto the stable
-        // UUID key before anything below reapplies a saved adjustment (issue #32).
+        // Migrates a legacy display-ID-keyed gamma adjustment to the UUID key before a saved one is
+        // reapplied (#32).
         GammaService.shared.migrateLegacyStateIfNeeded(for: updatedDisplays)
         BrightnessService.shared.migrateLegacySoftBrightnessIfNeeded(for: updatedDisplays)
 
-        // Only load details / refresh brightness for newly appeared displays
         for display in addedDisplays {
             Task { await BrightnessService.shared.refreshBrightness(for: display) }
             VolumeService.shared.refreshVolume(for: display)
-            // Monitors often answer DDC with garbage for the first seconds after link
-            // training, and a failed connect-time read has no other retry; a delayed
-            // re-read heals a stale slider seed (no-op if the first read was fine).
+            // Monitors often answer DDC with garbage for seconds after link training and a failed
+            // connect-time read has no other retry: a delayed re-read heals a stale slider seed.
             if !display.isBuiltin {
                 Task {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -237,7 +226,6 @@ class DisplayManager: ObservableObject {
                     await MirroredModeService.shared.reapplySaved(for: display)
                 }
             }
-            // Brief delay lets WindowServer settle before writing transfer tables.
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 BrightnessService.shared.reapplySoftwareBrightnessIfNeeded(for: display)
@@ -245,17 +233,14 @@ class DisplayManager: ObservableObject {
             }
         }
 
-        // Kept displays: only bounds/main flag, no DDC probe.
         let keptIDs = currentIDs.intersection(newIDSet)
         for display in updatedDisplays where keptIDs.contains(display.displayID) {
             display.bounds = CGDisplayBounds(display.displayID)
             display.isMain = CGDisplayIsMain(display.displayID) != 0
-            // Reconfigurations can reset the transfer table macOS-side, losing gamma
-            // adjustments (issue #25); no-op when there's none to restore.
+            // Reconfigurations can reset the macOS-side transfer table and lose gamma adjustments (#25).
             GammaService.shared.reapply(for: display.displayID)
         }
 
-        // Drops any physical-disconnect record whose display came back online.
         PhysicalDisplayToggleService.shared.reconcile()
         PhysicalDisplayToggleService.shared.reapplyParkedIfDocked()
         Task { await PhysicalDisplayToggleService.shared.recoverStrandedSoftReconnect() }
@@ -267,10 +252,9 @@ class DisplayManager: ObservableObject {
         BrightnessService.shared.startObservingNativeBrightness(for: displays)
     }
 
-    /// Monitor models (vendor-product, the override file's scope) the auto-enable below has
-    /// decided on once. It asks for the admin password only the first time Crisp sees a model,
-    /// never again at a wake or a later plug (decided 2026-12-01); the Smooth Scaling switch
-    /// is the way to ask again.
+    /// Monitor models (vendor-product, the override file's scope) the auto-enable has decided on. The admin
+    /// password is asked only the first time Crisp sees a model (decided 2026-12-01); the Smooth Scaling
+    /// switch asks again.
     private static let hiDPIAutoSeenKey = "crisp.hiDPIAutoEnableSeen"
     private static var hiDPIAutoSeen: Set<String> {
         Set(UserDefaults.standard.stringArray(forKey: hiDPIAutoSeenKey) ?? [])
@@ -279,7 +263,6 @@ class DisplayManager: ObservableObject {
         UserDefaults.standard.set(Array(hiDPIAutoSeen.union([model])), forKey: hiDPIAutoSeenKey)
     }
 
-    /// Auto-enables HiDPI plist override for external 2K+ displays that don't have it yet.
     private func autoEnableHiDPIIfNeeded(for display: DisplayInfo) async {
         guard !VirtualDisplayService.shared.isVirtualDisplay(display.displayID) else { return }
         let vendor = display.vendorNumber
@@ -288,7 +271,6 @@ class DisplayManager: ObservableObject {
 
         let model = "\(vendor)-\(product)"
         guard !Self.hiDPIAutoSeen.contains(model) else { return }
-        // An empty mode list is "not loaded yet": decide at a later arrival instead.
         guard !display.availableModes.isEmpty else { return }
         guard !HiDPIService.shared.isHiDPIEnabled(vendor: vendor, product: product),
               Self.lacksHiDPIModes(display) else {
@@ -296,14 +278,12 @@ class DisplayManager: ObservableObject {
             return
         }
 
-        // At wake a display can come back under a short-lived id before its mode list is
-        // complete, which read as "no HiDPI modes" and raised the admin prompt for a display
-        // that has them. Ask only if the same display still lacks them once settled.
+        // At wake a display can come back under a short-lived id with an incomplete mode list, read as "no
+        // HiDPI modes" and raising the admin prompt wrongly: ask only if it still lacks them once settled.
         try? await Task.sleep(nanoseconds: 3_000_000_000)
         guard displays.contains(where: { $0.displayID == display.displayID }),
               CGDisplayIsOnline(display.displayID) != 0 else { return }
         await display.loadDetails()
-        // Decided either way from here: the prompt below, answered or not, is the one ask.
         Self.markHiDPIAutoSeen(model)
         guard !HiDPIService.shared.isHiDPIEnabled(vendor: vendor, product: product),
               Self.lacksHiDPIModes(display) else { return }
@@ -321,9 +301,8 @@ class DisplayManager: ObservableObject {
         }
     }
 
-    /// A 2K+ panel whose loaded mode list has no HiDPI mode at native width. CGS-direct
-    /// already surfaces HiDPI modes for most 2K+ panels, so this is rare. An empty list
-    /// means not loaded yet, not "none".
+    /// A 2K+ panel whose loaded mode list has no HiDPI mode at native width (rare: CGS-direct surfaces them
+    /// for most). An empty list means not loaded yet.
     private static func lacksHiDPIModes(_ display: DisplayInfo) -> Bool {
         guard !display.availableModes.isEmpty else { return false }
         let (nativeW, nativeH) = display.nativeResolution
@@ -339,8 +318,6 @@ class DisplayManager: ObservableObject {
         CGDisplayRegisterReconfigurationCallback(displayReconfigCallback, ctx)
     }
 
-    /// Cheaper than refreshDisplays(): refreshes mode/main-flag for tracked displays without
-    /// adding or removing DisplayInfo objects.
     func refreshExistingDisplayModes() {
         for display in displays {
             display.isMain = CGDisplayIsMain(display.displayID) != 0
@@ -353,7 +330,6 @@ class DisplayManager: ObservableObject {
         }
     }
 
-    /// Returns false if unsupported or refused (e.g. it would leave no active display).
     @discardableResult
     func disconnectDisplay(_ display: DisplayInfo) async -> Bool {
         let result = await PhysicalDisplayToggleService.shared.disconnect(display)
@@ -362,9 +338,8 @@ class DisplayManager: ObservableObject {
         return false
     }
 
-    /// Turns one display (#258), for the panel's Rotation row and crispctl. Width and height
-    /// swap, so the mode list is read again; the full refresh also moves the remembered-
-    /// disconnect baseline to the new rotation. Neither waits on a reconfiguration callback.
+    /// Turns one display (#258). Width and height swap, so the mode list is read again; the full refresh
+    /// also moves the remembered-disconnect baseline to the new rotation.
     func rotate(_ display: DisplayInfo, to rotation: DisplayRotation) async -> Bool {
         let ok = await ResolutionService.shared.setRotation(rotation, on: display.displayID)
         if ok {
@@ -375,7 +350,6 @@ class DisplayManager: ObservableObject {
         return ok
     }
 
-    /// Makes the target display the main display by repositioning it to origin (0, 0).
     func setAsMainDisplay(_ display: DisplayInfo) {
         Task { @MainActor in
             let ok = await ArrangementService.shared.setAsMainDisplay(display.displayID, among: self.displays)

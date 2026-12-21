@@ -2,7 +2,6 @@ import Foundation
 import CoreGraphics
 import os.log
 
-/// Manages display configuration presets: save, load, and one-click apply.
 @MainActor
 final class PresetService: ObservableObject, @unchecked Sendable {
     static let shared = PresetService()
@@ -12,25 +11,21 @@ final class PresetService: ObservableObject, @unchecked Sendable {
     @Published var isApplying: Bool = false
     @Published var applyingPresetID: UUID? = nil
 
-    /// Preset the user last applied. Shown as checked in the UI until any manual
-    /// brightness/resolution/arrangement change invalidates it. Session-only.
+    /// Preset the user last applied; checked in the UI until a manual change invalidates it. Session-only.
     @Published var activePresetID: UUID? = nil
 
-    /// Called by services when the user manually changes something a preset controls.
     func noteManualChange() {
         guard !isApplying else { return }
         if activePresetID != nil { activePresetID = nil }
     }
 
-    /// A display turned on or off outside a preset: only a preset that controls
-    /// connection (#211) stops being the active one.
+    /// Only a preset that controls connection (#211) stops being active when a display is turned on or off
+    /// outside a preset.
     func noteConnectionChange() {
         guard let id = activePresetID, presets.first(where: { $0.id == id })?.includesConnection == true else { return }
         noteManualChange()
     }
 
-    /// Night Shift switched in Crisp outside a preset: only a preset that controls it stops
-    /// being the active one, so the switch does not uncheck presets it never touched.
     func noteNightShiftChange() {
         guard let id = activePresetID, presets.first(where: { $0.id == id })?.nightShift != nil else { return }
         noteManualChange()
@@ -76,8 +71,6 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         savePresets()
     }
 
-    /// Overwrites a user preset with the current display state (name, icon, and
-    /// which attributes it controls are kept).
     func updatePreset(id: UUID) {
         guard let index = presets.firstIndex(where: { $0.id == id }) else { return }
         let existing = presets[index]
@@ -95,13 +88,11 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         presets[index].displays = captured.displays
         presets[index].nightShift = captured.nightShift
         savePresets()
-        // The preset now matches the current state by definition.
         activePresetID = id
     }
 
-    /// Identity (name/icon/color) updates directly; a capture is only dropped or
-    /// re-captured when its inclusion actually changed, so captures left alone keep
-    /// their stored values across a rename.
+    /// Identity updates directly; a capture is dropped or re-captured only when its inclusion changed, so a
+    /// rename keeps stored values.
     func editPreset(id: UUID, name: String, icon: String, colorName: String?,
                     captures: Set<PresetCapture>) {
         guard let index = presets.firstIndex(where: { $0.id == id }) else { return }
@@ -115,8 +106,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// Turning a capture off drops its stored value (nil, so apply skips it); turning it
-    /// back on re-captures the live value. An offline display can't be re-captured.
+    /// Off drops the stored value (nil, so apply skips it); on re-captures the live value, impossible for
+    /// an offline display.
     func setCapture(id: UUID, _ capture: PresetCapture, included: Bool) {
         guard let index = presets.firstIndex(where: { $0.id == id }) else { return }
         if capture == .nightShift {
@@ -152,12 +143,9 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             presets[index].displays += offEntries(excluding: presets[index].displays)
         }
         savePresets()
-        // What the preset controls changed; it no longer cleanly represents the
-        // last-applied state.
         if activePresetID == id { activePresetID = nil }
     }
 
-    /// Stores a display's live value for one capture in its preset entry.
     private func recapture(_ capture: PresetCapture, from live: DisplayInfo, in displays: [DisplayInfo],
                            into e: inout DisplayPresetEntry) {
         switch capture {
@@ -188,7 +176,6 @@ final class PresetService: ObservableObject, @unchecked Sendable {
 
     // MARK: - Apply
 
-    /// Applies a preset: for each entry, finds the matching display and applies settings.
     func applyPreset(_ preset: DisplayPreset) async {
         guard !isApplying else { return }
         isApplying = true
@@ -217,8 +204,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
                 !$0.isEmpty && $0 != entry.stableDisplayUUID && onlineUUIDs.contains($0)
             } ?? false
 
-            // Resolution applies only when the preset includes it (width present); skipped
-            // for displays that will mirror another because mirroring adopts the master's resolution.
+            // Resolution applies only when included, and not for a display that will mirror another
+            // (mirroring adopts the master's).
             if !mirrorsAnother,
                let w = entry.width, let h = entry.height, let route = entry.resolutionRoute(
                 modes: display.availableModes.map { ($0.width, $0.height, $0.isHiDPI) },
@@ -252,9 +239,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
                             unmirrored = await MirroredModeService.shared.restore(display: display)
                         }
                         if unmirrored, await ResolutionService.shared.setDisplayMode(mode, for: displayID) {
-                            // refreshDisplays() doesn't re-read the current mode for
-                            // already-present displays, so write it back here (as the manual
-                            // switch does) or the panel keeps showing the old resolution.
+                            // refreshDisplays() does not re-read the mode of present displays: write it
+                            // back (as the manual switch does) or the panel shows the old one.
                             display.currentDisplayMode = mode
                         }
                     }
@@ -276,8 +262,6 @@ final class PresetService: ObservableObject, @unchecked Sendable {
                 await BrightnessBoostService.shared.setHDRPreference(hdr, for: display)
             }
 
-            // Convert 0.0-1.0 to the 0-100 range BrightnessService uses; fades over 0.5s
-            // instead of snapping.
             if let brightness = entry.brightness {
                 BrightnessService.shared.setBrightnessSmooth(
                     brightness * 100.0,
@@ -308,8 +292,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         activePresetID = preset.id
     }
 
-    /// Breaks hardware mirrors that would block disconnecting a master or changing a display's
-    /// mode/master. Skips Crisp's internal #65 beyond-cap mirrors (handled by MirroredModeService).
+    /// Breaks hardware mirrors that would block a disconnect or mode change; skips Crisp's #65 beyond-cap
+    /// mirrors (MirroredModeService).
     private func unmirrorBeforeReconfigure(of preset: DisplayPreset) async {
         let displays = DisplayManagerAccessor.shared.displays
         let virtual = VirtualDisplayService.shared
@@ -362,8 +346,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// Returns the hardware mirror master's canonical preset UUID, or "" when unmirrored (or when
-    /// mirrored only by Crisp's internal #65 beyond-cap HiDPI helper).
+    /// The hardware mirror master's preset UUID, or empty when unmirrored or mirrored only by Crisp's #65
+    /// helper.
     private func mirrorSourceUUID(of display: DisplayInfo, in displays: [DisplayInfo]) -> String {
         if MirroredModeService.shared.isActive(for: display.displayID) { return "" }
         guard let sourceID = MirrorService.shared.mirrorSource(for: display.displayID),
@@ -382,7 +366,6 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         return result
     }
 
-    /// Night Shift is one setting for the whole Mac, so it is applied once per preset.
     private func applyNightShift(_ nightShift: Bool?) {
         let effects = CoreBrightnessService.shared
         if let nightShift, effects.nightShiftAvailable, effects.nightShiftEnabled != nightShift {
@@ -401,8 +384,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// Turns displays on and off before the other settings (#211), so those land on the
-    /// display set the preset was saved with. Returns the display list after the change.
+    /// Turns displays on and off first (#211), so the other settings land on the saved display set; returns
+    /// the display list after.
     private func applyConnection(of preset: DisplayPreset) async -> [DisplayInfo]? {
         let toggle = PhysicalDisplayToggleService.shared
         let virtual = VirtualDisplayService.shared
@@ -413,7 +396,6 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             online: Set(displays.filter(\.isOnline).map(\.presetUUID)),
             disconnected: Set(toggle.disconnected.map(\.uuid) + inactiveVirtual)
         )
-        // Reconnects first, so a swap never trips the last-screen guard.
         for uuid in plan.reconnect {
             if let config = virtualConfigs[uuid] {
                 guard await virtual.setActive(true, configID: config.id) else { return nil }
@@ -427,7 +409,6 @@ final class PresetService: ObservableObject, @unchecked Sendable {
                 continue
             }
             guard let display = displays.first(where: { $0.displayUUID == uuid }) else { continue }
-            // A refusal (last active display) leaves it on; the other settings still apply.
             _ = await toggle.disconnect(display, fromPreset: true)
         }
         toggle.displayManager?.refreshDisplays()
@@ -443,9 +424,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
 
     // MARK: - Capture
 
-    /// Snapshots all current online displays into a new preset. The include
-    /// flags decide which attributes the preset controls; an excluded attribute
-    /// is stored as nil and won't be touched on apply.
+    /// Snapshots the online displays into a new preset; an excluded attribute is stored nil and left alone
+    /// on apply.
     func captureCurrentState(name: String, icon: String,
                              includeResolution: Bool = true,
                              includeBrightness: Bool = true,
@@ -481,7 +461,6 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         return preset
     }
 
-    /// A display Crisp disconnected, not already in `entries`, stores only that it is off.
     private func offEntries(excluding entries: [DisplayPresetEntry]) -> [DisplayPresetEntry] {
         var result = PhysicalDisplayToggleService.shared.disconnected
             .filter { record in !entries.contains { $0.matchesDisplay(uuid: record.uuid) } }
@@ -494,22 +473,18 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         return result
     }
 
-    /// A display's Image Adjustment as a preset stores it: the saved values without
-    /// pause, neutral when it has none.
     private func imageAdjustment(of display: DisplayInfo) -> GammaAdjustment {
         var adjustment = GammaService.shared.loadSavedState(for: display) ?? GammaAdjustment()
         adjustment.isPaused = false
         return adjustment
     }
 
-    /// The HDR switch as a preset stores it; nil for a display without the HDR row.
     private func hdr(of display: DisplayInfo) -> Bool? {
         let boost = BrightnessBoostService.shared
         return boost.isEligibleForHDRToggle(display) ? boost.isHDREnabled(for: display) : nil
     }
 
-    /// A display's color as the card shows it (#226): the active reference preset on a display
-    /// that has them, else the ICC profile; nil when neither reads.
+    /// A display's color as the card shows it (#226): the active reference preset, else the ICC profile.
     private func color(of display: DisplayInfo) -> PresetColor? {
         let presets = DisplayPresetService.shared.presets(for: display.displayID)
         guard presets.isEmpty else {
@@ -520,7 +495,6 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             .map { .profile(path: $0.path) }
     }
 
-    /// Sets a saved color, skipping a reference preset or profile file that is gone.
     private func applyColor(_ color: PresetColor?, to display: DisplayInfo) {
         guard let color else { return }
         let displayID = display.displayID
@@ -552,8 +526,6 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         DisplayManagerAccessor.shared.displays.contains { $0.isOnline && hdr(of: $0) != nil }
     }
 
-    /// Whether any online display has an Image Adjustment: the save form's default
-    /// for including it, so a preset only controls it when there is something to keep.
     var anyImageAdjustment: Bool {
         DisplayManagerAccessor.shared.displays.contains { $0.isOnline && !imageAdjustment(of: $0).isNeutral }
     }

@@ -1,7 +1,6 @@
 import Foundation
 import ServiceManagement
 
-/// Manages "Launch at Login" using SMAppService.
 @MainActor
 final class LaunchService: @unchecked Sendable {
     static let shared = LaunchService()
