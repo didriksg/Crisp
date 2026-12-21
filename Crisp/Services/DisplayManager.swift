@@ -93,6 +93,7 @@ class DisplayManager: ObservableObject {
     /// What each external ID named at the last refresh: only IDs whose fingerprint changed invalidate their
     /// DDC transport.
     private var externalChannelFingerprints: [CGDirectDisplayID: String] = [:]
+    private var ddcWakeTask: Task<Void, Never>?
 
     init() {
         PhysicalDisplayToggleService.shared.displayManager = self
@@ -146,6 +147,67 @@ class DisplayManager: ObservableObject {
         let location = DDCService.shared.channelLocation(for: displayID) ?? ""
         return "\(CGDisplayVendorNumber(displayID))/\(CGDisplayModelNumber(displayID))"
             + "/\(CGDisplaySerialNumber(displayID))/\(location)"
+    }
+
+    /// Separate from the color and gamma wake passes. A sleep during the delay invalidates
+    /// this pass, and a second wake notification starts the delay over.
+    func scheduleDDCRefreshAfterWake() {
+        guard let wake = DDCWakeDelay.shared.didWake() else { return }
+        let delay = DDCWakeDelay.shared.seconds
+        ddcWakeTask?.cancel()
+        ddcWakeTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard let self else { return }
+            // Use the list at expiry, including monitors that never left it and late arrivals.
+            let uuids = Set(self.displays.filter { !$0.isBuiltin && !$0.ddcOff }.map(\.displayUUID))
+            guard DDCWakeDelay.shared.beginRecovery(wake, displays: uuids) else { return }
+            for uuid in uuids {
+                Task { await self.recoverDDC(uuid: uuid, wake: wake) }
+            }
+        }
+    }
+
+    /// Pace each monitor independently. Only failed controls are retried. Input reads wait
+    /// until the slider probes finish so they cannot exhaust the same six-failure budget.
+    private func recoverDDC(uuid: String, wake: UInt64) async {
+        let start = ContinuousClock.now
+        var recovery = DDCWakeDelay.Recovery()
+        for offset in DDCWakeDelay.Recovery.offsets {
+            if recovery.pending.isEmpty { break }
+            try? await Task.sleep(until: start + .seconds(offset), clock: .continuous)
+            guard let display = displays.first(where: { $0.displayUUID == uuid }),
+                  canProbe(display, generation: wake) else { break }
+            for control in DDCWakeDelay.Control.allCases where recovery.pending.contains(control) {
+                let result = await probe(control, for: display, wake: wake)
+                recovery.record(result, for: control)
+            }
+        }
+        guard let reads = DDCWakeDelay.shared.finish(wake, for: uuid), recovery.canReadInput,
+              let display = displays.first(where: { $0.displayUUID == uuid }), canProbe(display, generation: wake) else { return }
+        if reads.contains(.current) { await InputSwitchService.shared.refreshInput(display, reason: .wake) }
+        if reads.contains(.capabilities), canProbe(display, generation: wake) {
+            await InputSwitchService.shared.readListIfNeeded(display)
+        }
+    }
+
+    private func probe(_ control: DDCWakeDelay.Control, for display: DisplayInfo, wake: UInt64) async -> DDCWakeDelay.Result {
+        await withCheckedContinuation { continuation in
+            Task {
+                guard self.canProbe(display, generation: wake) else { return continuation.resume(returning: .skipped) }
+                let report: DDCWakeDelay.Report = { continuation.resume(returning: $0) }
+                switch control {
+                case .brightness: await BrightnessService.shared.refreshBrightness(for: display, wakeProbe: report)
+                case .volume: VolumeService.shared.refreshVolume(for: display, wakeProbe: report)
+                }
+            }
+        }
+    }
+
+    /// An ID can already have a new owner when a delayed probe runs.
+    private func canProbe(_ display: DisplayInfo, generation: UInt64) -> Bool {
+        guard generation == DDCWakeDelay.shared.generation, !display.ddcOff,
+              displays.contains(where: { $0 === display }), CGDisplayIsOnline(display.displayID) != 0 else { return false }
+        return display.uuidAtInit == nil || display.uuidAtInit == CGHelpers.uuidString(for: display.displayID)
     }
 
     func refreshDisplays() {
@@ -219,9 +281,11 @@ class DisplayManager: ObservableObject {
             VolumeService.shared.refreshVolume(for: display)
             // Monitors often answer DDC with garbage for seconds after link training and a failed
             // connect-time read has no other retry: a delayed re-read heals a stale slider seed.
-            if !display.isBuiltin {
+            if !display.isBuiltin, !DDCWakeDelay.shared.holdsReads(for: display.displayUUID) {
+                let generation = DDCWakeDelay.shared.generation
                 Task {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    guard self.canProbe(display, generation: generation) else { return }
                     await BrightnessService.shared.refreshBrightness(for: display)
                     VolumeService.shared.refreshVolume(for: display)
                 }
