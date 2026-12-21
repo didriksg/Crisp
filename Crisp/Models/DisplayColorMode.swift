@@ -1,5 +1,6 @@
 import Foundation
 
+/// One CADisplay color-format variant for an otherwise identical display timing.
 struct DisplayColorMode: Identifiable, Equatable, Sendable {
     let id: UInt64
     let width: Int

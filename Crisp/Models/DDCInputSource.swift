@@ -105,6 +105,7 @@ enum DDCInputSource {
 /// The capabilities string travels in chunks: a request names an offset, the reply carries up
 /// to 32 bytes, an empty reply ends it (DDC/CI 1.1, request 0xF3, reply 0xE3).
 enum DDCCapabilities {
+    /// The request bytes after the 0x51 sub-address, checksum included.
     static func request(offset: Int) -> [UInt8] {
         let payload: [UInt8] = [0x83, 0xF3, UInt8((offset >> 8) & 0xFF), UInt8(offset & 0xFF)]
         return payload + [payload.reduce(UInt8(0x6E ^ 0x51), ^)]

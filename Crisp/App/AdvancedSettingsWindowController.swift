@@ -36,6 +36,7 @@ final class AdvancedSettingsWindowController: NSWindowController, NSWindowDelega
         // (docs/best-practice/settings-window.md).
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        // With keyboard navigation on, AppKit would ring the first switch at once.
         window?.makeFirstResponder(nil)
     }
 
@@ -126,6 +127,7 @@ final class AdvancedSettingsWindowController: NSWindowController, NSWindowDelega
     }
 
     func windowWillClose(_ notification: Notification) {
+        // A recording in this window must not leave every hotkey suspended.
         NotificationCenter.default.post(name: .crispStopShortcutRecording, object: nil)
         NSApp.setActivationPolicy(.accessory)
     }

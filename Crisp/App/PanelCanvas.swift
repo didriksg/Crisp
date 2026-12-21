@@ -132,7 +132,9 @@ final class FrameSpring: NSObject {
     }
 }
 
-/// Hosting view for panel blocks; counts layout() passes so a flight can report re-layouts (#28).
+/// Hosting view for panel blocks; counts layout() passes so a flight can
+/// report SwiftUI re-layouts triggered (issue #28). Read/reset on the main
+/// thread only.
 final class CountedHostingView: NSHostingView<AnyView> {
     nonisolated(unsafe) static var layoutCount = 0
     /// #28: mutes a static block's SwiftUI layout during a flight; forced live again at settle.
@@ -495,6 +497,8 @@ final class PanelCanvas {
             let fhR = NSRect(x: 0, y: 0, width: width, height: f.contentHeight.rounded(.up))
             if f.host.frame != fhR { f.host.frame = fhR }
         }
+        // The window itself never moves here; only the shell and its shadow
+        // twin do, atomically. Window frames change only at rest.
         let rootH = panel.contentView?.bounds.height ?? 0
         let shellR = NSRect(x: sideMargin, y: (rootH - topMargin - shellH).rounded(),
                             width: width, height: shellH)

@@ -326,6 +326,8 @@ struct CrispControlConnectionChange: Equatable {
     let uuid: String
     let connect: Bool
 }
+/// A virtual display to turn on or off, by its config id. Only made when the request
+/// asks for the other state, so the server never re-creates one that is on.
 struct CrispControlVirtualDisplayChange: Equatable {
     let id: String
     let enabled: Bool

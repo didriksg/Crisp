@@ -69,6 +69,7 @@ enum DDCServiceMatcher {
             serviceByDisplayID[leftovers[n]] = i
         }
 
+        // Warn only when the fallback had to guess among >1 indistinguishable displays.
         let ambiguous = !unmatched.isEmpty && leftovers.count > 1
 
         return Result(byDisplayID: serviceByDisplayID, ambiguous: ambiguous)

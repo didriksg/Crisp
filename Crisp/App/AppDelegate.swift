@@ -39,6 +39,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     var onWake: (() -> Void)?
 
+    /// One-time migration of legacy `fd.*` UserDefaults keys into the `crisp.*`
+    /// namespace, idempotent via a sentinel flag so existing installs keep their
+    /// settings instead of resetting to defaults.
     @discardableResult
     static func migrateLegacyDefaultsNamespace() -> Bool {
         let defaults = UserDefaults.standard
@@ -53,7 +56,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Exclusive file lock against duplicate launch; flock is released the moment a process dies.
+        // Prevent duplicate launch via an exclusive file lock. Unlike consulting
+        // NSWorkspace (whose entries linger during teardown and race with fast
+        // relaunches), flock is released by the kernel the moment a process dies.
         let lockPath = NSTemporaryDirectory() + "crisp.lock"
         let lockFD = open(lockPath, O_CREAT | O_RDWR, 0o600)
         if lockFD == -1 || flock(lockFD, LOCK_EX | LOCK_NB) != 0 {
@@ -66,7 +71,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Self.log.error("Could not start local control socket: \(error.localizedDescription, privacy: .public)")
         }
 
-        // Only when Accessibility is already granted: creating the tap triggers the OS prompt.
+        // Route brightness keys to the display under the cursor, but only if
+        // Accessibility is already granted: creating the tap surfaces the OS
+        // prompt. New users opt in via the Brightness Keys toggle.
+        // trustedSinceLaunch also makes the service here, so its launch read is at launch.
         if BrightnessKeyService.shared.trustedSinceLaunch {
             BrightnessKeyService.shared.start()
         } else {
@@ -87,6 +95,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Global shortcuts (presets + Toggle HiDPI, #61); Carbon hotkeys need no Accessibility grant.
         HotkeyService.shared.syncRegistrations()
 
+        // Touch the singleton so auto-brightness polling starts at launch; otherwise
+        // it only starts the first time the menu panel is opened (its only other ref).
         _ = AutoBrightnessService.shared
         _ = ResolutionService.shared
 
@@ -127,6 +137,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupStartupBehavior()
         setupStatusItem()
 
+        // Re-anchor the open panel when screens change: switching the main
+        // display re-origins global coordinates, which would otherwise leave
+        // the panel floating at a stale position.
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
@@ -262,6 +275,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let length = SystemLook.isMacOS27OrLater ? NSStatusItem.variableLength : NSStatusItem.squareLength
         let item = NSStatusBar.system.statusItem(withLength: length)
         item.button?.image = MenuBarIcon.symbol("sparkles.tv", description: "Crisp")
+        // Action stays wired for accessibility (AXPress); real clicks are
+        // intercepted below and never reach the button.
         item.button?.target = self
         item.button?.action = #selector(togglePanel)
         // NSStatusBarButton's click tracking fights a persistent highlight: intercept and swallow clicks
@@ -358,8 +373,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel = p
         guard !isWarmed else { return }
         isWarmed = true
-        // Static window (docs/panel-resize.md): the shell inside animates as layer work, the shadow as a
-        // CALayer twin.
+        // Static-window architecture (docs/panel-resize.md): the window never
+        // resizes mid-animation; the shell inside it animates as pure layer
+        // work, with the shadow as a CALayer twin resizing in the same commit.
         let windowW = canvas.width + canvas.sideMargin * 2
         let root = PanelRootView(frame: NSRect(x: 0, y: 0, width: windowW, height: 480))
         let shadow = NSView(frame: .zero)
@@ -386,12 +402,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         // Blocks live inside a plain container: as contentView, NSHostingView's sizing fights manual resizes.
         let shell = NSView(frame: NSRect(x: canvas.sideMargin, y: 0, width: canvas.width, height: 400))
+        // Clip the whole container to the panel shape: the glass view's
+        // square bounds otherwise peek past the rounded corners (double edge).
         shell.wantsLayer = true
         shell.layer?.cornerRadius = 16
         shell.layer?.masksToBounds = true
         // Flights redraw the native rim's white line as this border; the black line is on the twin.
         shell.layer?.borderColor = NSColor.white.withAlphaComponent(0.25).cgColor
-        // macOS 26 Liquid Glass. Its materialize bloom plays once, in the hidden warm-up.
+        // macOS 26 Liquid Glass, the material Control Center panels use. Its
+        // materialize bloom plays only once, here during hidden warm-up; the
+        // panel never orders out afterwards.
         let backdrop: NSView
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: shell.bounds)
@@ -448,6 +468,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func rebuildBlocksIfNeeded(force: Bool = false) {
         let vis = visibleDisplays()
+        // The object too: reused sections must not keep a replaced DisplayInfo.
         let signature = vis.map { "\($0.displayUUID)@\(ObjectIdentifier($0).hashValue)" }.joined(separator: "|")
         guard force || signature != blocksSignature else { return }
         if reorderedSections(vis, from: blocksSignature, to: signature, force: force) { blocksSignature = signature; return }
@@ -747,7 +768,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         rebuildBlocksIfNeeded()
         panelOriginDisplayUUID = displayManager.activePanelDisplayID.flatMap { displayUUID(for: $0) }
 
-        // Re-applies appearance-tied rim/shadow before showing: colors otherwise refresh only on a flight.
+        // Re-applies appearance-tied rim/shadow before becoming visible: colors
+        // are otherwise only refreshed on a flight, so first open or a mode
+        // switch would show the wrong rim until an expansion fixed it.
         canvas.refreshAppearance()
 
         p.ignoresMouseEvents = false
@@ -765,6 +788,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         isPanelShown = true
         // The panel has its own brightness and volume sliders, so the OSD stays away.
         BrightnessHUDService.shared.suppressed = true
+        // Native items keep the menu bar button lit while their panel is open.
         refreshStatusItemLight()
 
         // Re-sync views that mirror live external state (e.g. system auto-brightness) on every open:
@@ -829,6 +853,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         canvas.parkSpring()
         externalStatePollTask?.cancel()
         externalStatePollTask = nil
+        // Hide with a quick fade, like native menus; never order out (see
+        // isPanelShown comment). Click-through is immediate.
         p.ignoresMouseEvents = true
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = fade ? 0.18 : 0
@@ -1025,6 +1051,7 @@ extension AppDelegate {
         } else {
             let pressed = pressedItemScreen(excluding: nil)
             Self.pressedScreen = pressed
+            // The system would light the copy on the item window's screen.
             let elsewhere = pressed != nil && pressed != statusItem?.button?.window?.screen
             if elsewhere || !(usesStatusItemSession && requestStatusItemSession()) { showPanel() }
         }
@@ -1101,8 +1128,10 @@ extension AppDelegate {
         return CACurrentMediaTime() - pressed < 0.3
     }
 
-    /// Opens the panel under the item on the pressed screen without waiting for the menu bar. Moved
-    /// while invisible, shown a turn later (docs/ui-notes.md).
+    /// Opens the panel under the item on the screen just pressed, without waiting for
+    /// the menu bar: it opens its own session for that press only sometimes. The panel
+    /// moves there while still invisible and shows a run-loop turn later, or the window
+    /// would show the wrong frame it passes through on its way (docs/ui-notes.md).
     func openOnPressedScreen() {
         guard let p = panel, !isPanelShown else { Self.pressedScreen = nil; return }
         relightWhenItemWindowMoves()

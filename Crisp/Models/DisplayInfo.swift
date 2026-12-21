@@ -23,6 +23,7 @@ class DisplayInfo: ObservableObject, Identifiable {
     /// overlay boost.
     @Published var maxBrightness: Double = 100.0
     @Published var volume: Double = 0
+    /// True once a DDC read of VCP 0x62 succeeded. Gates the volume slider and key routing.
     @Published var volumeSupported: Bool = false
     /// Hardware Control switch off: Crisp sends this display no DDC (#346).
     @Published var ddcOff: Bool = false
@@ -41,6 +42,7 @@ class DisplayInfo: ObservableObject, Identifiable {
         Self.cgDisplayUUID(displayID) ?? "v\(vendorNumber)-m\(modelNumber)-s\(serialNumber)"
     }
 
+    /// nil while offline. Static because init needs it before `self` is fully formed.
     static func cgDisplayUUID(_ displayID: CGDirectDisplayID) -> String? {
         guard let cfUUID = CGDisplayCreateUUIDFromDisplayID(displayID),
               let uuidStr = CFUUIDCreateString(nil, cfUUID.takeRetainedValue()) else { return nil }
