@@ -1053,6 +1053,22 @@
         }
       }
     },
+    "The only active display can't be disconnected." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "唯一使用中的显示器无法断开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "唯一使用中的顯示器無法中斷連線。"
+          }
+        }
+      }
+    },
     "The pointer jumps to the nearest display where edges don't line up" : {
       "localizations" : {
         "zh-Hans" : {
