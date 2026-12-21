@@ -330,6 +330,8 @@ final class BrightnessService: @unchecked Sendable {
                 } else {
                     writeDDCBrightnessCoalesced(percent: hardware, for: displayID)
                 }
+            } else {
+                holdNativeAtFullUnderBoost(for: displayID)
             }
         }
         BrightnessBoostService.shared.syncOverlay(for: display)
@@ -711,6 +713,8 @@ final class BrightnessService: @unchecked Sendable {
                     // Above 100 the boost sync owns the transfer table (see setBrightness).
                     if value <= 100 {
                         self.applyLatestSoftwareBrightness(value, for: displayID)
+                    } else {
+                        self.holdNativeAtFullUnderBoost(for: displayID)
                     }
                     BrightnessBoostService.shared.syncOverlay(for: display)
                 }
@@ -724,6 +728,8 @@ final class BrightnessService: @unchecked Sendable {
                     // Above 100 the boost sync owns the transfer table (see setBrightness).
                     if value <= 100 {
                         self.writeDDCBrightnessCoalesced(percent: value, for: displayID)
+                    } else {
+                        self.holdNativeAtFullUnderBoost(for: displayID)
                     }
                     BrightnessBoostService.shared.syncOverlay(for: display)
                 }
@@ -1077,7 +1083,19 @@ extension BrightnessService {
     /// BrightnessBoostService drives the transfer table above 1.0 through here, on the same serial queue as
     /// the dim path: one writer, one table.
     func setBoostFactor(_ factor: Double, for displayID: CGDirectDisplayID) {
-        applyLatestSoftwareBrightness(factor * 100.0, for: displayID)
+        // On the macOS-brightness route (#380) the table is the boost's alone: written past the request
+        // token, so it neither becomes a macOS brightness write nor cancels one.
+        guard ddcAvailableLock.withLock({ hdrNativeDisplays.contains(displayID) }) else {
+            applyLatestSoftwareBrightness(factor * 100.0, for: displayID)
+            return
+        }
+        queue.async { [weak self] in self?.setSoftwareBrightness(factor * 100.0, for: displayID) }
+    }
+
+    /// Above 100 on the macOS-brightness route the boost table sits on macOS's own brightness: hold that at full.
+    private func holdNativeAtFullUnderBoost(for displayID: CGDirectDisplayID) {
+        guard ddcAvailableLock.withLock({ hdrNativeDisplays.contains(displayID) }) else { return }
+        applyLatestSoftwareBrightness(100, for: displayID)
     }
 
     func resetSoftwareBrightness(for displayID: CGDirectDisplayID) {
