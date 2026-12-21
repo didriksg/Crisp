@@ -491,19 +491,9 @@ struct SettingsView: View {
         }
 
         private var steps: some View {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("To finish in System Settings:")
-                Text("1. Click +, then choose Crisp under Recently Requested.")
-                Text("2. Click Override System Protections, then OK on each row.")
-                Text("Choose Apps does not work for the keys.")
-                    .foregroundColor(.secondary)
-                Button("Open System Settings") { BrightnessKeyService.openSettings() }
-                    .controlSize(.small)
-                    .padding(.top, 2)
-            }
-            .font(.caption)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(8)
+            KeyPermissionSteps(inForm: false)
+                .controlSize(.small)
+                .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
         }

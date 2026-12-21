@@ -37,10 +37,7 @@ struct DisconnectDisplayRow: View {
                         displayManager.refreshDisplays()
                         if case .failure(let err) = result {
                             errorMessage = err.description
-                            Task { @MainActor in
-                                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                                errorMessage = nil
-                            }
+                            clearErrorLater { [shown = errorMessage] in if errorMessage == shown { errorMessage = nil } }
                         }
                         busy = false
                     }
@@ -171,8 +168,7 @@ final class ConnectionErrors: ObservableObject {
 
     func show(_ message: String, for uuid: String) {
         messages[uuid] = message
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+        clearErrorLater { [self] in
             if messages[uuid] == message { messages[uuid] = nil }
         }
     }

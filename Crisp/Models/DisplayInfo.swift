@@ -51,6 +51,12 @@ class DisplayInfo: ObservableObject, Identifiable {
         return (nativeMode?.width ?? pixelWidth, nativeMode?.height ?? pixelHeight)
     }
 
+    /// nativeResolution's width over height; 0 when unknown.
+    var nativeAspect: Double {
+        let (w, h) = nativeResolution
+        return h > 0 ? Double(w) / Double(h) : 0
+    }
+
     var isRotated: Bool {
         Int(CGDisplayRotation(displayID).rounded()) % 180 != 0
     }

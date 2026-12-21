@@ -59,8 +59,7 @@ struct VirtualDisplayView: View {
             activatingID = nil
             if !ok {
                 activateError = String(localized: "Failed to activate virtual display. Please try again.")
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                activateError = nil
+                clearErrorLater { [shown = activateError] in if activateError == shown { activateError = nil } }
             }
         }
     }
@@ -205,10 +204,7 @@ struct AdvancedVirtualDisplaysTab: View {
 
     private func showError(_ text: String) {
         errorText = text
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            errorText = nil
-        }
+        clearErrorLater { [shown = errorText] in if errorText == shown { errorText = nil } }
     }
 }
 

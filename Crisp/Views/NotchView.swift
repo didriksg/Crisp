@@ -10,19 +10,14 @@ struct NotchView: View {
     var inForm = false
     @State private var isSwitching = false
 
-    private var nativeAspect: Double {
-        let (w, h) = display.nativeResolution
-        return h > 0 ? Double(w) / Double(h) : 0
-    }
-
     private var hasNotch: Bool {
-        display.isBuiltin && DisplayModeGeometry.isNotchedPanelAspect(nativeAspect)
+        display.isBuiltin && DisplayModeGeometry.isNotchedPanelAspect(display.nativeAspect)
     }
 
     private var isNotchHidden: Bool {
         guard let mode = display.currentDisplayMode else { return false }
         return !DisplayModeGeometry.matchesNativeAspect(width: mode.width, height: mode.height,
-                                                        nativeAspect: nativeAspect)
+                                                        nativeAspect: display.nativeAspect)
     }
 
     var body: some View {
@@ -39,7 +34,7 @@ struct NotchView: View {
     private func setNotchHidden(_ hide: Bool) {
         guard !isSwitching, hide != isNotchHidden,
               let current = display.currentDisplayMode else { return }
-        let aspect = nativeAspect
+        let aspect = display.nativeAspect
         let target = display.availableModes
             .filter {
                 $0.isHiDPI == current.isHiDPI &&

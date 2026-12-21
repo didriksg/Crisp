@@ -253,17 +253,7 @@ struct AdvancedKeyboardTab: View {
                         )
                     )
                     if splitPermissions && (requesting || keyAccess == .pending) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("To finish in System Settings:")
-                            Text("1. Click +, then choose Crisp under Recently Requested.")
-                            Text("2. Click Override System Protections, then OK on each row.")
-                            Text("Choose Apps does not work for the keys.")
-                                .foregroundStyle(.secondary)
-                            Button("Open System Settings") { BrightnessKeyService.openSettings() }
-                                .padding(.top, 2)
-                        }
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
+                        KeyPermissionSteps(inForm: true)
                     }
                 }
             }
@@ -674,10 +664,7 @@ private struct AdvancedDisplayPage: View {
 
     private func showError(_ text: String) {
         errorText = text
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            errorText = nil
-        }
+        clearErrorLater { [shown = errorText] in if errorText == shown { errorText = nil } }
     }
 }
 
@@ -754,8 +741,7 @@ private struct AdvancedInputPicker: View {
             displayManager.refreshDisplays()
             if case .failure(let error) = result {
                 message = error.description
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                message = nil
+                clearErrorLater { [shown = message] in if message == shown { message = nil } }
             }
         }
     }
