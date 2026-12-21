@@ -32,6 +32,8 @@ class DisplayInfo: ObservableObject, Identifiable {
     let vendorNumber: UInt32
     let modelNumber: UInt32
     let serialNumber: UInt32
+    /// The UUID macOS gave this ID when the entry was made: with the numbers above, what tells a swapped ID.
+    let uuidAtInit: String?
     /// macOS drives this backlight itself (built-in, Studio Display): Crisp follows via
     /// DisplayServices, not DDC.
     let hasNativeBrightness: Bool
@@ -82,9 +84,9 @@ class DisplayInfo: ObservableObject, Identifiable {
         // Seed from the last brightness seen: a reconnect or displayID reshuffle must not park the
         // slider on a fictional 50 that the next click would write; BrightnessService corrects it once
         // DDC lands.
-        let seed = CGHelpers.uuidString(for: displayID).flatMap {
-            SettingsService.shared.brightness(forDisplayUUID: $0)
-        }
+        let uuid = CGHelpers.uuidString(for: displayID)
+        self.uuidAtInit = uuid
+        let seed = uuid.flatMap { SettingsService.shared.brightness(forDisplayUUID: $0) }
         self.brightness = seed ?? 50.0
         self.persistedBrightness = seed
         self.availableModes = []
