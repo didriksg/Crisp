@@ -285,7 +285,7 @@ final class BrightnessBoostService {
                 brightness: display.brightness, sliderMax: display.maxBrightness)
             BrightnessService.shared.setBoostFactor(factor, for: display.displayID)
         }
-        if display.maxBrightness > 100 { startHeadroomPollIfNeeded() }
+        startHeadroomPollIfNeeded()
     }
 
     // MARK: - Lifecycle
@@ -324,6 +324,7 @@ final class BrightnessBoostService {
         hdrRequestTokens.removeValue(forKey: displayID)
         collapsingDisplays.remove(displayID)
         hdrSupportCache.removeValue(forKey: displayID)
+        activeBoostDisplays.remove(displayID)
     }
 
     @objc private func screenParametersChanged() {

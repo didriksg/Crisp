@@ -321,7 +321,6 @@ final class DDCService: @unchecked Sendable {
         }
 
         // Reply: [0x6E, len 0x88, 0x02, result, VCP echo, type, maxHi, maxLo, curHi, curLo, chk]
-        guard replyBuf.count >= 10 else { return nil }
 
         // A monitor can ack the read yet return stale EDID bytes or a null frame: check the DDC/CI
         // signature and VCP echo before trusting bytes 6-9 (docs/ddc-notes.md).

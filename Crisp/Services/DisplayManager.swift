@@ -91,32 +91,18 @@ class DisplayManager: ObservableObject {
     /// DDC transport.
     private var externalChannelFingerprints: [CGDirectDisplayID: String] = [:]
 
-    // nonisolated(unsafe) so deinit (nonisolated in Swift 6) can access this.
-    nonisolated(unsafe) private var callbackContext: UnsafeMutableRawPointer?
-    nonisolated(unsafe) private var screenParamsObserver: NSObjectProtocol?
-
     init() {
         PhysicalDisplayToggleService.shared.displayManager = self
         refreshDisplays()
         setupReconfigCallback()
         // The CG callback fires before NSScreen.screens has a new display, so DisplayInfo.init can miss its
         // name; this notification is the first moment the screen list is current.
-        screenParamsObserver = NotificationCenter.default.addObserver(
+        _ = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in self?.refreshDisplayNames() }
-        }
-    }
-
-    deinit {
-        if let ctx = callbackContext {
-            CGDisplayRemoveReconfigurationCallback(displayReconfigCallback, ctx)
-            Unmanaged<DisplayManager>.fromOpaque(ctx).release()
-        }
-        if let obs = screenParamsObserver {
-            NotificationCenter.default.removeObserver(obs)
         }
     }
 
@@ -146,6 +132,8 @@ class DisplayManager: ObservableObject {
         externalChannelFingerprints = fingerprints
 
         guard !changed.isEmpty else { return }
+        // A panel that moved to another ID must not read the old one's cached values or quarantine.
+        changed.forEach { DDCService.shared.clearCache(for: $0) }
         BrightnessService.shared.invalidateDDCTopology(for: changed)
     }
 
@@ -316,8 +304,8 @@ class DisplayManager: ObservableObject {
     }
 
     private func setupReconfigCallback() {
+        // Retained for good: the manager lives as long as the app, so the callback is never removed.
         let ctx = Unmanaged.passRetained(self).toOpaque()
-        callbackContext = ctx
         CGDisplayRegisterReconfigurationCallback(displayReconfigCallback, ctx)
     }
 
