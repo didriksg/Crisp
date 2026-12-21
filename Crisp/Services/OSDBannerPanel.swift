@@ -392,8 +392,9 @@ final class BannerHoverView: NSView {
             return
         }
         releaseWait?.invalidate()
-        releaseWait = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkRelease() }
+        releaseWait = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            MainActor.assumeIsolated { self.checkRelease() }
         }
     }
 

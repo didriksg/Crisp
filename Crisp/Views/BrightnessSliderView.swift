@@ -52,6 +52,11 @@ private struct HoldRepeatButtonStyle: ButtonStyle {
                         repeatTask = nil
                     }
                 }
+                // The panel can close while the button is held, and then no release comes.
+                .onDisappear {
+                    repeatTask?.cancel()
+                    repeatTask = nil
+                }
         }
     }
 }
