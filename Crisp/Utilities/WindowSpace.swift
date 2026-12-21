@@ -37,8 +37,7 @@ enum WindowSpace {
     /// display; returns that display's UUID when it did.
     static func moveIntoScreenSpace(_ window: NSWindow) -> String? {
         guard let calls, let screen = window.screen,
-              let cfUUID = CGDisplayCreateUUIDFromDisplayID(screen.displayID)?.takeRetainedValue(),
-              let target = CFUUIDCreateString(nil, cfUUID) as String? else { return nil }
+              let target = CGHelpers.uuidString(for: screen.displayID) else { return nil }
         let connection = calls.connection()
         let windowID = UInt32(window.windowNumber)
         guard let current = calls.managedDisplay(connection, windowID)?.takeRetainedValue() as String?,

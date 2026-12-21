@@ -372,9 +372,8 @@ final class BrightnessBoostService {
     func uniqueDisplayUUID(for display: DisplayInfo) -> String? {
         let displayID = display.displayID
         guard CGDisplayIsOnline(displayID) != 0,
-              let uuid = CGDisplayCreateUUIDFromDisplayID(displayID),
-              let uuidString = CFUUIDCreateString(nil, uuid.takeRetainedValue()) else { return nil }
-        return uuidString as String
+              let uuidString = CGHelpers.uuidString(for: displayID) else { return nil }
+        return uuidString
     }
 
     /// Guards a stale mode switch from firing after a newer request supersedes it mid-wait.

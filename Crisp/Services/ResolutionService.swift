@@ -1,6 +1,5 @@
 import Foundation
 @preconcurrency import CoreGraphics
-import ColorSync // CGDisplayCreateUUIDFromDisplayID
 import os
 
 // CGDisplayMode isn't Sendable; this passes a main-actor-read mode to the nonisolated apply path (as
@@ -34,30 +33,16 @@ final class ResolutionService: @unchecked Sendable {
 
     func snapshotModesForSleep() {
         var snapshot: [String: SavedMode] = [:]
-        for displayID in Self.onlineDisplayIDs() {
-            guard let key = Self.uuidKey(for: displayID),
+        // Online, not active: a display keeps its mode asleep but drops out of the active list just as the
+        // snapshot is taken.
+        for displayID in CGHelpers.onlineDisplays() {
+            guard let key = CGHelpers.uuidString(for: displayID),
                   let mode = CGDisplayCopyDisplayMode(displayID) else { continue }
             snapshot[key] = SavedMode(width: mode.width, height: mode.height,
                                       refresh: mode.refreshRate, hidpi: mode.pixelWidth > mode.width)
         }
         sleepModes = snapshot
         Self.log.notice("screens asleep: remembered \(snapshot.count, privacy: .public) display mode(s)")
-    }
-
-    /// Online, not active: a display keeps its mode asleep but drops out of the active list just as the
-    /// snapshot is taken.
-    private static func onlineDisplayIDs() -> [CGDirectDisplayID] {
-        var count: UInt32 = 0
-        guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        guard CGGetOnlineDisplayList(count, &ids, &count) == .success else { return [] }
-        return Array(ids.prefix(Int(count)))
-    }
-
-    /// nil while the display is disabled: CGDisplayCreateUUIDFromDisplayID has no uuid for it then.
-    private static func uuidKey(for displayID: CGDirectDisplayID) -> String? {
-        guard let cfUUID = CGDisplayCreateUUIDFromDisplayID(displayID) else { return nil }
-        return CFUUIDCreateString(nil, cfUUID.takeRetainedValue()) as String
     }
 
     /// Match within 1 Hz (macOS reports fractional rates like 59.97 for a stored 60); 0 means
@@ -74,12 +59,12 @@ final class ResolutionService: @unchecked Sendable {
     func restoreModeAfterWakeIfNeeded(for displayID: CGDirectDisplayID) -> Task<Bool, Never>? {
         // A mirrored beyond-cap size (#65) belongs to MirroredModeService to restore, not us.
         guard !MirroredModeService.shared.isActive(for: displayID) else { return nil }
-        guard let snapshot = sleepModes, let key = Self.uuidKey(for: displayID),
+        guard let snapshot = sleepModes, let key = CGHelpers.uuidString(for: displayID),
               let saved = snapshot[key] else { return nil }
 
         // Display set changed while asleep (different desk): skip rather than clear, a later wake pass may
         // see the old set again.
-        guard Set(snapshot.keys) == Set(Self.onlineDisplayIDs().compactMap(Self.uuidKey(for:))) else { return nil }
+        guard Set(snapshot.keys) == Set(CGHelpers.onlineDisplays().compactMap(CGHelpers.uuidString(for:))) else { return nil }
 
         if let cur = CGDisplayCopyDisplayMode(displayID),
            cur.width == saved.width, cur.height == saved.height,

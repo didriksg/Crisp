@@ -19,11 +19,7 @@ final class GammaService: @unchecked Sendable {
             object: nil,
             queue: .main
         ) { _ in
-            var displayCount: UInt32 = 0
-            CGGetOnlineDisplayList(32, nil, &displayCount)
-            var displays = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-            CGGetOnlineDisplayList(displayCount, &displays, &displayCount)
-            for displayID in displays {
+            for displayID in CGHelpers.onlineDisplays() {
                 let size = 256
                 var r = (0..<size).map { CGGammaValue($0) / CGGammaValue(size - 1) }
                 var g = r; var b = r
@@ -118,11 +114,7 @@ final class GammaService: @unchecked Sendable {
 
     func restoreColorSync() {
         adjustmentsLock.withLock { activeAdjustments.removeAll() }
-        var displayCount: UInt32 = 0
-        CGGetOnlineDisplayList(32, nil, &displayCount)
-        var displays = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-        CGGetOnlineDisplayList(displayCount, &displays, &displayCount)
-        for displayID in displays {
+        for displayID in CGHelpers.onlineDisplays() {
             resetSingleDisplay(displayID)
         }
     }

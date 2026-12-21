@@ -209,7 +209,7 @@ final class HotkeyService {
     func toggleHiDPIUnderCursor() {
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }),
-              let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+              let displayID = screen.displayIDIfKnown,
               let display = DisplayManagerAccessor.shared.displays.first(where: { $0.displayID == displayID }),
               let current = display.currentDisplayMode,
               let target = Self.hiDPITwin(of: current, in: display.availableModes)
@@ -223,9 +223,7 @@ final class HotkeyService {
         Self.log.info("hidpi toggle: switching display \(displayID) to \(target.width)x\(target.height) hidpi=\(target.isHiDPI)")
         Task { @MainActor in
             guard await ResolutionService.shared.setDisplayMode(target, for: displayID),
-                  let screen = NSScreen.screens.first(where: {
-                      $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID == displayID
-                  })
+                  let screen = NSScreen.screen(for: displayID)
             else { return }
             // Says which mode the shortcut landed on (#369); only after the switch,
             // so the banner sits on the screen's new edge.

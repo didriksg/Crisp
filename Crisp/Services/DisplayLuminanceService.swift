@@ -41,11 +41,7 @@ enum DisplayLuminanceService {
     private static func externalMaximumNits(displayID: CGDirectDisplayID) -> Double? {
         let nodes = registryNodes()
         guard !nodes.isEmpty else { return nil }
-        var count: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &count)
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetOnlineDisplayList(count, &ids, &count)
-        let displays = ids.prefix(Int(count)).filter { CGDisplayIsBuiltin($0) == 0 }.map {
+        let displays = CGHelpers.onlineDisplays().filter { CGDisplayIsBuiltin($0) == 0 }.map {
             (id: $0, identity: DDCServiceMatcher.Identity(
                 vendor: CGDisplayVendorNumber($0), product: CGDisplayModelNumber($0), serial: CGDisplaySerialNumber($0)))
         }
