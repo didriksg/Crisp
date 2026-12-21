@@ -798,7 +798,9 @@ private struct CenteredToggle: View {
 
     var body: some View {
         CenteredRow(title: title, detail: detail) {
-            Toggle(title, isOn: $isOn).labelsHidden()
+            // In this row the switch has its name but no press action for VoiceOver (a press reported
+            // success and did nothing, measured 2026-12-21), so it gets one.
+            Toggle(title, isOn: $isOn).labelsHidden().accessibilityAction { isOn.toggle() }
         }
     }
 }
