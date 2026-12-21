@@ -112,6 +112,7 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         didSet { defaults.set(showConnectionSwitches, forKey: Keys.showConnectionSwitches) }
     }
 
+    /// A cup in the menu bar that turns Keep Awake on and off (#266). Off by default.
     @Published var showKeepAwakeInMenuBar: Bool = false {
         didSet { defaults.set(showKeepAwakeInMenuBar, forKey: Keys.showKeepAwakeInMenuBar) }
     }

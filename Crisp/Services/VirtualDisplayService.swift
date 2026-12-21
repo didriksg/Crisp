@@ -131,8 +131,8 @@ final class VirtualDisplayService: ObservableObject, @unchecked Sendable {
         // A stored size comes from defaults; a negative or huge one trapped here at every launch.
         guard let pixelsWide = UInt32(exactly: config.width), let pixelsHigh = UInt32(exactly: config.height),
               pixelsWide > 0, pixelsHigh > 0 else { return false }
-        // Registration pops macOS's own "what to show" picker, which steals key focus and would trip the
-        // panel's auto-dismiss.
+        // Registration pops macOS's own "what to show" picker, which steals key focus and
+        // would trip the panel's auto-dismiss; harmless at launch since the panel isn't open then.
         PanelOpenGuard.suppressAutoDismiss = true
         defer {
             Task { @MainActor in

@@ -44,6 +44,8 @@ final class OSDBannerService {
     /// Measured: see docs/osd-notes.md (Backdrop blur radius).
     static let backdropScale = 0.5
     static var backdropBlurRadius: Double { drawsMacOS27Capsule ? 2.0 : 1.0 }
+    /// True from macOS 27 on, where the system redrew the capsule: softer
+    /// backdrop, and a rim that follows the edge instead of a flat white ring.
     static let drawsMacOS27Capsule = SystemLook.isMacOS27OrLater
     /// macOS 27.2: one glyph, a 16-segment bar, no label or close badge, taller full capsule.
     static let drawsSegmentedCapsule = SystemLook.isMacOS27Point2OrLater
@@ -120,6 +122,8 @@ final class OSDBannerService {
         light()
     }
 
+    /// Shows a banner with words and no track on `screen`: `title` in bold
+    /// over `detail`. Same place and timing as the level banner (#369).
     func show(title: String, detail: String, on screen: NSScreen) {
         guard let displayID = Self.displayID(of: screen) else { return }
         let panel = panel(for: displayID)
@@ -228,6 +232,8 @@ final class OSDBannerService {
         setHighlight?(false)
     }
 
+    /// Takes every banner away at once. Called by BrightnessHUDService.suppressed
+    /// when Crisp's own panel opens, since a banner already up would float above it.
     func hideVisible() {
         for panel in panels.values where panel.alphaValue > 0 {
             panel.dismiss()

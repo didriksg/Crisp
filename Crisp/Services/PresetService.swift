@@ -26,6 +26,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         noteManualChange()
     }
 
+    /// Night Shift switched in Crisp outside a preset: only a preset that controls it stops
+    /// being the active one, so the switch does not uncheck presets it never touched.
     func noteNightShiftChange() {
         guard let id = activePresetID, presets.first(where: { $0.id == id })?.nightShift != nil else { return }
         noteManualChange()
@@ -396,6 +398,7 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             online: Set(displays.filter(\.isOnline).map(\.presetUUID)),
             disconnected: Set(toggle.disconnected.map(\.uuid) + inactiveVirtual)
         )
+        // Reconnects first, so a swap never trips the last-screen guard.
         for uuid in plan.reconnect {
             if let config = virtualConfigs[uuid] {
                 guard await virtual.setActive(true, configID: config.id) else { return nil }

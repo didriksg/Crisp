@@ -120,6 +120,8 @@ class DisplayManager: ObservableObject {
         }
     }
 
+    /// Replaces a "Display N" fallback left by the connect-time race (see init), and
+    /// tracks renames macOS applies to its own list.
     private func refreshDisplayNames() {
         for display in displays where !display.isBuiltin {
             if let real = NSScreen.screen(for: display.displayID)?.localizedName,
@@ -189,6 +191,7 @@ class DisplayManager: ObservableObject {
 
         for i in 0..<Int(displayCount) {
             let id = displayIDs[i]
+            // A mirror virtual (#65) is a rendering trick, not a display: keep it out entirely.
             if MirroredModeService.isMirrorVirtual(id) { continue }
             if let existing = existingByID[id] {
                 updatedDisplays.append(existing)
@@ -330,6 +333,7 @@ class DisplayManager: ObservableObject {
         }
     }
 
+    /// Returns false if unsupported or refused (e.g. it would leave no active display).
     @discardableResult
     func disconnectDisplay(_ display: DisplayInfo) async -> Bool {
         let result = await PhysicalDisplayToggleService.shared.disconnect(display)

@@ -12,6 +12,8 @@ extension CGDisplayMode: @unchecked @retroactive Sendable {}
 final class ResolutionService: @unchecked Sendable {
     static let shared = ResolutionService()
     private init() {
+        // Stale key from the old always-remember store this replaced; clearing it prevents
+        // a future reader resurrecting a preference the user never set for this display set.
         UserDefaults.standard.removeObject(forKey: "crisp.ResolutionService.savedModesByUUID")
     }
 

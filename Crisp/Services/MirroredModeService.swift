@@ -18,6 +18,8 @@ final class MirroredModeService: ObservableObject {
 
     @Published private(set) var activePhysicalIDs: Set<CGDirectDisplayID> = []
 
+    /// Serial-number marker stamped on every mirror virtual, alongside the shared 0xEEEE
+    /// vendor stamp, so launch recovery can recognize a stray left by a crash.
     static let mirrorSerialMarker: UInt32 = 0x4D49_5252
 
     // MARK: - Queries
