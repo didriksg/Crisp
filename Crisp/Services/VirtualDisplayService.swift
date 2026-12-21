@@ -258,8 +258,8 @@ final class VirtualDisplayService: ObservableObject, @unchecked Sendable {
         // Another lit display must stay: an active one, or one mirroring this virtual (online but not
         // active). Not every online display: a #91 zero-EDID stub is online and shows nothing.
         guard CGHelpers.onlineDisplays().contains(where: {
-                  $0 != displayID && (CGDisplayIsActive($0) != 0 || CGDisplayMirrorsDisplay($0) == displayID)
-              }) else { return false }
+            $0 != displayID && (CGDisplayIsActive($0) != 0 || CGDisplayMirrorsDisplay($0) == displayID)
+        }) else { return false }
         destroy(configID: configID)
         await waitForDisplayOffline(displayID)
         return !isDisplayOnline(displayID)
