@@ -42,7 +42,14 @@ final class PresetService: ObservableObject, @unchecked Sendable {
     // MARK: - Persistence
 
     func loadPresets() {
-        presets = SettingsService.shared.load([DisplayPreset].self, filename: filename) ?? []
+        guard let data = SettingsService.shared.data(filename: filename) else { return }
+        let decoded = DisplayPreset.decodeList(data)
+        presets = decoded?.presets ?? []
+        // The next save rewrites the file: keep a copy of what this build could not read.
+        if decoded == nil || decoded?.unreadable != 0 {
+            let copy = SettingsService.shared.keepCopy(of: filename)
+            Self.log.error("presets.json: \(decoded?.unreadable ?? -1, privacy: .public) unreadable entries (-1 = whole file), copy kept: \(copy, privacy: .public)")
+        }
     }
 
     func savePresets() {
@@ -87,7 +94,7 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             includeColor: existing.includesColor,
             includeNightShift: existing.includes(.nightShift)
         )
-        presets[index].displays = captured.displays
+        presets[index].displays = DisplayPreset.updatedEntries(old: existing.displays, captured: captured.displays)
         presets[index].nightShift = captured.nightShift
         savePresets()
         activePresetID = id
