@@ -31,6 +31,7 @@ final class DDCService: @unchecked Sendable {
     static let brightnessVCP: UInt8 = 0x10
     static let volumeVCP: UInt8     = 0x62
 
+    /// See docs/ddc-notes.md for log categories. Serials never appear in logs.
     private static let log = Logger(subsystem: "com.crisp.app", category: "ddc")
     /// Logged at notice above this (#72).
     private static let slowOpThresholdMs = 500.0
@@ -333,7 +334,8 @@ final class DDCService: @unchecked Sendable {
             return fail("bad reply header [\(head)] (null frame, echo, or stale EDID bytes)")
         }
 
-        // The header alone passes on a wedged controller (docs/ddc-notes.md): the checksum must match too.
+        // Header alone is weak: a wedged controller (docs/ddc-notes.md) can pass it with
+        // garbage values. The checksum (0x50 seed over bytes 0-9) must match byte 10 too.
         var expectedChecksum = UInt8(0x50)
         for i in 0...9 { expectedChecksum ^= replyBuf[i] }
         guard expectedChecksum == replyBuf[10] else {
@@ -390,6 +392,7 @@ final class DDCService: @unchecked Sendable {
     /// Returns a retained io_service_t; the caller releases it.
     private func framebufferService(for displayID: CGDirectDisplayID) -> io_service_t? {
         if Self.isOff(displayID) { return nil }
+        // Strategy 1: Use CGDisplayIOServicePort (deprecated but functional on macOS 15)
         let servicePort = CGDisplayIOServicePort(displayID)
         if servicePort != MACH_PORT_NULL && servicePort != 0 {
             var parent: io_service_t = 0
@@ -549,6 +552,7 @@ final class DDCService: @unchecked Sendable {
         }
         defer { IOObjectRelease(fb) }
 
+        // Try all I2C buses (DDC bus is not always bus 0)
         for busIndex: UInt32 in 0..<8 {
             var iface: io_service_t = 0
             guard IOFBCopyI2CInterfaceForBus(fb, busIndex, &iface) == KERN_SUCCESS else { continue }

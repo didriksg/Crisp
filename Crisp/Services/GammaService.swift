@@ -109,8 +109,9 @@ final class GammaService: @unchecked Sendable {
             0.0, 1.0, 1.0)
     }
 
-    /// Drops the in-memory adjustment only: display IDs are reused. The UUID-keyed saved copy stays;
-    /// reapplyIfNeeded restores it on reconnect.
+    /// Drops the in-memory adjustment only: display IDs are reused, and a stale entry
+    /// would otherwise leak onto whatever display inherits the ID next. The UUID-keyed
+    /// persisted copy is untouched; reapplyIfNeeded restores it on reconnect.
     func invalidate(for displayID: CGDirectDisplayID) {
         _ = adjustmentsLock.withLock { activeAdjustments.removeValue(forKey: displayID) }
     }

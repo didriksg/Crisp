@@ -142,6 +142,7 @@ final class VolumeService: ObservableObject {
 
     // MARK: - Volume-key routing
 
+    /// The displays the volume keys drive, or empty to pass them through (#276).
     func volumeKeyTargets(in displays: [DisplayInfo]) -> [DisplayInfo] {
         let candidates = displays.filter { !$0.isBuiltin && $0.volumeSupported }
         guard !candidates.isEmpty else { return [] }

@@ -31,6 +31,7 @@ final class BrightnessKeyService: @unchecked Sendable {
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    /// Retained Unmanaged reference passed into the C callback. Released in stop().
     private var selfRetained: Unmanaged<BrightnessKeyService>?
     /// systemUptime of the last tap disable. retryUntilArmed waits rearmSettleDelay past it, since a re-arm
     /// during an unresolved revoke freezes input.
@@ -54,9 +55,13 @@ final class BrightnessKeyService: @unchecked Sendable {
     // MARK: - NX Media Key Constants
     // `nonisolated` constants so the tap callback can read them off the main actor.
 
+    /// CGEventType raw value for NSSystemDefined / NX_SYSDEFINED events (media keys).
     private nonisolated static let cgEventTypeSystemDefinedRaw: UInt32 = 14
+    /// NX_SUBTYPE_AUX_CONTROL_BUTTONS, the subtype value for media/function keys.
     private nonisolated static let nxSubtypeAuxControlButtons: Int16 = 8
+    /// NX_KEYTYPE_BRIGHTNESS_UP
     private nonisolated static let nxKeytypeBrightnessUp: Int = 2
+    /// NX_KEYTYPE_BRIGHTNESS_DOWN
     private nonisolated static let nxKeytypeBrightnessDown: Int = 3
     /// NX_KEYTYPE_SOUND_UP / SOUND_DOWN / MUTE
     private nonisolated static let nxKeytypeSoundUp: Int = 0
@@ -68,11 +73,13 @@ final class BrightnessKeyService: @unchecked Sendable {
 
     // MARK: - Start / Stop
 
-    /// After an upgrade the launch-time check can read false while macOS re-validates the bundle.
+    /// Starts the tap whenever trust is effective, not only at launch: after an upgrade the launch-time
+    /// check can read false while macOS re-validates the bundle.
     func startIfTrusted() {
         if AXIsProcessTrusted() { start() }
     }
 
+    /// Safe to call multiple times: a running tap is not re-created.
     func start() {
         guard eventTap == nil else { return }
 
@@ -141,7 +148,10 @@ final class BrightnessKeyService: @unchecked Sendable {
         if pollTimer == nil {
             Self.log.notice("key tap refused (Accessibility not granted for this build?), retrying every 2 s")
             pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] timer in
+                // The timer stays out of the main-actor block below. Handing it in reads as
+                // a race even though both halves run on the main run loop.
                 guard let self else { timer.invalidate(); return }
+                // Scheduled from the main actor, so it fires on the main run loop.
                 MainActor.assumeIsolated { self.armIfSettled() }
             }
         }
@@ -157,9 +167,11 @@ final class BrightnessKeyService: @unchecked Sendable {
     /// Outlasts the AXIsProcessTrusted()/TCC lag after a revoke; re-arming earlier churns and freezes input.
     private static let rearmSettleDelay: TimeInterval = 3.0
 
+    /// disabledAt is 0 on the initial grant flow, so this arms immediately then.
     private func armIfSettled() {
         guard ProcessInfo.processInfo.systemUptime - disabledAt >= Self.rearmSettleDelay else { return }
         let trusted = AXIsProcessTrusted()
+        // A removal can disable the tap before the watchdog sees trust drop.
         if !trusted { trustedSinceLaunch = false }
         // On 27.3 a "Choose Apps" grant with no app set to Always lets the tap be made while trust reads false;
         // the watchdog then tears it down every 4 s.
@@ -186,7 +198,9 @@ final class BrightnessKeyService: @unchecked Sendable {
         guard trustWatchdog == nil else { return }
         // ponytail: 0.5s poll, inside the ~1s tap timeout; AXIsProcessTrusted() is a cheap TCC lookup.
         trustWatchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+            // As with the poll timer, the timer stays out of the main-actor block.
             guard let self else { timer.invalidate(); return }
+            // Scheduled from the main actor, so it fires on the main run loop.
             MainActor.assumeIsolated {
                 guard self.eventTap != nil, !AXIsProcessTrusted() else { return }
                 Self.log.notice("Accessibility trust dropped, tearing the key tap down")
@@ -227,6 +241,7 @@ final class BrightnessKeyService: @unchecked Sendable {
             return Unmanaged.passUnretained(event)
         }
 
+        // Any event proves the tap is live, which a "Choose Apps" grant on 27.3 never gives.
         MainActor.assumeIsolated {
             if !self.heardEvent {
                 self.heardEvent = true
@@ -263,6 +278,7 @@ final class BrightnessKeyService: @unchecked Sendable {
 
         switch keyCode {
         case Self.nxKeytypeBrightnessUp, Self.nxKeytypeBrightnessDown:
+            // For key-up events always pass through, only consume key-down on external displays.
             guard isKeyDown else { return Unmanaged.passUnretained(event) }
             return routeBrightnessPress(up: keyCode == Self.nxKeytypeBrightnessUp, event: event)
         case Self.nxKeytypeSoundUp, Self.nxKeytypeSoundDown, Self.nxKeytypeMute:
@@ -329,6 +345,7 @@ final class BrightnessKeyService: @unchecked Sendable {
         let fine = event.flags.contains([.maskAlternate, .maskShift])
         Task { @MainActor in
             let service = VolumeService.shared
+            // Several targets (identical monitors, a selection) each step from their own level.
             for target in targets {
                 switch keyCode {
                 case Self.nxKeytypeMute:
@@ -394,8 +411,8 @@ final class BrightnessKeyService: @unchecked Sendable {
         postMediaKey(Self.nxKeytypeMute)
     }
 
-    /// One key down and up as NX_SYSDEFINED events with no modifier flags, so a held shortcut modifier does not
-    /// become Option+Volume or a fine step.
+    /// One key down and up as NX_SYSDEFINED events (subtype 8, the media keys) with no modifier flags, so a
+    /// held shortcut modifier does not turn the press into Option+Volume (Sound settings) or a fine step.
     private func postMediaKey(_ key: Int) {
         // Not CGPreflightPostEventAccess: it kept answering false after a grant until relaunch.
         guard AXIsProcessTrusted() else {

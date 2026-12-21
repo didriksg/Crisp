@@ -277,7 +277,9 @@ final class AutoBrightnessService: ObservableObject, @unchecked Sendable {
         if UserDefaults.standard.object(forKey: relativeKey) != nil {
             relativeMode = UserDefaults.standard.bool(forKey: relativeKey)
         } else if UserDefaults.standard.object(forKey: enabledKey) != nil {
-            // Upgrade migration: installs from before relativeMode keep the absolute-mirror behavior.
+            // Upgrade migration: installs from before relativeMode existed used
+            // absolute-mirror behavior; keep it instead of silently switching
+            // them to relative offsets. Fresh installs keep the relative default.
             relativeMode = false
         }
     }

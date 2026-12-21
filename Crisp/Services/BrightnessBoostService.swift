@@ -132,6 +132,7 @@ final class BrightnessBoostService {
         return BrightnessBoostMath.sliderMax(potentialHeadroom: potentialHeadroom(for: display.displayID))
     }
 
+    /// An accepted CLI set must not be clamped by the remaining range animation.
     func settleMaximumBrightness(_ maximum: Double, for display: DisplayInfo) {
         maxAnimators[display.displayID]?.cancel()
         display.maxBrightness = maximum
