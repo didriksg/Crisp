@@ -65,6 +65,7 @@ final class VolumeService: ObservableObject {
     func invalidate(for displayID: CGDirectDisplayID) {
         ddcMax.removeValue(forKey: displayID)
         preMuteVolume.removeValue(forKey: displayID)
+        pending.removeValue(forKey: displayID)
     }
 
     // MARK: - Probe

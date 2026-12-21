@@ -9,12 +9,10 @@ extension Notification.Name {
 
 final class GammaService: @unchecked Sendable {
     static let shared = GammaService()
-    private var terminateObserver: NSObjectProtocol?
-    private var profileObservers: [NSObjectProtocol] = []
     private let adjustmentsLock = NSLock()
 
     private init() {
-        terminateObserver = NotificationCenter.default.addObserver(
+        _ = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: .main
@@ -33,15 +31,6 @@ final class GammaService: @unchecked Sendable {
         observeProfileChanges()
     }
 
-    deinit {
-        if let obs = terminateObserver {
-            NotificationCenter.default.removeObserver(obs)
-        }
-        for obs in profileObservers {
-            DistributedNotificationCenter.default().removeObserver(obs)
-        }
-    }
-
     /// Reapplies on ColorSync profile changes (#25; docs/brightness-notes.md). No feedback loop: it writes tables, never profiles.
     private func observeProfileChanges() {
         let names = [
@@ -49,11 +38,11 @@ final class GammaService: @unchecked Sendable {
             kColorSyncDisplayDeviceProfilesNotification
         ].compactMap { $0?.takeUnretainedValue() as String? }
         for name in names {
-            profileObservers.append(DistributedNotificationCenter.default().addObserver(
+            _ = DistributedNotificationCenter.default().addObserver(
                 forName: Notification.Name(name), object: nil, queue: .main
             ) { [weak self] _ in
                 self?.reapplyAllActive()
-            })
+            }
         }
     }
 
@@ -114,6 +103,7 @@ final class GammaService: @unchecked Sendable {
     /// persisted copy is untouched; reapplyIfNeeded restores it on reconnect.
     func invalidate(for displayID: CGDirectDisplayID) {
         _ = adjustmentsLock.withLock { activeAdjustments.removeValue(forKey: displayID) }
+        fades.removeValue(forKey: displayID)?.cancel()
     }
 
     func restoreColorSync() {

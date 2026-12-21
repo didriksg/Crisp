@@ -811,6 +811,7 @@ final class BrightnessService: @unchecked Sendable {
         ddcAvailableLock.withLock {
             // Display IDs are reused: HDR routing would stick to whichever display inherits the ID.
             _ = hdrDimmedDisplays.remove(displayID)
+            _ = hdrNativeDisplays.remove(displayID)
         }
         // Same ID-reuse hazard: reapplySoftwareBrightnessIfNeeded reads the
         // in-memory factor first.
