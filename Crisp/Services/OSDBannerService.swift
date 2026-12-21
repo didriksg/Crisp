@@ -587,14 +587,15 @@ struct OSDGlass {
 
     /// Steps each input along its curve: the window server runs no Core Animation animation on this filter.
     func ramp(_ layer: CALayer, _ legs: [OSDGlassRamp.Leg]) {
-        Self.ramps[ObjectIdentifier(layer)]?.stop()
+        Self.ramps.object(forKey: layer)?.stop()
         let ramp = OSDGlassRamp(layer: layer, legs: legs,
                                 from: layer.value(forKey: Self.targetsKey) as? [String: Double] ?? [:])
-        Self.ramps[ObjectIdentifier(layer)] = ramp
+        Self.ramps.setObject(ramp, forKey: layer)
         ramp.start()
     }
 
-    private static var ramps: [ObjectIdentifier: OSDGlassRamp] = [:]
+    /// Weak both ways: a running ramp is kept by its timer, and a finished one lets go of its layer.
+    private static let ramps = NSMapTable<CALayer, OSDGlassRamp>.weakToWeakObjects()
 
     static let filterName = "glassBackground"
     fileprivate nonisolated static let targetsKey = "crispGlassTargets"

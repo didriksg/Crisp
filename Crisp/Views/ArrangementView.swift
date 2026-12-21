@@ -403,23 +403,24 @@ struct DisplayThumbnailView: View {
 
 // MARK: - Desktop Wallpaper
 
-/// Downsampled wallpaper thumbnail per display, cached for the session (a wallpaper change needs a relaunch).
+/// Downsampled wallpaper thumbnail, cached per wallpaper file: display IDs are reused, and each virtual
+/// display gets a new one.
 @MainActor
 enum DesktopWallpaper {
-    private static var cache: [CGDirectDisplayID: NSImage] = [:]
+    private static var cache: [URL: NSImage] = [:]
 
     static func image(for displayID: CGDirectDisplayID, maxPixel: Int = 400) async -> NSImage? {
-        if let cached = cache[displayID] { return cached }
         let key = NSDeviceDescriptionKey("NSScreenNumber")
         guard let screen = NSScreen.screens.first(where: {
             ($0.deviceDescription[key] as? NSNumber)?.uint32Value == displayID
         }), let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
             return nil
         }
+        if let cached = cache[url] { return cached }
         let image = await Task.detached(priority: .userInitiated) {
             downsample(url: url, maxPixel: maxPixel)
         }.value
-        if let image { cache[displayID] = image }
+        if let image { cache[url] = image }
         return image
     }
 
