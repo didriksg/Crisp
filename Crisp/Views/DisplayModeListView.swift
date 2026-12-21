@@ -21,6 +21,9 @@ final class DisplayModeController: ObservableObject {
     @Published var smoothWouldPrompt: Bool = true
     /// Per display, not per controller: the panel and Advanced Settings each have a controller for it.
     private static var switching: Set<CGDirectDisplayID> = []
+    /// The newest list pick made while a switch runs: it is applied when that switch ends, so the last click
+    /// wins. One per display; `cancel` takes the spinner off a pick that a newer one replaced.
+    private static var queued: [CGDirectDisplayID: (run: () -> Void, cancel: () -> Void)] = [:]
     private var cachedGroups: [ResolutionGroup]?
     private var cachedSliderModes: [DisplayMode]?
     /// Panel's adaptive-sync floor (48 on a 48-180Hz panel), for the Variable row label.
@@ -168,20 +171,54 @@ final class DisplayModeController: ObservableObject {
 
     // MARK: - Actions
 
+    /// True while a mode switch runs on this display; a row with the checkmark can then be picked again.
+    var isSwitching: Bool { Self.switching.contains(display.displayID) }
+
     func selectResolution(_ group: ResolutionGroup) {
-        guard group.id != currentGroup?.id, pendingResolutionID == nil else { return }
+        let clear = { if self.pendingResolutionID == group.id { self.pendingResolutionID = nil } }
+        if isSwitching {
+            // The list is read again when the pick runs: the running switch can change it.
+            queue(run: {
+                if let fresh = self.resolutionGroups.first(where: { $0.id == group.id }) {
+                    self.selectResolution(fresh)
+                } else {
+                    clear()
+                }
+            }, cancel: clear)
+            pendingResolutionID = group.id
+            return
+        }
+        guard group.id != currentGroup?.id else { clear(); return }
         // Keep the current refresh rate when offered; CG reports 59.94 where CGS modes carry whole Hz.
         let target = currentMode.flatMap { cur in
             group.modes.first { ResolutionService.refreshMatches($0.refreshRate, cur.refreshRate) }
         } ?? group.bestMode
         pendingResolutionID = group.id
-        switchTo(target) { self.pendingResolutionID = nil }
+        switchTo(target, done: clear)
     }
 
     func selectRefresh(_ mode: DisplayMode) {
-        guard mode.id != currentMode?.id, pendingRefreshID == nil else { return }
+        let clear = { if self.pendingRefreshID == mode.id { self.pendingRefreshID = nil } }
+        if isSwitching {
+            // The same rate at the size the running switch ends on, which can be another size.
+            queue(run: {
+                clear()
+                let fresh = self.currentGroup?.modes.first {
+                    $0.isVariableRefresh == mode.isVariableRefresh
+                        && ResolutionService.refreshMatches($0.refreshRate, mode.refreshRate)
+                }
+                if let fresh { self.selectRefresh(fresh) }
+            }, cancel: clear)
+            pendingRefreshID = mode.id
+            return
+        }
+        guard mode.id != currentMode?.id else { clear(); return }
         pendingRefreshID = mode.id
-        switchTo(mode) { self.pendingRefreshID = nil }
+        switchTo(mode, done: clear)
+    }
+
+    private func queue(run: @escaping () -> Void, cancel: @escaping () -> Void) {
+        Self.queued.updateValue((run, cancel), forKey: display.displayID)?.cancel()
     }
 
     func switchTo(_ mode: DisplayMode, done: @escaping () -> Void) {
@@ -228,6 +265,7 @@ final class DisplayModeController: ObservableObject {
             }
             done()
             Self.switching.remove(displayID)
+            Self.queued.removeValue(forKey: displayID)?.run()
         }
     }
 
@@ -643,7 +681,8 @@ private struct ResolutionListView: View {
         CheckmarkRow(
             label: label,
             isSelected: group.id == controller.currentGroup?.id,
-            isPending: group.id == controller.pendingResolutionID
+            isPending: group.id == controller.pendingResolutionID,
+            pickableWhenSelected: controller.isSwitching
         ) {
             controller.selectResolution(group)
         }
@@ -692,7 +731,8 @@ struct RefreshListBlock: View {
                     CheckmarkRow(
                         label: controller.refreshLabel(mode),
                         isSelected: mode.id == controller.currentMode?.id,
-                        isPending: mode.id == controller.pendingRefreshID
+                        isPending: mode.id == controller.pendingRefreshID,
+                        pickableWhenSelected: controller.isSwitching
                     ) {
                         controller.selectRefresh(mode)
                     }
@@ -754,6 +794,8 @@ struct CheckmarkRow: View {
     let label: String
     let isSelected: Bool
     var isPending: Bool = false
+    /// While a switch away from the selected row runs, a click on it is a pick: go back to it.
+    var pickableWhenSelected = false
     let action: () -> Void
     @State private var isHovered = false
 
@@ -783,12 +825,12 @@ struct CheckmarkRow: View {
         .menuRowHover(isHovered)
         .contentShape(Rectangle())
         .onTapGesture {
-            guard PanelOpenGuard.allowsActivation, !isSelected, !isPending else { return }
+            guard PanelOpenGuard.allowsActivation, !isSelected || pickableWhenSelected, !isPending else { return }
             action()
         }
         .onHover { isHovered = $0 }
         .rowButton {
-            guard !isSelected, !isPending else { return }
+            guard !isSelected || pickableWhenSelected, !isPending else { return }
             action()
         }
         .accessibilityLabel(
