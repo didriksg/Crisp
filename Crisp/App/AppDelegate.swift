@@ -1135,11 +1135,17 @@ extension AppDelegate {
         guard let p = panel, !isPanelShown else { return }
         let before = Self.windowHasSurface(p)
         p.orderOut(nil)
-        p.orderFrontRegardless()
-        p.display()
-        Self.log.notice("panel surface renewed after wake, surface before: \(before, privacy: .public)")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            Self.log.notice("panel surface after renewal: \(Self.windowHasSurface(p), privacy: .public)")
+        // Out and in within one run-loop turn did not always renew it (#302); the
+        // Accessibility hide and show that cures it waits 300 ms between the two.
+        // An open in the gap orders the panel in itself.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, self.panel === p, !self.isPanelShown else { return }
+            p.orderFrontRegardless()
+            p.display()
+            Self.log.notice("panel surface renewed after wake, surface before: \(before, privacy: .public)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                Self.log.notice("panel surface after renewal: \(Self.windowHasSurface(p), privacy: .public)")
+            }
         }
     }
 
