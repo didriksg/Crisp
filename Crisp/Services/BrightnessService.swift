@@ -1041,6 +1041,7 @@ extension BrightnessService {
         if route == .hardware {
             let id = display.displayID
             DDCService.shared.clearDeafWrites(for: id)
+            InputSwitchService.shared.invalidate(for: id)
             ddcPumpLock.withLock { ddcFailStreak[id] = 0 }
             ddcAvailableLock.withLock {
                 if ddcAvailable[id] == false { ddcAvailable.removeValue(forKey: id) }

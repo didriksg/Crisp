@@ -16,8 +16,12 @@ final class InputSwitchService: ObservableObject {
     @Published private(set) var reading: Set<String> = []
     private var readTasks: [String: Task<Void, Never>] = [:]
     /// When a monitor last gave no capabilities string. That read takes 10 to 30 s, so it is not repeated at
-    /// every open of the list; after 10 minutes it is tried again.
-    private var unanswered: [String: Date] = [:]
+    /// every open of the list; it is tried again after 10 minutes, a reconnect or Brightness Control: Hardware.
+    private var unanswered: [CGDirectDisplayID: Date] = [:]
+
+    func invalidate(for displayID: CGDirectDisplayID) {
+        unanswered.removeValue(forKey: displayID)
+    }
     @Published private var store: MacInputStore
     var macInput: [String: UInt16] { store.inputs }
     var markedByUser: Set<String> { store.marked }
@@ -72,13 +76,13 @@ final class InputSwitchService: ObservableObject {
         let uuid = display.displayUUID
         let displayID = display.displayID
         guard listed[uuid] == nil else { return }
-        if let last = unanswered[uuid], Date().timeIntervalSince(last) < 600 { return }
+        if let last = unanswered[displayID], Date().timeIntervalSince(last) < 600 { return }
         if let task = readTasks[uuid] { return await task.value }
         let task = Task {
             reading.insert(uuid)
             defer { reading.remove(uuid); readTasks[uuid] = nil }
             guard let capabilities = await DDCService.shared.readCapabilities(displayID: displayID) else {
-                unanswered[uuid] = Date()
+                unanswered[displayID] = Date()
                 return
             }
             let values = DDCInputSource.values(inCapabilities: capabilities) ?? []
