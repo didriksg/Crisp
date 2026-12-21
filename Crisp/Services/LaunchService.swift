@@ -1,57 +1,17 @@
 import Foundation
 import ServiceManagement
 
-/// Manages "Launch at Login" using SMAppService (macOS 13+).
+/// Manages "Launch at Login" using SMAppService.
 @MainActor
 final class LaunchService: @unchecked Sendable {
     static let shared = LaunchService()
     private init() {}
 
-    // MARK: - State
-
-    var isEnabled: Bool {
-        if #available(macOS 13.0, *) {
-            return SMAppService.mainApp.status == .enabled
-        }
-        return false
-    }
-
-    // MARK: - Enable / Disable
+    var isEnabled: Bool { SMAppService.mainApp.status == .enabled }
 
     @discardableResult
-    func enable() -> Bool {
-        if #available(macOS 13.0, *) {
-            do {
-                try SMAppService.mainApp.register()
-                return true
-            } catch {
-                return false
-            }
-        }
-        return false
-    }
+    func enable() -> Bool { (try? SMAppService.mainApp.register()) != nil }
 
     @discardableResult
-    func disable() -> Bool {
-        if #available(macOS 13.0, *) {
-            do {
-                try SMAppService.mainApp.unregister()
-                return true
-            } catch {
-                return false
-            }
-        }
-        return false
-    }
-
-    @discardableResult
-    func toggle() -> Bool {
-        if isEnabled {
-            disable()
-            return false
-        } else {
-            enable()
-            return true
-        }
-    }
+    func disable() -> Bool { (try? SMAppService.mainApp.unregister()) != nil }
 }

@@ -1995,22 +1995,6 @@
         }
       }
     },
-    "Color History" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "颜色历史"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顏色歷史"
-          }
-        }
-      }
-    },
     "Color Mode" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4089,22 +4073,6 @@
         }
       }
     },
-    "Pick Color from Screen" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从屏幕选取颜色"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "從螢幕選取顏色"
-          }
-        }
-      }
-    },
     "Picture" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5119,23 +5087,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "系統"
-          }
-        }
-      }
-    },
-    "System Color" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "系统颜色"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "系統顏色"
           }
         }
       }

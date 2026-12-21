@@ -174,23 +174,6 @@ final class ColorProfileService: @unchecked Sendable {
         return humanReadable(cfName as String)
     }
 
-    /// Returns a description like "Internal (8-bit)" for the display's current color mode.
-    func colorModeDescription(for displayID: CGDirectDisplayID) -> String {
-        guard let mode = CGDisplayCopyDisplayMode(displayID) else { return "Unknown" }
-        let encoding: String
-        if let cfEnc = (mode as DisplayModePixelEncoding).pixelEncoding { encoding = cfEnc as String } else { encoding = "" }
-        let bpc = bitsPerChannel(from: encoding)
-        let source = CGDisplayIsBuiltin(displayID) != 0 ? "Internal" : "External"
-        return "\(source) (\(bpc)-bit)"
-    }
-
-    private func bitsPerChannel(from encoding: String) -> Int {
-        let rCount = encoding.filter { $0 == "R" }.count
-        if rCount > 0 { return rCount }
-        let dCount = encoding.filter { $0 == "D" }.count
-        return dCount >= 30 ? 10 : 8
-    }
-
     // Bridge CGColorSpace CFString constants to Swift String for comparison
     private func humanReadable(_ name: String) -> String {
         if name == (CGColorSpace.displayP3 as String) { return "Display P3" }
@@ -274,10 +257,3 @@ final class ColorProfileService: @unchecked Sendable {
         )
     }
 }
-
-/// `CGDisplayMode.pixelEncoding` is deprecated but still works and is the only source for
-/// bits-per-channel; wrapped in a protocol to acknowledge the deprecation once.
-private protocol DisplayModePixelEncoding {
-    var pixelEncoding: CFString? { get }
-}
-extension CGDisplayMode: DisplayModePixelEncoding {}

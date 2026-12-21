@@ -661,7 +661,6 @@ struct ResolutionSliderBlock: View {
 /// ResolutionSliderBlock instead.
 struct ResolutionFullListBlock: View {
     @ObservedObject var controller: DisplayModeController
-    private var display: DisplayInfo { controller.display }
 
     var body: some View {
         if controller.sliderModes.count >= 2 {
@@ -673,7 +672,6 @@ struct ResolutionFullListBlock: View {
 /// The checkmarked resolution list, grouped HiDPI / Non-HiDPI.
 private struct ResolutionListView: View {
     @ObservedObject var controller: DisplayModeController
-    private var display: DisplayInfo { controller.display }
 
     var body: some View {
         let groups = controller.resolutionGroups
@@ -753,7 +751,6 @@ struct RefreshHeadBlock: View {
 /// The checkmarked refresh-rate list for the current resolution group.
 struct RefreshListBlock: View {
     @ObservedObject var controller: DisplayModeController
-    private var display: DisplayInfo { controller.display }
 
     var body: some View {
         if let group = controller.currentGroup, group.hasMultipleRates {

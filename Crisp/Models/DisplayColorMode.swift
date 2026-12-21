@@ -64,11 +64,6 @@ struct DisplayColorMode: Identifiable, Equatable, Sendable {
         [bitDepthLabel, colorEncoding, rangeLabel ?? "", hdrMode].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    /// The section subtitle: enough to tell the active format apart while Automatic is checked.
-    var shortSummary: String {
-        [bitDepthLabel, colorEncoding].filter { !$0.isEmpty }.joined(separator: " ")
-    }
-
     /// List order: RGB, then YCbCr from least to most subsampled, highest bit depth first,
     /// full range before limited.
     static func menuOrder(_ a: DisplayColorMode, _ b: DisplayColorMode) -> Bool {

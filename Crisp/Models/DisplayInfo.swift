@@ -31,7 +31,6 @@ class DisplayInfo: ObservableObject, Identifiable {
     @Published var ddcOff: Bool = false
     @Published var availableModes: [DisplayMode]
     @Published var currentDisplayMode: DisplayMode?
-    @Published var ddcValues: [UInt8: UInt16?] = [:]
     let vendorNumber: UInt32
     let modelNumber: UInt32
     let serialNumber: UInt32

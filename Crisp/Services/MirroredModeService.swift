@@ -32,17 +32,6 @@ final class MirroredModeService: ObservableObject {
         active[physicalID] != nil
     }
 
-    func virtualDisplayID(for physicalID: CGDirectDisplayID) -> CGDirectDisplayID? {
-        active[physicalID]?.displayID
-    }
-
-    /// Read from the virtual master's active mode, or nil when not mirrored.
-    func currentLooksLike(for physicalID: CGDirectDisplayID) -> (width: Int, height: Int)? {
-        guard let vdID = active[physicalID]?.displayID,
-              let cur = CGDisplayCopyDisplayMode(vdID) else { return nil }
-        return (cur.width, cur.height)
-    }
-
     // MARK: - Apply / Restore
 
     /// Puts `display` on a beyond-cap looks-like size: first call creates the mirror virtual,

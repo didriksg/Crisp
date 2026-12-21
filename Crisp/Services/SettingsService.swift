@@ -58,8 +58,6 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
 
     private enum Keys {
         static let launchAtLogin          = "crisp.launchAtLogin"
-        static let launchAtLoginPrompted  = "crisp.launchAtLogin.prompted"
-        static let menuWidth              = "crisp.menuWidth"
         static let showCombinedBrightness = "crisp.showCombinedBrightness"
         static let combinedBuiltinFactor  = "crisp.combinedBuiltinBrightnessAdjustment"
         static let matchByLuminance       = "crisp.combinedMatchByLuminance"
@@ -71,8 +69,6 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         static let keepAwakeDisplaysOn    = "crisp.keepAwakeDisplaysOn"
         static let crossDisplayGaps       = "crisp.crossDisplayGaps"
         static let disconnectBuiltinWhenDocked = "crisp.disconnectBuiltinWhenDocked"
-        static let ddcCacheTTL            = "crisp.ddcCacheTTL"
-        static let colorPickerHistory     = "crisp.colorPickerHistory"
         static let brightnessKeyTarget    = "crisp.brightnessKeyTarget"
         static let brightnessKeySelected  = "crisp.brightnessKeySelectedDisplays"
         static let volumeKeyTarget        = "crisp.volumeKeyTarget"
@@ -86,15 +82,6 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
 
     @Published var launchAtLogin: Bool = false {
         didSet { defaults.set(launchAtLogin, forKey: Keys.launchAtLogin) }
-    }
-
-    /// Whether the first-launch "enable Launch at Login?" prompt has been shown.
-    @Published var launchAtLoginPrompted: Bool = false {
-        didSet { defaults.set(launchAtLoginPrompted, forKey: Keys.launchAtLoginPrompted) }
-    }
-
-    @Published var menuWidth: Double = 320 {
-        didSet { defaults.set(menuWidth, forKey: Keys.menuWidth) }
     }
 
     @Published var showCombinedBrightness: Bool = true {
@@ -165,17 +152,6 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         didSet { defaults.set(disconnectBuiltinWhenDocked, forKey: Keys.disconnectBuiltinWhenDocked) }
     }
 
-    @Published var ddcCacheTTL: Double = 5.0 {
-        didSet { defaults.set(ddcCacheTTL, forKey: Keys.ddcCacheTTL) }
-    }
-
-    /// Recently sampled colors (hex strings, newest first, max 20).
-    @Published var colorPickerHistory: [String] = [] {
-        didSet {
-            defaults.set(colorPickerHistory, forKey: Keys.colorPickerHistory)
-        }
-    }
-
     /// Which displays the brightness keys act on. Default: the display under the cursor.
     @Published var brightnessKeyTarget: BrightnessKeyTarget = .underCursor {
         didSet { defaults.set(brightnessKeyTarget.rawValue, forKey: Keys.brightnessKeyTarget) }
@@ -237,15 +213,6 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         defaults.set(value, forKey: Keys.brightnessPrefix + uuid)
     }
 
-    // MARK: - Color History
-
-    func addColorToHistory(_ hex: String) {
-        var history = colorPickerHistory.filter { $0 != hex }
-        history.insert(hex, at: 0)
-        if history.count > 20 { history = Array(history.prefix(20)) }
-        colorPickerHistory = history
-    }
-
     // MARK: - JSON Persistence Helpers
 
     func save<T: Encodable>(_ value: T, filename: String) {
@@ -270,9 +237,6 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         // Authoritative SMAppService state, not just UserDefaults, in case the user toggled
         // it externally or after a fresh install.
         launchAtLogin = LaunchService.shared.isEnabled
-        launchAtLoginPrompted = defaults.bool(forKey: Keys.launchAtLoginPrompted)
-        menuWidth = defaults.object(forKey: Keys.menuWidth) != nil
-            ? defaults.double(forKey: Keys.menuWidth) : 320
         showCombinedBrightness = defaults.object(forKey: Keys.showCombinedBrightness) != nil
             ? defaults.bool(forKey: Keys.showCombinedBrightness) : true
         matchBrightnessByLuminance = defaults.object(forKey: Keys.matchByLuminance) != nil
@@ -297,9 +261,6 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
             ? defaults.bool(forKey: Keys.keepAwakeDisplaysOn) : true
         crossDisplayGaps = defaults.bool(forKey: Keys.crossDisplayGaps)
         disconnectBuiltinWhenDocked = defaults.bool(forKey: Keys.disconnectBuiltinWhenDocked)
-        ddcCacheTTL = defaults.object(forKey: Keys.ddcCacheTTL) != nil
-            ? defaults.double(forKey: Keys.ddcCacheTTL) : 5.0
-        colorPickerHistory = defaults.stringArray(forKey: Keys.colorPickerHistory) ?? []
         brightnessKeyTarget = defaults.string(forKey: Keys.brightnessKeyTarget)
             .flatMap(BrightnessKeyTarget.init(rawValue:)) ?? .underCursor
         brightnessKeySelectedDisplayUUIDs = Set(defaults.stringArray(forKey: Keys.brightnessKeySelected) ?? [])

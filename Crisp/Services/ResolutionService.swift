@@ -124,16 +124,6 @@ final class ResolutionService: @unchecked Sendable {
         return await cgsFallback(modeID: UInt32(bitPattern: mode.id), on: displayID, scope: .forSession)
     }
 
-    // MARK: - Query
-
-    func availableModes(for displayID: CGDirectDisplayID) -> [DisplayMode] {
-        DisplayMode.availableModes(for: displayID)
-    }
-
-    func currentMode(for displayID: CGDirectDisplayID) -> DisplayMode? {
-        DisplayMode.currentMode(for: displayID)
-    }
-
     // MARK: - Apply
 
     /// Sets a display mode; mirror-aware (applies to the mirror source, not target).

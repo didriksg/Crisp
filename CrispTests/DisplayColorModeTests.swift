@@ -127,8 +127,6 @@ final class DisplayColorModeTests: XCTestCase {
         XCTAssertEqual(mode(encoding: "RGB").title, "RGB")
         XCTAssertEqual(mode(encoding: "").title, mode().bitDepthLabel)
         XCTAssertEqual(mode(hdr: "HDR10").detailLabel, mode().bitDepthLabel)
-        XCTAssertEqual(mode(depth: 8, encoding: "YCbCr422LimitedRange").shortSummary,
-                       "\(mode(depth: 8).bitDepthLabel) YCbCr 4:2:2")
     }
 
     func testFixedAndVariableRefreshTwinsAreDifferentTimings() {

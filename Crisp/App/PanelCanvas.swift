@@ -213,8 +213,6 @@ final class PanelBlock {
 @MainActor
 final class PanelCanvas {
     nonisolated static let log = Logger(subsystem: "com.crisp.app", category: "panelcanvas")
-    /// For the spring's tick log sub-timings (single instance in practice).
-    static weak var shared: PanelCanvas?
 
     let width: CGFloat = 308
     /// Transparent window margins hosting the layer shadow.
@@ -279,15 +277,11 @@ final class PanelCanvas {
     /// Window height last handed to setFrame; a mismatch at the next layout
     /// means someone else resized the window (EXT in the log).
     private var lastSetWindowH: CGFloat = -1
-    /// Sub-timings of the last layoutNow, for the tick log.
-    private(set) var lastLoopMs: Double = 0
-    private(set) var lastWinMs: Double = 0
     /// True only during warm-up pre-paint, so every block lies inside the
     /// viewport and genuinely draws once.
     private var ignoreCap = false
 
     func install(shell: NSView, shadow: NSView, panel: NSPanel) {
-        PanelCanvas.shared = self
         self.panel = panel
         self.shellView = shell
         self.shadowView = shadow
@@ -529,7 +523,6 @@ final class PanelCanvas {
     /// (failure map #4).
     func layoutNow() {
         guard let panel else { return }
-        let t0 = CACurrentMediaTime()
         var cursor = docTopInset
         var exact = docTopInset
         for b in blocks {
@@ -567,7 +560,6 @@ final class PanelCanvas {
             let fhR = NSRect(x: 0, y: 0, width: width, height: f.contentHeight.rounded(.up))
             if f.host.frame != fhR { f.host.frame = fhR }
         }
-        let t1 = CACurrentMediaTime()
         // The window itself never moves here; only the shell and its shadow
         // twin do, atomically. Window frames change only at rest.
         let rootH = panel.contentView?.bounds.height ?? 0
@@ -606,8 +598,6 @@ final class PanelCanvas {
             CATransaction.commit()
         }
         lastShellH = shellH
-        lastLoopMs = (t1 - t0) * 1000
-        lastWinMs = (CACurrentMediaTime() - t1) * 1000
     }
 
     /// Window frames are set ONLY here, at rest: even a shadowless transparent
