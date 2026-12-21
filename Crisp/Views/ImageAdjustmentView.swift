@@ -1,12 +1,10 @@
 import SwiftUI
 
-/// Expandable "Image Adjustment" section, 11 sliders for software gamma/image adjustments.
-/// Mirrors BetterDisplay's Image Adjustment panel.
+/// Expandable section, 11 software gamma/image sliders, mirroring BetterDisplay's Image Adjustment panel.
 struct ImageAdjustmentView: View {
     @ObservedObject var display: DisplayInfo
-    /// Whether the parent section is expanded. The view stays instantiated when
-    /// collapsed (a curtain, not an `if`), so the apply side effect keys off
-    /// this instead of onAppear/onDisappear, which fire for every display.
+    /// Whether the parent section is expanded. The view stays instantiated when collapsed (a curtain), so the
+    /// apply side effect keys off this, not onAppear/onDisappear.
     let isExpanded: Bool
 
     // MARK: - Local adjustment state (mirrors GammaAdjustment)
@@ -24,8 +22,7 @@ struct ImageAdjustmentView: View {
     @State private var isInverted: Bool
     @State private var isPaused: Bool
 
-    // Seed @State from saved gamma state at init, not onAppear: mutating @State
-    // there hitched the section's open animation mid-spring.
+    // Seed @State at init, not onAppear: mutating it there hitched the section's open animation.
     init(display: DisplayInfo, isExpanded: Bool) {
         _display = ObservedObject(wrappedValue: display)
         self.isExpanded = isExpanded
@@ -122,10 +119,8 @@ struct ImageAdjustmentView: View {
         }
         // initial: the panel builds this view only when it first opens, already expanded.
         .onChange(of: isExpanded, initial: true) { _, expanded in
-            // Re-apply so the display matches the UI; no-ops while paused.
             if expanded && !current.isNeutral { GammaService.shared.apply(current, for: display.displayID) }
         }
-        // A preset or crispctl may change the adjustment while this view holds the old values.
         .onReceive(NotificationCenter.default.publisher(for: .crispGammaAdjustmentDidChange)) { note in
             guard note.object as? String == display.displayUUID else { return }
             show(GammaService.shared.loadSavedState(for: display) ?? GammaAdjustment())

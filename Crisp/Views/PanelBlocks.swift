@@ -1,12 +1,10 @@
 import SwiftUI
 import AppKit
 
-// The panel's content, decomposed into split-canvas blocks: each block renders
-// once at its natural size, and AppKit animates the clips and window instead
-// of SwiftUI. See docs/panel-resize.md for the full architecture.
+// The panel's content as split-canvas blocks: each renders once at natural size and AppKit animates the clips
+// and window. See docs/panel-resize.md.
 
-/// Section open/close state, lifted out of the view tree so both the SwiftUI
-/// headers (chevrons, bindings) and the AppKit canvas (clip targets) share it.
+/// Section open/close state, shared by the SwiftUI headers and the AppKit canvas (clip targets).
 @MainActor
 final class PanelSectionState: ObservableObject {
     @Published var showTools = false
@@ -15,11 +13,9 @@ final class PanelSectionState: ObservableObject {
     @Published var showKeepAwakeTimes = false
     @Published var showSettings = false
     @Published var expandedDisplayIDs: Set<CGDirectDisplayID> = []
-    /// The display whose section is on top (the panel's own screen first), which
-    /// has no gap above its header.
+    /// The display whose section is on top (the panel's own screen first); no gap above its header.
     @Published var firstDisplayUUID: String?
-    // Per-display dropdown sections, lifted out of view @State so each reveal
-    // is its own canvas block (docs/panel-resize.md).
+    // Per-display dropdown sections, each its own canvas block (docs/panel-resize.md).
     @Published var resolutionOpenIDs: Set<CGDirectDisplayID> = []
     @Published var allResolutionsOpenIDs: Set<CGDirectDisplayID> = []
     @Published var refreshOpenIDs: Set<CGDirectDisplayID> = []
@@ -28,7 +24,6 @@ final class PanelSectionState: ObservableObject {
     @Published var imageOpenIDs: Set<CGDirectDisplayID> = []
     @Published var inputOpenIDs: Set<CGDirectDisplayID> = []
 
-    /// Collapse every section so the panel reopens fresh; called once hidden.
     func collapseAll() {
         showTools = false
         showVirtualDisplays = false
@@ -45,7 +40,6 @@ final class PanelSectionState: ObservableObject {
         inputOpenIDs.removeAll()
     }
 
-    /// Drop state for displays that disappeared (disconnect, reconfiguration).
     func retainDisplays(_ valid: Set<CGDirectDisplayID>) {
         expandedDisplayIDs.formIntersection(valid)
         resolutionOpenIDs.formIntersection(valid)
@@ -57,7 +51,6 @@ final class PanelSectionState: ObservableObject {
         inputOpenIDs.formIntersection(valid)
     }
 
-    /// Binding into one of the per-display sets, for ExpandableRow chevrons.
     func openBinding(
         _ keyPath: ReferenceWritableKeyPath<PanelSectionState, Set<CGDirectDisplayID>>,
         _ id: CGDirectDisplayID
@@ -71,27 +64,23 @@ final class PanelSectionState: ObservableObject {
     }
 }
 
-/// Wraps a block's content with the fixed panel width, natural-height sizing,
-/// and the height reporter feeding the canvas.
+/// Fixed panel width, natural-height sizing and the height reporter for the canvas.
 struct BlockHost<Content: View>: View {
     let onHeight: (CGFloat) -> Void
     @ViewBuilder var content: Content
 
     var body: some View {
-        // Report natural height; the canvas springs the clip to it.
         content
             .frame(width: 308)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
-            // Top-glue: pin to .top so NSHostingView doesn't center a nested
-            // curtain's shorter mid-reveal content (that drifts the top row).
-            // Do not add .fixedSize: it defeats this fill.
+            // Top-glue: pin to .top so NSHostingView doesn't center a nested curtain's shorter mid-reveal
+            // content (the top row drifts). Do not add .fixedSize: it defeats this fill.
             // Measured: see docs/ui-notes.md (PanelBlocks: BlockHost top-glue)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
-/// An ExpandableRow bound to a PanelSectionState flag; observes the state so
-/// the chevron re-renders when the flag flips.
+/// An ExpandableRow bound to a PanelSectionState flag; observes it so the chevron re-renders.
 struct ExpandableRowStateful: View {
     let icon: String
     var iconColor: Color = .blue
@@ -114,8 +103,7 @@ struct ExpandableRowStateful: View {
     }
 }
 
-/// Display name row + inline brightness slider (the always-visible part of a
-/// display section).
+/// Display name row + inline brightness slider (the always-visible part of a section).
 struct DisplayHeaderBlock: View {
     @ObservedObject var display: DisplayInfo
     @ObservedObject var state: PanelSectionState
@@ -139,8 +127,7 @@ struct DisplayHeaderBlock: View {
             BrightnessSliderView(display: display, compact: true)
                 .padding(.bottom, 4)
 
-            // Speaker volume: shown only when DDC volume answered (#23) and
-            // the setting is on; height changes flow through BlockHost.
+            // Speaker volume: only when DDC volume answered (#23) and the setting is on.
             if settings.showVolumeSliders && display.volumeSupported {
                 VolumeSliderView(display: display)
                     .padding(.bottom, 4)
@@ -150,10 +137,8 @@ struct DisplayHeaderBlock: View {
     }
 }
 
-/// Keep Awake: hold a power assertion against idle-sleep. Session-only, off
-/// each launch.
-/// The switch keeps it on until turned off; the row opens an optional list of time
-/// limits (#274), which closes on a pick.
+/// Keep Awake: a power assertion against idle sleep, session-only. The switch holds it until turned off; the
+/// row opens time limits (#274), which close on a pick.
 struct KeepAwakeRow: View {
     @ObservedObject private var keepAwake = KeepAwakeService.shared
     @ObservedObject var state: PanelSectionState
@@ -203,7 +188,6 @@ struct KeepAwakeRow: View {
     }
 }
 
-/// The time limits under Keep Awake. A pick starts Keep Awake with it and closes the list.
 struct KeepAwakeTimesBlock: View {
     @ObservedObject private var keepAwake = KeepAwakeService.shared
     @ObservedObject var state: PanelSectionState
@@ -225,8 +209,8 @@ struct KeepAwakeTimesBlock: View {
     }
 }
 
-/// Saved and off by default, unlike Keep Awake; see EdgeCrossingService. Hidden with one
-/// display, which has no shared edge.
+/// Saved, off by default, unlike Keep Awake; see EdgeCrossingService. Hidden with one display (no shared
+/// edge).
 struct EdgeCrossingRow: View {
     @ObservedObject private var settings = SettingsService.shared
     @EnvironmentObject private var displayManager: DisplayManager
@@ -260,7 +244,6 @@ struct EdgeCrossingRow: View {
     }
 }
 
-/// Update notice; renders nothing until an update is known, so it glides in.
 struct UpdateBlockView: View {
     @ObservedObject private var updateService = UpdateService.shared
 
@@ -271,7 +254,6 @@ struct UpdateBlockView: View {
     }
 }
 
-/// Fixed footer: divider + Quit, like the Wi-Fi menu's settings footer.
 struct PanelFooterBlock: View {
     @State private var quitHovered = false
 

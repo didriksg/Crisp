@@ -1,18 +1,14 @@
 import SwiftUI
 import AppKit
 
-/// Per-display explicit HDR toggle: switches an HDR-capable external monitor
-/// between SDR and HDR mode. Rendered only for eligible externals (see
-/// BrightnessBoostService.isEligibleForHDRToggle); the built-in panel never
-/// shows this row, matching System Settings.
+/// Per-display HDR toggle for HDR-capable externals only (see BrightnessBoostService.isEligibleForHDRToggle);
+/// the built-in never shows it, as in System Settings.
 struct HDRToggleView: View {
     @ObservedObject var display: DisplayInfo
-    /// Plain form switch for Advanced Settings instead of the panel row.
     var inForm = false
     @State private var isOn: Bool = false
-    /// A user HDR request not yet settled by setHDRPreference. Resyncs are
-    /// skipped while it's in flight, so an unrelated reconfiguration can't
-    /// overwrite the pending request with stale state.
+    /// A user HDR request not yet settled by setHDRPreference. Resyncs skip while it's in flight so a
+    /// reconfiguration can't overwrite it with stale state.
     @State private var requestInFlight = false
 
     var body: some View {
@@ -24,9 +20,8 @@ struct HDRToggleView: View {
             SettingSwitchRow(inForm: inForm, icon: "tv.fill", color: .purple, label: "HDR",
                              isOn: Binding(get: { isOn }, set: request))
             .onAppear { resyncFromLiveState() }
-            // HDR can change outside Crisp (System Settings, auto-boost
-            // teardown) while the panel is open; every flip fires a
-            // reconfiguration, so re-read live state then.
+            // HDR can change outside Crisp (System Settings, auto-boost teardown) while the panel is open;
+            // every flip fires a reconfiguration, so re-read.
             .onReceive(
                 NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
                     .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
@@ -42,9 +37,8 @@ struct HDRToggleView: View {
         requestInFlight = true
         Task { @MainActor in
             _ = await BrightnessBoostService.shared.setHDRPreference(newValue, for: display)
-            // Read back the live state rather than trust newValue:
-            // this both confirms success and is the quiet revert
-            // on failure: no dialogs.
+            // Read back the live state rather than trust newValue: confirms success and quietly reverts on
+            // failure.
             isOn = BrightnessBoostService.shared.isHDREnabled(for: display)
             requestInFlight = false
         }

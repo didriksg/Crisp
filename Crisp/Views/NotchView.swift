@@ -1,14 +1,10 @@
 import SwiftUI
 
-/// Toggle that hides the notch by switching the built-in panel to the 16:10
-/// letterboxed twin of the current mode, same as the hidden 16:10 sizes in the
-/// stock resolution chooser: the menu bar drops below the notch at full width
-/// and the notch strip goes dark (issue #63). Shown whenever the panel is
-/// notched (native aspect taller than 16:10), independent of NSScreen: a
-/// builtin mirroring a virtual display has no NSScreen at all.
+/// Hides the notch by switching the built-in to the 16:10 letterboxed twin of the current mode, like the
+/// stock chooser's hidden 16:10 sizes (#63). Shown whenever the panel is notched, independent of NSScreen: a
+/// built-in mirroring a virtual display has none.
 struct NotchView: View {
     @ObservedObject var display: DisplayInfo
-    /// Plain form switch for Advanced Settings instead of the panel row.
     var inForm = false
     @State private var isSwitching = false
 
@@ -21,7 +17,6 @@ struct NotchView: View {
         display.isBuiltin && DisplayModeGeometry.isNotchedPanelAspect(nativeAspect)
     }
 
-    /// Hidden = the current mode is one of the 16:10 letterboxed sizes.
     private var isNotchHidden: Bool {
         guard let mode = display.currentDisplayMode else { return false }
         return !DisplayModeGeometry.matchesNativeAspect(width: mode.width, height: mode.height,
@@ -37,9 +32,8 @@ struct NotchView: View {
         }
     }
 
-    /// Switches to the current mode's twin in the other aspect family: same
-    /// HiDPI and width (nearest width as fallback for the 16:10-only sizes),
-    /// same refresh rate and ProMotion/fixed choice.
+    /// Switches to the current mode's twin in the other aspect family: same HiDPI, width (nearest as
+    /// fallback), refresh rate and ProMotion/fixed choice.
     private func setNotchHidden(_ hide: Bool) {
         guard !isSwitching, hide != isNotchHidden,
               let current = display.currentDisplayMode else { return }
@@ -63,16 +57,15 @@ struct NotchView: View {
         guard let target, target.id != current.id else { return }
         isSwitching = true
         Task { @MainActor in
-            // One retry like DisplayModeController.switchTo: a transient CG
-            // config failure right after another reconfig is common.
+            // One retry like DisplayModeController.switchTo: a transient CG failure right after another
+            // reconfig is common.
             var success = await ResolutionService.shared.setDisplayMode(target, for: display.displayID)
             if !success {
                 try? await Task.sleep(nanoseconds: 200_000_000)
                 success = await ResolutionService.shared.setDisplayMode(target, for: display.displayID)
             }
             if success {
-                // Optimistic, like DisplayModeController: the reconfig callback
-                // re-reads the authoritative mode moments later.
+                // Optimistic: the reconfig callback re-reads the real mode.
                 display.currentDisplayMode = target
             }
             isSwitching = false

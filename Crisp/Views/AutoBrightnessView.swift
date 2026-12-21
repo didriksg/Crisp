@@ -1,13 +1,11 @@
 import SwiftUI
 
-/// "Auto Brightness" section, follows builtin screen brightness and adjusts external display brightness automatically.
 struct AutoBrightnessView: View {
     @StateObject private var service = AutoBrightnessService.shared
     @EnvironmentObject var displayManager: DisplayManager
 
-    /// From the display list, not the service's own read: that read exists only once
-    /// tracking runs, so a Mac with no built-in display showed the switch until it was
-    /// turned on, then locked it on.
+    /// From the display list, not the service's read, which exists only once tracking runs: a Mac with no
+    /// built-in showed the switch until turned on, then locked it on.
     private var builtinUnavailable: Bool {
         !displayManager.displays.contains(where: \.isBuiltin)
     }
@@ -34,15 +32,14 @@ struct AutoBrightnessView: View {
                     .controlSize(.small)
                     .disabled(builtinUnavailable && !service.isEnabled)  // can always be turned off
                     .accessibilityLabel("Auto Brightness")
-                    // VoiceOver-only state confirmation; the visible subtitle
-                    // intentionally stays static (native toggles don't switch text).
+                    // VoiceOver-only state; the visible subtitle stays static (native toggles don't switch
+                    // text).
                     .accessibilityValue(service.isEnabled ? "Syncing with built-in display brightness" : "Off")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 3)
 
-            // Relative vs absolute mapping. Revealed with the panel spring while
-            // tracking is on, instead of popping in at full height.
+            // Relative vs absolute mapping, revealed with the panel spring while tracking is on.
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Keep display offsets")
@@ -59,7 +56,7 @@ struct AutoBrightnessView: View {
             }
             .padding(.vertical, 3)
             .padding(.trailing, 12)
-            // Align the label under the parent's title: 12 pad + 26 icon + 8 spacing.
+            // Align under the parent's title: 12 pad + 26 icon + 8 spacing.
             .padding(.leading, 46)
             .curtainReveal(service.isEnabled && !builtinUnavailable)
         }

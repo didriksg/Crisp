@@ -1,9 +1,8 @@
 import SwiftUI
 import CoreGraphics
 
-/// Tools > Virtual Displays: an on/off switch per saved virtual display, which is the part
-/// changed often. Creating, editing and deleting are rare, so they live in Advanced Settings,
-/// opened by the last row.
+/// Tools > Virtual Displays: an on/off switch per saved display. Creating, editing and deleting are rare and
+/// live in Advanced Settings.
 struct VirtualDisplayView: View {
     @StateObject private var service = VirtualDisplayService.shared
     let openManager: () -> Void
@@ -51,7 +50,6 @@ struct VirtualDisplayView: View {
         }
     }
 
-    /// Re-creates the live CGVirtualDisplay for a config that is off.
     private func activate(_ config: VirtualDisplayService.VirtualDisplayConfig) {
         guard activatingID == nil else { return }
         activatingID = config.id
@@ -104,10 +102,9 @@ private struct VirtualDisplaySwitchRow: View {
 
 // MARK: - Advanced Settings tab
 
-/// Advanced Settings > Virtual Displays: the saved virtual displays in a list with + and −,
-/// as System Settings lists login items, and the selected one's settings below. A change
-/// applies at once, as in any settings window; a size or refresh change on a display that
-/// is on recreates it (VirtualDisplayService.updateConfig).
+/// Advanced Settings > Virtual Displays: saved displays in a list with + and −, selected one's settings
+/// below. Changes apply at once; a size or refresh change on a live display recreates it
+/// (VirtualDisplayService.updateConfig).
 struct AdvancedVirtualDisplaysTab: View {
     @ObservedObject private var service = VirtualDisplayService.shared
     @State private var selection: UUID?
@@ -143,7 +140,6 @@ struct AdvancedVirtualDisplaysTab: View {
                 .listStyle(.bordered(alternatesRowBackgrounds: false))
                 .frame(height: 110)
                 .overlay {
-                    // The + below is easy to miss on an empty list, so say what to do here.
                     if service.configs.isEmpty {
                         VStack(spacing: 8) {
                             Text("No virtual displays yet").foregroundStyle(.secondary)
@@ -190,7 +186,6 @@ struct AdvancedVirtualDisplaysTab: View {
         }
     }
 
-    /// + opens the create sheet, starting at the first size not saved yet.
     private func add() {
         let size = Self.sizes.first { size in
             !service.configs.contains { $0.width == size.width && $0.height == size.height }
@@ -217,9 +212,8 @@ struct AdvancedVirtualDisplaysTab: View {
     }
 }
 
-/// The settings of one virtual display. For a saved display (`onCreate` nil) every change
-/// applies at once; for a new one (`onCreate` set, shown in a sheet) nothing happens until
-/// Create, and Cancel drops it.
+/// One virtual display's settings. Saved (`onCreate` nil): changes apply at once. New (`onCreate` set, in a
+/// sheet): nothing happens until Create.
 private struct VirtualDisplayEditor: View {
     let onError: (String) -> Void
     let onCreate: ((VirtualDisplayService.VirtualDisplayConfig) async -> Bool)?
@@ -247,8 +241,8 @@ private struct VirtualDisplayEditor: View {
 
     var body: some View {
         if isNew {
-            // A sheet sizes to the form's minimum, which is near zero for a grouped form,
-            // so the sheet gets a height and its buttons sit under the form, not over it.
+            // A sheet sizes to the form's minimum (near zero for a grouped form), so give it a height with
+            // its buttons under the form.
             VStack(spacing: 0) {
                 form.frame(height: custom ? 236 : 200)
                 HStack {
@@ -263,9 +257,8 @@ private struct VirtualDisplayEditor: View {
                 .padding([.horizontal, .bottom], 20)
             }
         } else {
-            // Leaving the editor keeps a typed custom size, as Return would: by then the
-            // typing is done, so no in-between value can resize the display. A deleted
-            // display has nothing left to save.
+            // Leaving the editor keeps a typed custom size, as Return would; a deleted display has nothing
+            // left to save.
             form.onDisappear {
                 guard VirtualDisplayService.shared.configs.contains(where: { $0.id == draft.id }) else { return }
                 commitName()
@@ -314,7 +307,6 @@ private struct VirtualDisplayEditor: View {
                 )) {
                     ForEach(rateOptions, id: \.self) { Text(verbatim: RefreshRateFormat.label($0)).tag($0) }
                 }
-                // The 2x mode needs an even width and height.
                 Toggle("Start in HiDPI", isOn: Binding(
                     get: { draft.startsHiDPI == true },
                     set: { on in save { $0.startsHiDPI = on } }
@@ -334,13 +326,11 @@ private struct VirtualDisplayEditor: View {
         AdvancedVirtualDisplaysTab.sizes.firstIndex { $0.width == draft.width && $0.height == draft.height } ?? -1
     }
 
-    /// Keeps a rate saved before the list changed selectable.
     private var rateOptions: [Double] {
         let options = VirtualDisplayService.refreshRateOptions
         return options.contains(draft.refreshRate) ? options : (options + [draft.refreshRate]).sorted()
     }
 
-    /// 640...8192 by 480...8192.
     private var customSize: (width: Int, height: Int)? {
         guard let width = Int(customWidth), let height = Int(customHeight),
               CrispControlModel.virtualWidths.contains(width), CrispControlModel.virtualHeights.contains(height) else { return nil }

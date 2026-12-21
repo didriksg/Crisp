@@ -1,12 +1,9 @@
 import SwiftUI
 
-// The expanded per-display detail, split into canvas blocks (docs/panel-resize.md):
-// mode section, preset / color-profile, image adjustment, then the trailing
-// toggle rows.
+// The expanded per-display detail, split into canvas blocks (docs/panel-resize.md).
 
-/// Per-display preset / color-profile names, shared by the header row and the
-/// body list (separate blocks). Created per display when the block list is
-/// (re)built; the block hosts retain it.
+/// Per-display preset / color-profile names, shared by the header row and body list (separate blocks);
+/// created per display on block list rebuild.
 @MainActor
 final class DisplayProfileController: ObservableObject {
     let display: DisplayInfo
@@ -22,9 +19,8 @@ final class DisplayProfileController: ObservableObject {
     func reload() {
         activeProfileName = ColorProfileService.shared.currentColorSpaceName(for: display.displayID)
         let svc = DisplayPresetService.shared
-        // Never call MonitorPanel's KVC getters from a SwiftUI body: they can
-        // spin the run loop and crash AttributeGraph mid-update. Cache a
-        // snapshot here instead.
+        // Never call MonitorPanel's KVC getters from a SwiftUI body: they can spin the run loop and crash
+        // AttributeGraph mid-update. Cache a snapshot.
         let newPresets = svc.presets(for: display.displayID)
         let newActiveIndex = svc.activePresetIndex(for: display.displayID)
         presets = newPresets
@@ -39,8 +35,7 @@ final class DisplayProfileController: ObservableObject {
     }
 }
 
-/// Preset (XDR builtin panels) or Color Profile header row, mutually exclusive
-/// as in System Settings.
+/// Preset (XDR built-in) or Color Profile header row, mutually exclusive as in System Settings.
 struct ProfileHeadBlock: View {
     @ObservedObject var controller: DisplayProfileController
     @ObservedObject var state: PanelSectionState
@@ -66,9 +61,8 @@ struct ProfileHeadBlock: View {
             }
         }
         .task { controller.reload() }
-        // Re-read on panel open and on screen reconfiguration (debounced: mode
-        // switches emit bursts), since System Settings, HDR mode switches and
-        // presets (#226) change the profile or reference preset outside this view.
+        // Re-read on panel open and on screen reconfiguration (debounced: mode switches emit bursts): System
+        // Settings, HDR switches and presets (#226) change the profile outside this view.
         .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidOpen)) { _ in
             controller.reload()
         }
@@ -81,7 +75,6 @@ struct ProfileHeadBlock: View {
     }
 }
 
-/// The preset or color-profile list under the header row.
 struct ProfileBodyBlock: View {
     @ObservedObject var controller: DisplayProfileController
 
@@ -118,8 +111,7 @@ struct ImageBodyBlock: View {
     }
 }
 
-/// The detail rows come in groups, each opened by a divider and a header, the way the
-/// Battery and Wi-Fi menus group theirs: Picture, Color, Brightness, Connection.
+/// Detail rows come in groups, each opened by a divider and header, as in the Battery and Wi-Fi menus.
 struct GroupHeaderBlock: View {
     let title: String
     var divider = false
@@ -129,23 +121,20 @@ struct GroupHeaderBlock: View {
             if divider { SectionDivider() }
             SectionHeader(title: title)
         }
-        // Alone in a block it would be centered like any narrow block content.
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// Ends the Color group, holds the Brightness group, and opens Connection, whose
-/// Input row is a dropdown block of its own.
+/// Ends Color, holds Brightness, opens Connection, whose Input row is its own dropdown block.
 struct DetailMiddleBlock: View {
     @ObservedObject var display: DisplayInfo
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Last in Color, just above Extra Brightness: cause before effect (boost
-            // on an SDR external switches HDR on).
+            // Last in Color, just above Extra Brightness: cause before effect (boost on an SDR external
+            // switches HDR on).
             HDRToggleView(display: display)
 
-            // A group with no row on this display gets no header.
             if BrightnessBoostService.shared.isEligible(display) {
                 GroupHeaderBlock(title: "Brightness", divider: true)
                 ExtraBrightnessView(display: display)

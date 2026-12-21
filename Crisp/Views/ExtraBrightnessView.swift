@@ -1,13 +1,10 @@
 import SwiftUI
 import AppKit
 
-/// Per-display "Extra Brightness" toggle: unlocks the brightness slider beyond
-/// 100% by engaging the EDR upscaling overlay. Rendered only for displays that
-/// can actually boost (built-in XDR panels, HDR-capable externals). For an
-/// external in SDR mode, enabling also switches the monitor into HDR mode.
+/// Per-display toggle that unlocks the slider past 100% through the EDR overlay, only where boost is possible
+/// (built-in XDR, HDR externals). On an external in SDR, enabling also switches it to HDR.
 struct ExtraBrightnessView: View {
     @ObservedObject var display: DisplayInfo
-    /// Plain form switch for Advanced Settings instead of the panel row.
     var inForm = false
     @State private var isOn: Bool = false
 
@@ -19,13 +16,12 @@ struct ExtraBrightnessView: View {
             SettingSwitchRow(inForm: inForm, icon: "sun.max.fill", color: .yellow,
                              label: "Extra Brightness", isOn: Binding(get: { isOn }, set: request))
             .onAppear { isOn = BrightnessBoostService.shared.isEnabled(for: display) }
-            // The service can silently disable boost (BrightnessBoostService.headroomLossPolls).
-            // Re-read on every panel open so the toggle doesn't go stale.
+            // The service can silently disable boost (BrightnessBoostService.headroomLossPolls); re-read on
+            // every panel open.
             .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidOpen)) { _ in
                 isOn = BrightnessBoostService.shared.isEnabled(for: display)
             }
-            // Catches the same auto-disable while the panel stays open, once
-            // maxBrightness collapses back to 100.
+            // Catches the same auto-disable while the panel stays open, once maxBrightness collapses to 100.
             .onChange(of: display.maxBrightness) { _, newValue in
                 guard isOn, newValue <= 100.5, !BrightnessBoostService.shared.isEnabled(for: display) else { return }
                 isOn = false
@@ -36,7 +32,6 @@ struct ExtraBrightnessView: View {
     private func request(_ newValue: Bool) {
         isOn = newValue
         Task { @MainActor in
-            // Quiet revert: no dialogs.
             if !(await BrightnessBoostService.shared.setEnabled(newValue, for: display)) { isOn = false }
         }
     }

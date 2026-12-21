@@ -2,9 +2,8 @@ import SwiftUI
 import AppKit
 import ImageIO
 
-/// Shows all active displays as scaled, drag-to-reposition thumbnails. The
-/// main display is cued by a thin strip on its thumbnail; "Set as Main
-/// Display" lives in MainDisplayView.
+/// Active displays as scaled, drag-to-reposition thumbnails; the main display has a thin strip ("Set as Main
+/// Display" is in MainDisplayView).
 struct ArrangementView: View {
     @EnvironmentObject var displayManager: DisplayManager
     @State private var draggedID: CGDirectDisplayID?
@@ -15,8 +14,8 @@ struct ArrangementView: View {
     @State private var hoveredID: CGDirectDisplayID?
 
     private let canvasHeight: CGFloat = 190
-    /// Fraction of the canvas the displays fill, leaving room to drag to an edge.
-    /// computeLayout and canvasScale must use the same value.
+    /// Fraction of the canvas the displays fill, leaving room to drag to an edge; computeLayout and
+    /// canvasScale share it.
     private let canvasFillRatio: CGFloat = 0.78
 
     var body: some View {
@@ -58,8 +57,8 @@ struct ArrangementView: View {
             let identified = hoveredID == display.displayID || isDragged
             DisplayThumbnailView(display: display, isDragged: isDragged)
                 .frame(width: max(rect.width, 40), height: max(rect.height, 25))
-                // Must attach before .position: .position expands the view to fill
-                // the canvas, so a hit test placed after it covers the whole canvas.
+                // Attach before .position: it expands the view to fill the canvas, so a later hit test covers
+                // the whole canvas.
                 .contentShape(Rectangle())
                 .onHover { hovering in
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.72)) {
@@ -67,8 +66,8 @@ struct ArrangementView: View {
                     }
                 }
                 .gesture(
-                    // minimumDistance 0 shows the identifier on press, not first move.
-                    // Fixed "arranger" space: the thumbnail's own space would jitter.
+                    // minimumDistance 0 shows the identifier on press. Fixed "arranger" space: the
+                    // thumbnail's own space would jitter.
                     DragGesture(minimumDistance: 0, coordinateSpace: .named("arranger"))
                         .onChanged { value in
                             draggedID = display.displayID
@@ -109,8 +108,8 @@ struct ArrangementView: View {
             .zIndex(2.5)
         }
 
-        // Hover/drag name callout: its own canvas layer, not a thumbnail overlay
-        // (.position swallows an overlay lift; see DisplayNameBadge.lift).
+        // Hover/drag name callout: its own canvas layer (.position swallows an overlay lift; see
+        // DisplayNameBadge.lift).
         ForEach(displayManager.displays) { display in
             let rect = layout[display.displayID] ?? CGRect(x: canvasSize.width / 2, y: canvasSize.height / 2, width: 60, height: 40)
             let isDragged = draggedID == display.displayID
@@ -126,7 +125,6 @@ struct ArrangementView: View {
         }
     }
 
-    /// Computes the canvas-space rect for each display, scaled to fit the canvas.
     private func computeLayout(canvasSize: CGSize) -> [CGDirectDisplayID: CGRect] {
         let displays = displayManager.displays
         guard !displays.isEmpty else { return [:] }
@@ -163,7 +161,6 @@ struct ArrangementView: View {
         return result
     }
 
-    /// Scale factor mapping screen space to canvas space (same math as computeLayout).
     private func canvasScale(canvasSize: CGSize) -> CGFloat {
         let allBounds = displayManager.displays.map { CGDisplayBounds($0.displayID) }
         guard !allBounds.isEmpty else { return 0 }
@@ -178,21 +175,18 @@ struct ArrangementView: View {
         return min((canvasSize.width - padding * 2) / totalW, (canvasSize.height - padding * 2) / totalH) * canvasFillRatio
     }
 
-    /// Proposed screen-space rect for the dragged display, snapped to the other displays.
     private func snappedScreenRect(for display: DisplayInfo, translation: CGSize, scale: CGFloat) -> ArrangementSnap.Result {
         let proposed = CGDisplayBounds(display.displayID)
             .offsetBy(dx: translation.width / scale, dy: translation.height / scale)
         let others = displayManager.displays
             .filter { $0.displayID != display.displayID }
             .map { CGDisplayBounds($0.displayID) }
-        // Resolve overlap first, then edge-snap: displays can never overlap,
-        // matching the native Arrange Displays sheet.
+        // Resolve overlap first, then edge-snap: displays never overlap, like the native sheet.
         let resolved = resolveOverlaps(proposed, others: others)
         // Center leeway is smaller than the edge one: see docs/ui-notes.md (ArrangementView: center snap leeway).
         return ArrangementSnap.snapped(resolved, others: others, edgeThreshold: 10 / scale, centerThreshold: 4 / scale)
     }
 
-    /// Sets the canvas-space drag offset and center guide with snapping applied, for live feedback.
     private func updateDrag(for display: DisplayInfo, translation: CGSize, canvasSize: CGSize) {
         let scale = canvasScale(canvasSize: canvasSize)
         guard scale > 0 else { dragOffset = translation; return }
@@ -203,7 +197,6 @@ struct ArrangementView: View {
         centerGuide = snap.centerGuide
     }
 
-    /// Converts the drag to screen coordinates, snaps, and applies the position.
     private func applyDrag(for display: DisplayInfo, translation: CGSize, canvasSize: CGSize) {
         let scale = canvasScale(canvasSize: canvasSize)
         guard scale > 0 else { return }
@@ -214,7 +207,6 @@ struct ArrangementView: View {
         Task { @MainActor in
             let ok = await ArrangementService.shared.setPosition(
                 x: newX, y: newY, for: display.displayID, among: displayManager.displays)
-            // On success the reconfiguration callback (.movedFlag) rebuilds the list.
             if !ok {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     dragError = String(localized: "Failed to arrange displays. Please try again.")
@@ -229,8 +221,8 @@ struct ArrangementView: View {
 
 // MARK: - Snap Logic
 
-/// Pushes `rect` out of any overlapping display, iterating to settle against
-/// multiple neighbors (capped to avoid an oscillation looping forever).
+/// Pushes `rect` out of overlapping displays, iterating against multiple neighbors (capped to avoid
+/// oscillation).
 func resolveOverlaps(_ rect: CGRect, others: [CGRect]) -> CGRect {
     var r = rect
     for _ in 0..<32 {
@@ -240,14 +232,13 @@ func resolveOverlaps(_ rect: CGRect, others: [CGRect]) -> CGRect {
     return r
 }
 
-/// Places `r` flush against the side of `o` the drag is pulling toward, never
-/// leaving `r` overlapping `o`.
+/// Places `r` flush against the side of `o` the drag pulls toward.
 private func snapToDominantSide(_ r: CGRect, of o: CGRect) -> CGRect {
     var out = r
     let dx = r.midX - o.midX
     let dy = r.midY - o.midY
-    // Strongly prefers side-by-side; stacks vertically only once the drag is
-    // clearly more vertical than horizontal and the vertical pull is real.
+    // Prefers side-by-side; stacks vertically only when the drag is clearly more vertical and the pull is
+    // real.
     // Measured: see docs/ui-notes.md (ArrangementView: verticalPullFloor bias)
     let verticalPullFloor = min(r.height, o.height) * 0.5
     if abs(dy) > abs(dx) * 1.8 && abs(dy) > verticalPullFloor {
@@ -258,8 +249,7 @@ private func snapToDominantSide(_ r: CGRect, of o: CGRect) -> CGRect {
     return out
 }
 
-/// Positive overlap width/height, or nil when the rects only touch or are
-/// disjoint (a shared edge is the target adjacent state).
+/// Positive overlap size, or nil when rects only touch or are disjoint.
 private func overlapExtents(_ a: CGRect, _ b: CGRect) -> (x: CGFloat, y: CGFloat)? {
     let ox = min(a.maxX, b.maxX) - max(a.minX, b.minX)
     let oy = min(a.maxY, b.maxY) - max(a.minY, b.minY)
@@ -268,22 +258,18 @@ private func overlapExtents(_ a: CGRect, _ b: CGRect) -> (x: CGFloat, y: CGFloat
 
 // MARK: - Display Name Badge
 
-/// The dark name callout the native Arrange Displays sheet floats above a
-/// display when you hover it: a rounded bubble with a downward tail.
+/// The dark name callout the native Arrange Displays sheet floats above a hovered display.
 struct DisplayNameBadge: View {
     let name: String
-    /// Optional second line: the preset preview shows a display's resolution ·
-    /// brightness here. nil in the arranger, which shows just the name.
+    /// Optional second line (the preset preview shows resolution · brightness); nil in the arranger.
     var detail: String? = nil
-    /// True (preset preview) lifts the callout above its overlay anchor by its
-    /// own height. False (the arranger) positions it in canvas space directly:
-    /// .position on a draggable thumbnail swallows an overlay lift.
+    /// True (preset preview) lifts the callout above its anchor by its height. False (arranger) places it in
+    /// canvas space: .position on a draggable thumbnail swallows an overlay lift.
     var lift: Bool = true
     @State private var height: CGFloat = 0
 
     private let fill = Color(white: 0.22)
 
-    /// The bubble + downward tail, sized to its content; caller decides placement.
     private var callout: some View {
         VStack(spacing: 0) {
             VStack(spacing: 1) {
@@ -328,14 +314,13 @@ struct DisplayNameBadge: View {
     }
 }
 
-/// Measures the name callout's height so it can lift itself above the thumbnail.
 private struct BadgeHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-/// Places a callout in canvas space so its bottom edge (the tail tip) lands on
-/// (x, topY), measuring its height (seeded so the first frame is placed).
+/// Places a callout so its tail tip lands on (x, topY), measuring its height (seeded so the first frame is
+/// placed).
 private struct BadgeAbove: ViewModifier {
     let x: CGFloat
     let topY: CGFloat
@@ -351,7 +336,6 @@ private struct BadgeAbove: ViewModifier {
     }
 }
 
-/// Downward-pointing triangle for the badge's tail.
 private struct BadgeTail: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
@@ -372,12 +356,10 @@ struct DisplayThumbnailView: View {
     @State private var wallpaper: NSImage?
 
     var body: some View {
-        // Color.clear adopts the parent's exact frame, so the aspect-fill
-        // wallpaper (which reports a larger size to cover it) clips to the
-        // frame instead of bleeding into the neighboring thumbnail.
+        // Color.clear adopts the parent's frame, so the aspect-fill wallpaper clips to it instead of bleeding
+        // into the neighbor.
         Color.clear
         .overlay {
-            // Gradient/panel fallback while the wallpaper loads or is missing.
             if let wallpaper {
                 Image(nsImage: wallpaper)
                     .resizable()
@@ -387,7 +369,6 @@ struct DisplayThumbnailView: View {
             }
         }
         .overlay(alignment: .top) {
-            // No name labels here: the system Arrange Displays sheet has none either.
             if display.isMain {
                 Rectangle()
                     .fill(.white.opacity(0.8))
@@ -402,8 +383,7 @@ struct DisplayThumbnailView: View {
                     lineWidth: isDragged ? 1.5 : 1
                 )
         )
-        // No scale-up on drag: native doesn't balloon it either, and scaling read
-        // as overlap. A deeper shadow gives the "lifted" cue instead.
+        // No scale-up on drag (native doesn't, and it read as overlap); a deeper shadow gives the lifted cue.
         .shadow(color: .black.opacity(isDragged ? 0.28 : 0.18),
                 radius: isDragged ? 5 : 3, x: 0, y: isDragged ? 2 : 1)
         .animation(.spring(response: 0.2, dampingFraction: 0.8), value: isDragged)
@@ -423,9 +403,7 @@ struct DisplayThumbnailView: View {
 
 // MARK: - Desktop Wallpaper
 
-/// Loads and caches a downsampled desktop-picture thumbnail per display, so
-/// the arrangement thumbnails show each screen's wallpaper. Cached for the
-/// session; a wallpaper change needs a relaunch to refresh.
+/// Downsampled wallpaper thumbnail per display, cached for the session (a wallpaper change needs a relaunch).
 @MainActor
 enum DesktopWallpaper {
     private static var cache: [CGDirectDisplayID: NSImage] = [:]
@@ -461,9 +439,8 @@ enum DesktopWallpaper {
 
 // MARK: - Physical Display Identifier
 
-/// Draws a red border around the physical display a thumbnail maps to, like
-/// the native Arrange Displays sheet. A single click-through overlay window is
-/// reused and moved between screens.
+/// Red border around the physical display a thumbnail maps to, like the native sheet; one click-through
+/// overlay window is reused.
 @MainActor
 enum DisplayIdentifierOverlay {
     private static var window: NSWindow?
@@ -482,8 +459,8 @@ enum DisplayIdentifierOverlay {
         w.orderFrontRegardless()
     }
 
-    /// Hides only if `displayID` is the one currently framed, so a thumbnail's
-    /// hover-exit can't clear a border another thumbnail just raised.
+    /// Hides only if `displayID` is the one framed, so a hover-exit can't clear a border another thumbnail
+    /// just raised.
     static func hide(for displayID: CGDirectDisplayID) {
         if shownID == displayID { hide() }
     }

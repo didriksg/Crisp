@@ -2,11 +2,9 @@ import AppKit
 import SwiftUI
 
 extension Notification.Name {
-    /// Posted only after a verified color-mode restore.
     static let crispDisplayColorModeNeedsRefresh = Notification.Name("crisp.displayColorModeNeedsRefresh")
 }
 
-/// Color-mode choices for one display, showing its refreshed current mode.
 @MainActor
 final class DisplayColorModeController: ObservableObject {
     let display: DisplayInfo
@@ -65,17 +63,15 @@ final class DisplayColorModeController: ObservableObject {
     }
 }
 
-/// Color Mode in Advanced Settings > Displays > Color: Automatic or one of the formats
-/// that match the current size, refresh rate and HDR state. Hidden when the display offers
-/// no choice. Loads when the page appears, after a restore, and when the page rebuilds it
-/// after a display change. Only while the page is open: CADisplay is private, and a display
-/// change reaches every user.
+/// Color Mode in Advanced Settings > Displays > Color: Automatic or a format matching the current size,
+/// refresh rate and HDR state; hidden when there is no choice. Loads on appear, after a restore and on
+/// rebuild, only while the page is open: CADisplay is private and a display change reaches every user.
 struct AdvancedColorModePicker: View {
     @StateObject private var controller: DisplayColorModeController
 
     init(display: DisplayInfo) {
-        // Loaded here, not in onAppear: in a Form the empty Group below makes no row, so
-        // its onAppear never fires.
+        // Loaded here, not in onAppear: in a Form the empty Group below makes no row, so onAppear never
+        // fires.
         _controller = StateObject(wrappedValue: {
             let controller = DisplayColorModeController(display: display)
             controller.reload()
