@@ -234,12 +234,9 @@ final class PhysicalDisplayToggleService: ObservableObject {
 
     // MARK: - Disconnect / Reconnect
 
-    /// Disconnects a physical display and records a snapshot for later reconnect. Refuses if it
-    /// would leave zero active displays, so the user can never black out their only screen.
-    /// Runs in `connectionQueue`, so the last-screen guard sees every earlier change.
-    /// `fromPreset` (#211): a built-in disconnect leaves no parked record, so it ends at the next
-    /// undock, and the restore of the other displays is awaited, so the preset's own settings
-    /// land after it instead of being undone by it.
+    /// Refuses to leave no active display; runs in `connectionQueue` so that guard sees every
+    /// earlier change. `fromPreset` (#211): no parked record for the built-in, and the restore of
+    /// the other displays is awaited so the preset's own settings land after it.
     @discardableResult
     func disconnect(_ display: DisplayInfo, returnInput: UInt16? = nil, fromPreset: Bool = false) async -> Result<Void, ToggleError> {
         await connectionQueue.run { await self.performDisconnect(display, returnInput: returnInput, fromPreset: fromPreset) }
@@ -316,8 +313,7 @@ final class PhysicalDisplayToggleService: ObservableObject {
         }
     }
 
-    /// The HDR switch as it stands, or nil if this display has none. Read through
-    /// DisplayManager for the DisplayInfo the HDR API needs.
+    /// The HDR switch as it stands, or nil if this display has none.
     private func liveHDR(_ displayID: CGDirectDisplayID) -> Bool? {
         guard let display = displayManager?.displays.first(where: { $0.displayID == displayID }),
               BrightnessBoostService.shared.isEligibleForHDRToggle(display) else { return nil }
@@ -372,11 +368,9 @@ final class PhysicalDisplayToggleService: ObservableObject {
         }
     }
 
-    /// Reconnects a previously disconnected display and drops it from the disconnected set.
-    /// `byUser` is false only for the blackout rescue; a user's Reconnect of the built-in holds
-    /// the Tools switch off until the next undock.
-    /// The blackout rescue (`byUser` false) skips `connectionQueue`: with no screen lit, it
-    /// must not wait behind a change stuck in the DDC hold.
+    /// `byUser` is false only for the blackout rescue, which skips `connectionQueue`: with no
+    /// screen lit it must not wait behind a change stuck in the DDC hold. A user's Reconnect of
+    /// the built-in holds the Tools switch off until the next undock.
     @discardableResult
     func reconnect(uuid: String, byUser: Bool = true) async -> Result<Void, ToggleError> {
         guard byUser else { return await performReconnect(uuid: uuid, byUser: false) }
@@ -420,8 +414,6 @@ final class PhysicalDisplayToggleService: ObservableObject {
         record.isBuiltin ?? (CGDisplayIsBuiltin(id) == 1)
     }
 
-    /// Finds the current CGDirectDisplayID for a disconnected record by matching its UUID
-    /// across the full (incl. disabled) display list.
     private func resolveCurrentID(for record: DisconnectedDisplay) -> CGDirectDisplayID? {
         allDisplaysIncludingDisabled().first { uuid(for: $0) == record.uuid }
     }
@@ -877,10 +869,8 @@ final class PhysicalDisplayToggleService: ObservableObject {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard let self else { return }
             defer { self.restoreInFlight = false }
-            // One sample isn't enough: the count can trail reality by up to ~150ms (issue #117).
-            // Re-polled (not watched) since the count during a display sleep isn't reliable
-            // either. See docs/display-notes.md (restoreIfNoActiveDisplay).
-            // Near a wake the bound is wakeSettleRepolls (#168).
+            // Re-polled, not watched: the count trails reality (#117) and is unreliable during a
+            // display sleep. Near a wake the bound is wakeSettleRepolls (#168).
             var settled = self.phantomAwareActiveDisplayCount()
             var repolls = 0
             while settled == 0, repolls < self.repollLimit(askedAt: asked) {
