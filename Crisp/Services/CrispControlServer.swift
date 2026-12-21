@@ -438,8 +438,8 @@ final class CrispControlServer {
             return CrispControlModel.encode(.failure("another preset is being applied; try again"))
         }
         await service.applyPreset(preset)
-        guard service.activePresetID == preset.id else {
-            return CrispControlModel.encode(.failure("could not apply the preset's display connections"))
+        if let failure = service.applyFailure, failure.presetID == preset.id {
+            return CrispControlModel.encode(.failure(failure.controlText))
         }
         // applyPreset skips an offline display silently; say which. Read after the apply, which can turn
         // displays on and off (#211).

@@ -963,8 +963,9 @@ enum CrispControlCLIModel {
             <preset> is an id or a name from 'preset list'. Names match in any case; a name
             two presets share is refused, so use the id. The same as clicking the preset in
             the menu. The reply comes after it is applied; skippedDisplays lists the
-            preset's displays that were not connected. Refused while another preset is
-            being applied.
+            preset's displays that were not connected. A connected display that does not
+            take the preset's size makes the command fail and is named; the rest is
+            applied. Refused while another preset is being applied.
             """),
         Entry(group: .virtual, usage: "virtual list", summary: "List virtual displays", detail: """
             Each virtual display carries id, name, width, height, refreshRate, hiDPI (Start
