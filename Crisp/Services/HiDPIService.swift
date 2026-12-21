@@ -227,6 +227,8 @@ final class HiDPIService: @unchecked Sendable {
     /// they enumerated yet (only after a reconnect).
     func smoothScaledLogicalSizes(nativeWidth: Int, nativeHeight: Int,
                                   minScale: Double = 0.5) -> [(width: Int, height: Int)] {
+        // A display that reports no size yet: 0 / 0 below is NaN, and Int(NaN) traps.
+        guard nativeWidth > 0, nativeHeight > 0 else { return [] }
         let minW = Int((Double(nativeWidth) * minScale).rounded())
         var stops: [(width: Int, height: Int)] = []
         var w = nativeWidth

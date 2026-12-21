@@ -66,7 +66,12 @@ class ArrangementService {
             guard CGBeginDisplayConfiguration(&config) == .success,
                   let cfg = config else { return false }
             for o in origins {
-                CGConfigureDisplayOrigin(cfg, o.id, Int32(o.x), Int32(o.y))
+                // A stored origin can be any number (a hand-edited preset); Int32() traps outside its range.
+                guard let x = Int32(exactly: o.x), let y = Int32(exactly: o.y) else {
+                    CGCancelDisplayConfiguration(cfg)
+                    return false
+                }
+                CGConfigureDisplayOrigin(cfg, o.id, x, y)
             }
             let result = CGCompleteDisplayConfiguration(cfg, .permanently)
             if result != .success {
