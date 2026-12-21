@@ -27,6 +27,8 @@ struct MenuItemIcon: View {
             .foregroundColor(active ? .white : .primary)
             .frame(width: 26, height: 26)
             .background(Circle().fill(active ? color : Color.primary.opacity(0.10)))
+            // Decoration beside a text that says the same.
+            .accessibilityHidden(true)
             // Same curve as the panel's section reveal.
             .animation(.panelResize, value: active)
     }
@@ -127,6 +129,12 @@ struct MenuRowHover: ViewModifier {
 extension View {
     func menuRowHover(_ isHovered: Bool) -> some View {
         modifier(MenuRowHover(isHovered: isHovered))
+    }
+
+    /// A tap gesture gives VoiceOver, Voice Control and Switch Control nothing to press. This makes the row one
+    /// button element whose press runs the same action as the click.
+    func rowButton(_ action: @escaping () -> Void) -> some View {
+        accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityAction(.default, action)
     }
 }
 
@@ -235,16 +243,19 @@ struct ExpandableRow: View {
         .contentShape(Rectangle())
         .onTapGesture {
             guard PanelOpenGuard.allowsActivation else { return }
-            // Content and window move as one: SwiftUI interpolates the layout, the panel window tracks it via
-            // onGeometryChange.
-            withAnimation(.panelResize) {
-                isExpanded.toggle()
-            }
+            toggle()
         }
         .onHover { isHovered = $0 }
+        .rowButton(toggle)
         .accessibilityLabel(isExpanded ? "\(localizedLabel), expanded" : "\(localizedLabel), collapsed")
+        .accessibilityValue(subtitle ?? "")
         .accessibilityHint("Click to expand or collapse this section")
-        .accessibilityAddTraits(.isButton)
+    }
+
+    /// Content and window move as one: SwiftUI interpolates the layout, the panel window tracks it via
+    /// onGeometryChange.
+    private func toggle() {
+        withAnimation(.panelResize) { isExpanded.toggle() }
     }
 }
 
@@ -277,9 +288,9 @@ struct UpdateRow: View {
             isHovered = hovering
             if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
         }
+        .rowButton(action)
         .accessibilityLabel("Update available, version \(version)")
         .accessibilityHint("Click to open the release page")
-        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -310,6 +321,8 @@ struct SettingSwitchRow: View {
                     .controlSize(.small)
                     .disabled(disabled)
             }
+            // One named switch for VoiceOver, not a text and a switch with no name.
+            .accessibilityElement(children: .combine)
             .padding(.horizontal, 12)
             .padding(.vertical, 3)
         }
@@ -390,8 +403,7 @@ private struct AdvancedSettingsRow: View {
             action()
         }
         .onHover { isHovered = $0 }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        .rowButton(action)
     }
 }
 
@@ -415,16 +427,18 @@ private struct SupportLinkRow: View {
         .padding(.vertical, 3)
         .menuRowHover(isHovered)
         .contentShape(Rectangle())
-        .onTapGesture {
-            guard let link = URL(string: url) else { return }
-            NSWorkspace.shared.open(link)
-        }
+        .onTapGesture(perform: open)
         .onHover { hovering in
             isHovered = hovering
             if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
         }
+        .rowButton(open)
         .accessibilityLabel(Text(verbatim: title))
-        .accessibilityAddTraits(.isButton)
+    }
+
+    private func open() {
+        guard let link = URL(string: url) else { return }
+        NSWorkspace.shared.open(link)
     }
 }
 
@@ -522,6 +536,7 @@ struct SettingsView: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                .accessibilityElement(children: .combine)
 
                 if splitPermissions && isOn {
                     steps
@@ -575,6 +590,7 @@ struct SettingsView: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                .accessibilityElement(children: .combine)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 3)
             }
@@ -597,6 +613,7 @@ struct SettingsView: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                .accessibilityElement(children: .combine)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 3)
             }
@@ -726,9 +743,10 @@ struct DisplayRowView: View {
                 Label("Copy Display Name", systemImage: "doc.on.doc")
             }
         }
+        .rowButton(onToggleExpand)
         .accessibilityLabel(Text(verbatim: String(localized: "Display: \(display.name)") + "\(display.isMain ? NSLocalizedString(", main display", comment: "") : "")\(isExpanded ? NSLocalizedString(", expanded", comment: "") : NSLocalizedString(", collapsed", comment: ""))"))
+        .accessibilityValue(display.currentDisplayMode.map { Self.subtitle($0, in: display.availableModes) } ?? "")
         .accessibilityHint("Click to expand the control panel")
-        .accessibilityAddTraits(.isButton)
         // Laid over the row so the row's tap and VoiceOver label don't reach the switch.
         .overlay(alignment: .trailing) {
             if showsSwitch { connectionSwitch.padding(.trailing, 14) }

@@ -49,7 +49,7 @@ struct AutoBrightnessView: View {
                         .foregroundColor(.secondary)
                 }
                 Spacer()
-                Toggle("", isOn: $service.relativeMode)
+                Toggle("Keep display offsets", isOn: $service.relativeMode)
                     .toggleStyle(.switch)
                     .labelsHidden()
                     .controlSize(.small)

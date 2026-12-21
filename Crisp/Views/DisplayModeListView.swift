@@ -516,6 +516,7 @@ struct ResolutionSliderBlock: View {
         }
         .toggleStyle(.switch)
         .controlSize(.small)
+        .accessibilityElement(children: .combine)
         .disabled(!HiDPIService.smoothScalingSupported)
         .padding(.horizontal, 12)
         .padding(.vertical, 3)
@@ -535,7 +536,9 @@ struct ResolutionSliderBlock: View {
             let defaultIdx = controller.defaultSliderIndex(modes)
             VStack(alignment: .leading, spacing: 2) {
                 // Not stepped (a step swaps in a bar-style thumb): magnetic stops, nearest on release.
-                MagneticSlider(value: $controller.sliderIndex, maxValue: Double(modes.count - 1)) {
+                MagneticSlider(value: $controller.sliderIndex, maxValue: Double(modes.count - 1),
+                               label: String(localized: "Resolution"),
+                               valueText: controller.looksLikeLabel(modes)) {
                     controller.applySmooth(modes)
                 }
 
@@ -786,12 +789,15 @@ struct CheckmarkRow: View {
             action()
         }
         .onHover { isHovered = $0 }
+        .rowButton {
+            guard !isSelected, !isPending else { return }
+            action()
+        }
         .accessibilityLabel(
             isSelected
                 ? "\(NSLocalizedString(label, comment: ""))\(NSLocalizedString(", selected", comment: ""))"
                 : NSLocalizedString(label, comment: "")
         )
-        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -823,7 +829,7 @@ private struct DisclosureSubRow: View {
             withAnimation(.panelResize) { isExpanded.toggle() }
         }
         .onHover { isHovered = $0 }
-        .accessibilityAddTraits(.isButton)
+        .rowButton { withAnimation(.panelResize) { isExpanded.toggle() } }
     }
 }
 

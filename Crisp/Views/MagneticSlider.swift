@@ -8,6 +8,9 @@ import SwiftUI
 struct MagneticSlider: NSViewRepresentable {
     @Binding var value: Double
     let maxValue: Double
+    /// What VoiceOver reads: the control's name and the stop in words (the bare value is a stop index).
+    let label: String
+    let valueText: String
     let onRelease: () -> Void
 
     func makeNSView(context: Context) -> NSSlider {
@@ -26,6 +29,8 @@ struct MagneticSlider: NSViewRepresentable {
         context.coordinator.parent = self
         slider.maxValue = maxValue
         if slider.doubleValue != value { slider.doubleValue = value }
+        slider.setAccessibilityLabel(label)
+        slider.setAccessibilityValueDescription(valueText)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
@@ -36,11 +41,14 @@ struct MagneticSlider: NSViewRepresentable {
         init(parent: MagneticSlider) { self.parent = parent }
 
         @objc func changed(_ slider: NSSlider) {
-            let released = NSApp.currentEvent?.type == .leftMouseUp
+            // A drag lands on mouse-up. A step from the keyboard or an assistive client has no mouse-up, so
+            // it lands at once.
+            let event = NSApp.currentEvent?.type
+            let dragging = event == .leftMouseDown || event == .leftMouseDragged
             let raw = slider.doubleValue
-            slider.doubleValue = released ? raw.rounded() : SliderMagnet.value(raw, pull: 0.4)
+            slider.doubleValue = dragging ? SliderMagnet.value(raw, pull: 0.4) : raw.rounded()
             parent.value = slider.doubleValue
-            if released { parent.onRelease() }
+            if !dragging { parent.onRelease() }
         }
     }
 }

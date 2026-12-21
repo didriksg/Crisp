@@ -31,18 +31,8 @@ struct MainDisplayView: View {
                 .menuRowHover(isHovered)
                 .onHover { isHovered = $0 }
                 .contentShape(Rectangle())
-                .onTapGesture {
-                    Task { @MainActor in
-                        let success = await ArrangementService.shared.setAsMainDisplay(
-                            display.displayID,
-                            among: displayManager.displays
-                        )
-                        if !success {
-                            errorMessage = String(localized: "Failed to set main display")
-                            clearErrorLater { [shown = errorMessage] in if errorMessage == shown { errorMessage = nil } }
-                        }
-                    }
-                }
+                .onTapGesture(perform: setAsMain)
+                .rowButton(setAsMain)
             }
 
             if let msg = errorMessage {
@@ -51,6 +41,19 @@ struct MainDisplayView: View {
                     .foregroundColor(.red)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 4)
+            }
+        }
+    }
+
+    private func setAsMain() {
+        Task { @MainActor in
+            let success = await ArrangementService.shared.setAsMainDisplay(
+                display.displayID,
+                among: displayManager.displays
+            )
+            if !success {
+                errorMessage = String(localized: "Failed to set main display")
+                clearErrorLater { [shown = errorMessage] in if errorMessage == shown { errorMessage = nil } }
             }
         }
     }
