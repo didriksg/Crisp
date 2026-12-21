@@ -39,7 +39,7 @@ struct MainDisplayView: View {
                         )
                         if !success {
                             errorMessage = String(localized: "Failed to set main display")
-                            clearErrorLater { errorMessage = nil }
+                            clearErrorLater { [shown = errorMessage] in if errorMessage == shown { errorMessage = nil } }
                         }
                     }
                 }

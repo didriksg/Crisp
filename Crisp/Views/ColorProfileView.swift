@@ -86,7 +86,7 @@ struct ColorProfileView: View {
         if !success {
             selectedPath = previous
             applyError = String(localized: "Failed to apply. Please try again.")
-            clearErrorLater { applyError = nil }
+            clearErrorLater { [shown = applyError] in if applyError == shown { applyError = nil } }
         } else if activeProfileName != profile.name {
             activeProfileName = profile.name
         }

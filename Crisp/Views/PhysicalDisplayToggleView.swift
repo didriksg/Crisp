@@ -37,7 +37,7 @@ struct DisconnectDisplayRow: View {
                         displayManager.refreshDisplays()
                         if case .failure(let err) = result {
                             errorMessage = err.description
-                            clearErrorLater { errorMessage = nil }
+                            clearErrorLater { [shown = errorMessage] in if errorMessage == shown { errorMessage = nil } }
                         }
                         busy = false
                     }

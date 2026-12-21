@@ -36,7 +36,9 @@ final class RotationController: ObservableObject {
             pending = nil
             guard !ok else { return }
             withAnimation { errorMessage = String(localized: "Unable to rotate to \(rotation.label), please try again") }
-            clearErrorLater { withAnimation { self.errorMessage = nil } }
+            clearErrorLater { [shown = self.errorMessage] in
+                if self.errorMessage == shown { withAnimation { self.errorMessage = nil } }
+            }
         }
     }
 }

@@ -59,7 +59,7 @@ struct VirtualDisplayView: View {
             activatingID = nil
             if !ok {
                 activateError = String(localized: "Failed to activate virtual display. Please try again.")
-                clearErrorLater { activateError = nil }
+                clearErrorLater { [shown = activateError] in if activateError == shown { activateError = nil } }
             }
         }
     }
@@ -204,7 +204,7 @@ struct AdvancedVirtualDisplaysTab: View {
 
     private func showError(_ text: String) {
         errorText = text
-        clearErrorLater { errorText = nil }
+        clearErrorLater { [shown = errorText] in if errorText == shown { errorText = nil } }
     }
 }
 

@@ -664,7 +664,7 @@ private struct AdvancedDisplayPage: View {
 
     private func showError(_ text: String) {
         errorText = text
-        clearErrorLater { errorText = nil }
+        clearErrorLater { [shown = errorText] in if errorText == shown { errorText = nil } }
     }
 }
 
@@ -741,7 +741,7 @@ private struct AdvancedInputPicker: View {
             displayManager.refreshDisplays()
             if case .failure(let error) = result {
                 message = error.description
-                clearErrorLater { message = nil }
+                clearErrorLater { [shown = message] in if message == shown { message = nil } }
             }
         }
     }

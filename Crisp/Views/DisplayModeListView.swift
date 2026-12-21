@@ -222,7 +222,9 @@ final class DisplayModeController: ObservableObject {
                 withAnimation {
                     errorMessage = String(localized: "Unable to switch to \(mode.resolutionString), please try again")
                 }
-                clearErrorLater { withAnimation { self.errorMessage = nil } }
+                clearErrorLater { [shown = self.errorMessage] in
+                    if self.errorMessage == shown { withAnimation { self.errorMessage = nil } }
+                }
             }
             done()
             isSwitching = false
@@ -394,7 +396,9 @@ final class DisplayModeController: ObservableObject {
             if let err {
                 withAnimation { errorMessage = err }
                 smoothOn = smoothModesPresent   // failed: snap back to reality
-                clearErrorLater { withAnimation { self.errorMessage = nil } }
+                clearErrorLater { [shown = self.errorMessage] in
+                    if self.errorMessage == shown { withAnimation { self.errorMessage = nil } }
+                }
             } else {
                 // Before the soft-reconnect, whose arrival would put a saved mirror size back.
                 if !on { MirroredModeService.shared.forgetSaved(for: display) }
