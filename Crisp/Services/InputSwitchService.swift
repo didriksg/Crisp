@@ -2,23 +2,19 @@ import Foundation
 import CoreGraphics
 import os.log
 
-/// Input select over DDC (#196). Switching away writes the new input and then
-/// disconnects the display, because macOS keeps a monitor that shows another source
-/// live and blank (the pointer and windows go onto it); Reconnect switches it back.
-/// Measured on the desk: docs/ddc-notes.md (input switching).
+/// Input select over DDC (#196). Switching away writes the input, then disconnects the display, because
+/// macOS keeps a monitor showing another source live and blank; Reconnect switches it back
+/// (docs/ddc-notes.md, input switching).
 @MainActor
 final class InputSwitchService: ObservableObject {
     static let shared = InputSwitchService()
 
     private static let log = Logger(subsystem: "com.crisp.app", category: "ddc")
 
-    /// Inputs each monitor's capabilities string lists, by display uuid; empty when the
-    /// string has no input entry. Read once per monitor: it takes 10 to 30 s on some.
+    /// Inputs each monitor's capabilities string lists, by display uuid. Read once: it takes 10 to 30 s on some.
     @Published private(set) var listed: [String: [UInt16]]
-    /// Displays whose capabilities string is being read now.
     @Published private(set) var reading: Set<String> = []
     private var readTasks: [String: Task<Void, Never>] = [:]
-    /// The input this Mac is on, and which displays the user marked or reset.
     @Published private var store: MacInputStore
     var macInput: [String: UInt16] { store.inputs }
     var markedByUser: Set<String> { store.marked }
@@ -38,16 +34,14 @@ final class InputSwitchService: ObservableObject {
 
     // MARK: - Queries
 
-    /// The inputs to offer: what the monitor lists, else the standard list. A monitor
-    /// with codes of its own is reached by number through crispctl and Shortcuts.
+    /// What the monitor lists, else the standard list. A monitor with its own codes is reached by number
+    /// through crispctl and Shortcuts.
     func options(for display: DisplayInfo) -> [UInt16] {
         listed[display.displayUUID].flatMap { $0.isEmpty ? nil : $0 } ?? DDCInputSource.standard
     }
 
-    /// Whether the display gets an Input row: an external whose DDC answers.
-    /// Gated on write capability, not the brightness route: a display forced
-    /// onto software brightness (acks-but-ignores brightness writes) can
-    /// still take input-switch writes just fine.
+    /// An external whose DDC answers. Gated on write capability, not the brightness route: a display forced to
+    /// software brightness still takes input writes.
     func isAvailable(for display: DisplayInfo) -> Bool {
         guard !display.isBuiltin, !display.hasNativeBrightness, !display.ddcOff else { return false }
         let uuid = display.displayUUID
@@ -55,14 +49,12 @@ final class InputSwitchService: ObservableObject {
             || BrightnessService.shared.isDDCAvailable(for: display.displayID) == true
     }
 
-    /// Whether the list offers Choose Again: whenever this display has a stored input.
     func offersChoosingAgain(for display: DisplayInfo) -> Bool {
         store.canChooseAgain(display.displayUUID)
     }
 
     // MARK: - Reads
 
-    /// Reads the current input unless the user marked or reset this display.
     func refreshInput(_ display: DisplayInfo) async {
         guard !display.isBuiltin, !display.hasNativeBrightness, !display.ddcOff else { return }
         let uuid = display.displayUUID
@@ -72,9 +64,7 @@ final class InputSwitchService: ObservableObject {
         }
     }
 
-    /// Reads the capabilities string, once per monitor; started when the list is first
-    /// opened, so a monitor nobody switches never sees the traffic. A second caller
-    /// waits for the read already running.
+    /// Once per monitor, when the list first opens, so an unused monitor sees no traffic. A second caller waits.
     func readListIfNeeded(_ display: DisplayInfo) async {
         let uuid = display.displayUUID
         let displayID = display.displayID
@@ -83,7 +73,6 @@ final class InputSwitchService: ObservableObject {
         let task = Task {
             reading.insert(uuid)
             defer { reading.remove(uuid); readTasks[uuid] = nil }
-            // A failed read is not stored, so the next opening tries again.
             guard let capabilities = await DDCService.shared.readCapabilities(displayID: displayID) else { return }
             let values = DDCInputSource.values(inCapabilities: capabilities) ?? []
             Self.log.notice("display \(displayID, privacy: .public) lists inputs \(values.map { String(format: "0x%02X", $0) }.joined(separator: " "), privacy: .public)")
@@ -94,7 +83,6 @@ final class InputSwitchService: ObservableObject {
         await task.value
     }
 
-    /// The final list and current input, for a caller that answers once (crispctl).
     func settle(_ display: DisplayInfo) async {
         await readListIfNeeded(display)
         await refreshInput(display)
@@ -122,10 +110,8 @@ final class InputSwitchService: ObservableObject {
         }
     }
 
-    /// Switches the monitor to `value`, then disconnects it so macOS frees its space.
-    /// Returns whether it was disconnected: not on Intel, and not when it is the last
-    /// display, where it switches anyway (decided 2026-10-05: the user is going to the
-    /// other computer, and the pointer has no other screen to go to).
+    /// Switches, then disconnects so macOS frees the space. Returns whether it disconnected: not on Intel, and
+    /// not for the last display, where it still switches (decided 2026-10-05: the user goes to the other computer).
     func switchInput(_ display: DisplayInfo, to value: UInt16) async -> Result<Bool, SwitchError> {
         let uuid = display.displayUUID
         let displayID = display.displayID
@@ -149,17 +135,16 @@ final class InputSwitchService: ObservableObject {
         return .success(false)
     }
 
-    /// Reconnect for the user's own Reconnect (row, crispctl, Shortcuts), which also
-    /// switches a monitor that left through an input switch back to this Mac. The
-    /// blackout rescue calls PhysicalDisplayToggleService.reconnect directly, so it
-    /// never takes a monitor away from the other computer.
+    /// The user's own Reconnect (row, crispctl, Shortcuts); also switches back a monitor that left through an
+    /// input switch. The blackout rescue calls PhysicalDisplayToggleService.reconnect directly, so it never takes
+    /// a monitor from the other computer.
     @discardableResult
     func reconnect(uuid: String) async -> Result<Void, PhysicalDisplayToggleService.ToggleError> {
         let toggle = PhysicalDisplayToggleService.shared
         let returnInput = toggle.disconnected.first { $0.uuid == uuid }?.returnInput
         let result = await toggle.reconnect(uuid: uuid)
         guard case .success = result, let returnInput else { return result }
-        // One write: the monitor re-links to this Mac (a 1.5 s hot plug drop) when it lands.
+        // One write: the monitor re-links to this Mac (a 1.5 s hot plug drop).
         guard let displayID = Self.onlineDisplayID(uuid: uuid) else { return result }
         let written = await DDCService.shared.writeInputAfterReconnect(displayID: displayID, value: returnInput)
         Self.log.notice("display \(uuid, privacy: .public) reconnected, input \(returnInput, privacy: .public) written: \(written, privacy: .public)")

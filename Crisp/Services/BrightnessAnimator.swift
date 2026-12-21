@@ -2,9 +2,7 @@ import Foundation
 
 // MARK: - BrightnessAnimator
 
-/// Manages smooth brightness transitions for a single display.
-/// Cancels any in-progress animation when a new one starts, so rapid presses stay responsive.
-/// All methods must be called on the main thread.
+/// Smooth brightness transitions for one display. A new animation cancels the running one. Main thread only.
 final class BrightnessAnimator: @unchecked Sendable {
     private var timer: Timer?
     private var currentStep: Int = 0
@@ -21,26 +19,21 @@ final class BrightnessAnimator: @unchecked Sendable {
         timer = nil
     }
 
-    /// Monotonic token incremented on every cancel or new animation, so async
-    /// read-backs from a superseded fade can be ignored.
+    /// Bumped on every cancel or new animation, so read-backs from a superseded fade are ignored.
     var currentGeneration: UInt64 { generation }
 
-    /// The value a running fade is heading for (in the caller's reported domain,
-    /// defaulting to `to`), nil while idle. A key repeat must step from this, not
-    /// the value mid-fade, or a press partway through computes the same stop again.
-    /// See BrightnessKeyService.
+    /// The value a running fade is heading for (nil when idle). A key repeat steps from this, not the mid-fade
+    /// value, or a press partway through computes the same stop again (BrightnessKeyService).
     var pendingTarget: Double? { timer == nil ? nil : reportedTargetValue }
 
-    /// Refines the reported target of the active animation when an async
-    /// read-back reveals a truer endpoint (e.g. macOS's nonlinear curve for a
-    /// linear built-in fade). Ignored if the animation has ended or been replaced.
+    /// Refines the target when an async read-back reveals a truer endpoint (macOS's nonlinear curve on a linear
+    /// built-in fade). Ignored once the animation ended or was replaced.
     func updatePendingTarget(_ value: Double, generation expected: UInt64) {
         guard timer != nil, generation == expected else { return }
         reportedTargetValue = value
     }
 
-    /// `handler(value, isLast)` is called once per step on the main thread.
-    /// Calling this cancels any previously running animation.
+    /// `handler(value, isLast)` runs once per step on main.
     func animate(
         from: Double,
         to: Double,
@@ -51,7 +44,6 @@ final class BrightnessAnimator: @unchecked Sendable {
     ) {
         cancel()
 
-        // If from ≈ to, no animation needed, just apply final value.
         guard abs(to - from) > 0.001, steps > 1 else {
             handler(to, true)
             return
@@ -72,7 +64,6 @@ final class BrightnessAnimator: @unchecked Sendable {
             guard let self else { t.invalidate(); return }
             self.currentStep += 1
             let progress = Double(self.currentStep) / Double(self.totalSteps)
-            // Ease-out curve: smoother deceleration at the end
             let eased = 1.0 - pow(1.0 - progress, 2.0)
             let value = self.startValue + (self.targetValue - self.startValue) * eased
             let isLast = self.currentStep >= self.totalSteps
@@ -80,7 +71,7 @@ final class BrightnessAnimator: @unchecked Sendable {
                 t.invalidate()
                 self.timer = nil
             }
-            // Always pass the exact target on the last step to avoid floating-point drift.
+            // The last step passes the exact target, avoiding float drift.
             self.stepHandler?(isLast ? self.targetValue : value, isLast)
             if isLast { self.stepHandler = nil }
         }

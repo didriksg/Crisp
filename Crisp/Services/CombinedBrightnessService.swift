@@ -28,7 +28,6 @@ extension BrightnessService {
         return CombinedBrightnessMath.groupControlValue(for: states, matchByLuminance: matchByLuminance)
     }
 
-    /// Applies one display's combined target smoothly and returns its target HUD level (0...100).
     @MainActor
     @discardableResult
     func applyCombinedSmooth(
@@ -60,7 +59,6 @@ extension BrightnessService {
         }
     }
 
-    /// Applies one display's combined target immediately (used during live slider drags).
     @MainActor
     func applyCombinedImmediate(
         _ combined: Double,
