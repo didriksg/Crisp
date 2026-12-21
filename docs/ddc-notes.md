@@ -55,6 +55,29 @@ ships as a result. Read this before touching DDCService or chasing a
 - `scripts/ddc-stress-probe.swift`: interleaves garbage-channel reads
   with healthy-channel writes/reads, for cross-contamination testing.
 
+## Delaying automatic reads after wake
+
+Some monitors show a picture several seconds before they answer DDC/CI.
+Two failed probes with three attempts each can exhaust the display's
+six-read limit during that interval. An automatic input read (0x60) counts
+toward the same limit as brightness (0x10) and volume (0x62).
+
+If the log shows this pattern, quit Crisp, run
+`defaults write com.crisp.app crisp.ddcWakeDelaySeconds -float 5`,
+then reopen Crisp. The delay is in seconds, capped at 60 and off by
+default. To undo it, quit Crisp, run
+`defaults delete com.crisp.app crisp.ddcWakeDelaySeconds` and reopen it.
+
+Automatic reads pause as the screens sleep. With a five-second delay,
+Crisp probes brightness and volume once each at 5 seconds after the last
+screen or system wake notification. It retries only failed reads at 8
+and 14 seconds. Each monitor returns to normal polling independently.
+An input read requested during recovery waits for the slider probes to
+finish and is skipped if the monitor never answered either probe.
+Native brightness, writes, color mode restoration and explicit `crispctl`
+input queries keep their usual timing. A single timed-out I2C call still
+triggers the existing protection for unresponsive monitors.
+
 ## Message shape (Apple Silicon)
 
 Crisp sends each DDC/CI message twice, with 10 ms before each copy, waits 50 ms for a reply and reads 11 bytes. MonitorControl (`Arm64DDC.swift`), AppleSiliconDDC (BetterDisplay) and m1ddc (`DDC_ITERATIONS 2`, "depending on display this must be set higher") use the same defaults, all from one author. Until 2026-11 Crisp sent one copy, waited 40 ms and read 12 bytes.

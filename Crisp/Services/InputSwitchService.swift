@@ -62,22 +62,26 @@ final class InputSwitchService: ObservableObject {
 
     // MARK: - Reads
 
-    func refreshInput(_ display: DisplayInfo) async {
+    enum ReadReason { case automatic, wake, explicit }
+
+    func refreshInput(_ display: DisplayInfo, reason: ReadReason = .automatic) async {
         guard !display.isBuiltin, !display.hasNativeBrightness, !display.ddcOff else { return }
         let uuid = display.displayUUID
         guard store.shouldRead(uuid) else { return }
-        if let current = await DDCService.shared.readInput(displayID: display.displayID) {
+        if reason != .explicit && DDCWakeDelay.shared.deferInput(.current, for: uuid) { return }
+        if let current = await DDCService.shared.readInput(displayID: display.displayID, singleAttempt: reason == .wake) {
             if store.recordRead(current, for: uuid) { saveMacInput() }
         }
     }
 
     /// Once per monitor, when the list first opens, so an unused monitor sees no traffic. A second caller waits.
-    func readListIfNeeded(_ display: DisplayInfo) async {
+    func readListIfNeeded(_ display: DisplayInfo, automatic: Bool = true) async {
         let uuid = display.displayUUID
         let displayID = display.displayID
         guard listed[uuid] == nil else { return }
         if let last = unanswered[displayID], Date().timeIntervalSince(last) < 600 { return }
         if let task = readTasks[uuid] { return await task.value }
+        if automatic && DDCWakeDelay.shared.deferInput(.capabilities, for: uuid) { return }
         let task = Task {
             reading.insert(uuid)
             defer { reading.remove(uuid); readTasks[uuid] = nil }
@@ -95,8 +99,9 @@ final class InputSwitchService: ObservableObject {
     }
 
     func settle(_ display: DisplayInfo) async {
-        await readListIfNeeded(display)
-        await refreshInput(display)
+        // An explicit crispctl input query needs a live answer.
+        await readListIfNeeded(display, automatic: false)
+        await refreshInput(display, reason: .explicit)
     }
 
     // MARK: - User changes

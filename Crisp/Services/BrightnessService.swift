@@ -193,13 +193,17 @@ final class BrightnessService: @unchecked Sendable {
     /// `animated` glides the slider to the read value (the poll, so auto-adjust reads as motion); the default
     /// snaps (load, wake).
     @MainActor
-    func refreshBrightness(for display: DisplayInfo, animated: Bool = false) async {
+    func refreshBrightness(for display: DisplayInfo, animated: Bool = false, wakeProbe: DDCWakeDelay.Report? = nil) async {
+        // A skipped route never reaches DDCService, so finish its probe here.
+        var submitted = false
+        defer { if !submitted { wakeProbe?(.skipped) } }
         // Boosted above 100 the hardware reads back ~100: adopting it would snap the slider out of the boost region.
         if display.brightness > 100.0 { return }
         let displayID = display.displayID
 
         let hdrNative = ddcAvailableLock.withLock { hdrNativeDisplays.contains(displayID) }
         if display.hasNativeBrightness || hdrNative {
+            guard wakeProbe == nil else { return }
             let brightness = await withCheckedContinuation { continuation in
                 queue.async { [weak self] in
                     continuation.resume(returning: self?.nativeBrightness(for: displayID))
@@ -228,7 +232,7 @@ final class BrightnessService: @unchecked Sendable {
             let knownUnavailable: Bool = ddcAvailableLock.withLock {
                 ddcAvailable[displayID] == false
             }
-            if knownUnavailable || display.ddcOff {
+            if knownUnavailable || display.ddcOff || (wakeProbe == nil && DDCWakeDelay.shared.holdsReads(for: display.displayUUID)) {
                 return
             }
             // In HDR or on the Software choice the slider is the gamma level; the monitor's 0x10 says nothing about it (#380).
@@ -237,10 +241,13 @@ final class BrightnessService: @unchecked Sendable {
                 return
             }
 
+            submitted = true
             DDCService.shared.readAsync(
                 displayID: displayID,
-                command: DDCService.brightnessVCP
+                command: DDCService.brightnessVCP,
+                singleAttempt: wakeProbe != nil
             ) { [weak self] result in
+                defer { wakeProbe?(result == nil ? .failed : .answered) }
                 guard let self else { return }
                 if let result = result, result.max > 0 {
                     let brightness = Double(result.current) / Double(result.max) * 100.0

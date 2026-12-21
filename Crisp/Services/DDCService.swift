@@ -675,10 +675,10 @@ final class DDCService: @unchecked Sendable {
     // MARK: - Input select (#196)
 
     /// Never cached: the input changes outside Crisp (OSD, the other computer).
-    func readInput(displayID: CGDirectDisplayID) async -> UInt16? {
+    func readInput(displayID: CGDirectDisplayID, singleAttempt: Bool = false) async -> UInt16? {
         cacheLock.withLock { vcpCache[displayID]?[DDCInputSource.vcp] = nil }
         return await withCheckedContinuation { continuation in
-            readAsync(displayID: displayID, command: DDCInputSource.vcp) { result in
+            readAsync(displayID: displayID, command: DDCInputSource.vcp, singleAttempt: singleAttempt) { result in
                 continuation.resume(returning: result.map { DDCInputSource.current(fromReply: $0.current) })
             }
         }
@@ -803,15 +803,17 @@ extension DDCService {
         Self.log.notice("display \(displayID, privacy: .public): a write timed out, DDC writes and reads stopped until reconnect or Brightness Control: Hardware")
     }
 
-    /// Cached for 5 s.
+    /// A wake probe needs a live reply. DisplayManager spaces those attempts outside the
+    /// channel queue, where waiting cannot hold up a write or a display toggle.
     func readAsync(
         displayID: CGDirectDisplayID,
         command: UInt8,
+        singleAttempt: Bool = false,
         completion: @escaping @Sendable ((current: UInt16, max: UInt16)?) -> Void
     ) {
         if Self.isOff(displayID) { completion(nil); return }
         cacheLock.lock()
-        if let entry = vcpCache[displayID]?[command], !entry.isExpired {
+        if !singleAttempt, let entry = vcpCache[displayID]?[command], !entry.isExpired {
             cacheLock.unlock()
             completion((current: entry.current, max: entry.max))
             return
@@ -819,7 +821,8 @@ extension DDCService {
         cacheLock.unlock()
 
         operationQueues.queue(for: displayID).async {
-            for attempt in 0..<3 {
+            let attempts = singleAttempt ? 1 : 3
+            for attempt in 0..<attempts {
                 if let r = self.readSynchronous(displayID: displayID, command: command) {
                     self.cacheLock.lock()
                     self.vcpCache[displayID, default: [:]][command] = VCPCacheEntry(
@@ -829,9 +832,11 @@ extension DDCService {
                     completion(r)
                     return
                 }
-                if attempt < 2 { Thread.sleep(forTimeInterval: 0.05) }
+                if attempt + 1 < attempts { Thread.sleep(forTimeInterval: 0.05) }
             }
-            Self.log.notice("read \(Self.hex(command), privacy: .public) display \(displayID, privacy: .public): no valid reply in 3 attempts")
+            if !singleAttempt {
+                Self.log.notice("read \(Self.hex(command), privacy: .public) display \(displayID, privacy: .public): no valid reply in 3 attempts")
+            }
             completion(nil)
         }
     }

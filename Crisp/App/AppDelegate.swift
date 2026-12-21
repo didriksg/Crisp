@@ -116,7 +116,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 object: nil,
                 queue: .main
             ) { _ in
-                MainActor.assumeIsolated { ResolutionService.shared.snapshotModesForSleep() }
+                MainActor.assumeIsolated {
+                    DDCWakeDelay.shared.willSleep()
+                    ResolutionService.shared.snapshotModesForSleep()
+                }
             })
         }
 
@@ -129,6 +132,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     if name == NSWorkspace.didWakeNotification { self?.fullWakePending = true }
+                    self?.displayManager.scheduleDDCRefreshAfterWake()
                     self?.onWake?()
                 }
             })

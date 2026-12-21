@@ -71,15 +71,20 @@ final class VolumeService: ObservableObject {
 
     /// Reads VCP 0x62 once: success marks the display capable and adopts the level; failure leaves the feature
     /// hidden. Safe on every refresh; a monitor answering late heals next pass.
-    func refreshVolume(for display: DisplayInfo) {
-        guard !display.isBuiltin, !display.ddcOff, !disabled.contains(display.displayUUID) else { return }
+    func refreshVolume(for display: DisplayInfo, wakeProbe: DDCWakeDelay.Report? = nil) {
+        guard !display.isBuiltin, !display.ddcOff, !disabled.contains(display.displayUUID) else {
+            wakeProbe?(.skipped)
+            return
+        }
         // Seed from memory or the force override, so a failed probe cannot hide the feature.
         if rememberedCapable.contains(display.displayUUID) || forcedCapable.contains(display.displayUUID) {
             display.volumeSupported = true
         }
+        if wakeProbe == nil && DDCWakeDelay.shared.holdsReads(for: display.displayUUID) { return }
         let id = display.displayID
         let uuid = display.displayUUID
-        DDCService.shared.readAsync(displayID: id, command: DDCService.volumeVCP) { result in
+        DDCService.shared.readAsync(displayID: id, command: DDCService.volumeVCP, singleAttempt: wakeProbe != nil) { result in
+            defer { wakeProbe?(result == nil ? .failed : .answered) }
             Task { @MainActor in
                 guard let result else {
                     // Only while the feature is hidden: a remembered display failing a probe is the DDC layer's to log.
