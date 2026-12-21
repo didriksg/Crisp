@@ -2,17 +2,12 @@ import Foundation
 import CoreGraphics
 import Combine
 
-/// Which displays the hardware brightness keys act on.
-/// Persisted (raw value) via `SettingsService.brightnessKeyTarget`.
 enum BrightnessKeyTarget: String, CaseIterable, Codable {
     case underCursor   // only the display under the pointer (current behaviour)
     case allDisplays   // every connected display
     case selected      // only a user-chosen subset (see brightnessKeySelectedDisplays)
 }
 
-/// Centralized settings persistence service.
-/// Simple settings use UserDefaults via @AppStorage-compatible keys.
-/// Complex configurations are stored as JSON in ~/Library/Application Support/Crisp/.
 @MainActor
 final class SettingsService: ObservableObject, @unchecked Sendable {
     static let shared = SettingsService()
@@ -21,7 +16,6 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
     private let supportDir: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let dir = base.appendingPathComponent("Crisp", isDirectory: true)
-        // One-time migration from the pre-rename storage folder.
         let legacy = base.appendingPathComponent("FreeDisplay", isDirectory: true)
         if !FileManager.default.fileExists(atPath: dir.path),
            FileManager.default.fileExists(atPath: legacy.path) {
@@ -32,9 +26,8 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
     }()
 
     private init() {
-        // loadAll() stores the login state on every launch, so a missing key means a new
-        // install: Launch at Login starts on there (macOS then shows its "login item
-        // added" notice). An existing user's choice is never changed.
+        // loadAll() stores the login state each launch, so a missing key means a new install: Launch at
+        // Login starts on (macOS shows its login item notice). An existing choice never changes.
         let isNewInstall = defaults.object(forKey: Keys.launchAtLogin) == nil
         loadAll()
         if isNewInstall && !launchAtLogin {
@@ -73,8 +66,6 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         static let brightnessKeySelected  = "crisp.brightnessKeySelectedDisplays"
         static let volumeKeyTarget        = "crisp.volumeKeyTarget"
         static let volumeKeySelected      = "crisp.volumeKeySelectedDisplays"
-        // Per-display: prefix + display UUID, since displayIDs are reused
-        // across reconnects (same reason as crisp.softBrightness.uuid.*).
         static let brightnessPrefix       = "crisp.brightness.uuid."
     }
 
@@ -100,8 +91,8 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         didSet { defaults.set(smoothBrightnessChanges, forKey: Keys.smoothBrightness) }
     }
 
-    /// Fine tuning on top of the absolute-luminance match. 1.0 means equal
-    /// estimated nits; lower values dim the built-in relative to externals.
+    /// Fine tuning on the absolute-luminance match: 1.0 is equal estimated nits, lower dims the built-in
+    /// relative to externals.
     @Published var combinedBuiltinBrightnessFactor: Double = CombinedBrightnessMath.defaultBuiltinAdjustment {
         didSet { defaults.set(combinedBuiltinBrightnessFactor, forKey: Keys.combinedBuiltinFactor) }
     }
@@ -112,13 +103,11 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         didSet { defaults.set(showVolumeSliders, forKey: Keys.showVolumeSliders) }
     }
 
-    /// One speaker volume slider for every DDC-volume external, in the Combined block. Off by default.
     @Published var showCombinedVolume: Bool = false {
         didSet { defaults.set(showCombinedVolume, forKey: Keys.showCombinedVolume) }
     }
 
-    /// A switch on each display row that disconnects and reconnects it (#103). Off by
-    /// default: a control that blanks a screen does not belong under a stray click.
+    /// Off by default: a control that blanks a screen does not belong under a stray click (#103).
     @Published var showConnectionSwitches: Bool = false {
         didSet { defaults.set(showConnectionSwitches, forKey: Keys.showConnectionSwitches) }
     }
@@ -137,8 +126,8 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// Pointer moves past display edges with no display behind them. Also starts and stops
-    /// EdgeCrossingService, at launch through loadAll.
+    /// Pointer moves past display edges with no display behind them; also starts and stops
+    /// EdgeCrossingService (at launch through loadAll).
     @Published var crossDisplayGaps: Bool = false {
         didSet {
             defaults.set(crossDisplayGaps, forKey: Keys.crossDisplayGaps)
@@ -152,14 +141,12 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         didSet { defaults.set(disconnectBuiltinWhenDocked, forKey: Keys.disconnectBuiltinWhenDocked) }
     }
 
-    /// Which displays the brightness keys act on. Default: the display under the cursor.
     @Published var brightnessKeyTarget: BrightnessKeyTarget = .underCursor {
         didSet { defaults.set(brightnessKeyTarget.rawValue, forKey: Keys.brightnessKeyTarget) }
     }
 
-    /// Displays chosen for the `.selected` brightness-key mode, stored by stable
-    /// DisplayInfo.displayUUID (not the volatile CGDirectDisplayID, which macOS can
-    /// reassign across reconnects). Ignored unless brightnessKeyTarget == .selected.
+    /// Displays for the `.selected` mode, by stable displayUUID (CGDirectDisplayID can change across
+    /// reconnects).
     @Published var brightnessKeySelectedDisplayUUIDs: Set<String> = [] {
         didSet {
             defaults.set(Array(brightnessKeySelectedDisplayUUIDs), forKey: Keys.brightnessKeySelected)
@@ -171,7 +158,6 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         didSet { defaults.set(volumeKeyTarget.rawValue, forKey: Keys.volumeKeyTarget) }
     }
 
-    /// Displays for the `.selected` volume-key target, by DisplayInfo.displayUUID.
     @Published var volumeKeySelectedDisplayUUIDs: Set<String> = [] {
         didSet { defaults.set(Array(volumeKeySelectedDisplayUUIDs), forKey: Keys.volumeKeySelected) }
     }
@@ -184,8 +170,6 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         shortcutSettings[action]
     }
 
-    /// Persist a recorder assignment, then rebuild Carbon registrations. The model handles
-    /// conflicts before either service saves or registers the new combination.
     func assignStaticShortcut(_ shortcut: KeyboardShortcut?, to action: ShortcutSettings.Action) {
         let presets = PresetService.shared
         if shortcutSettings.assign(shortcut, to: action, presets: &presets.presets) {
@@ -201,8 +185,8 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
 
     // MARK: - Per-Display Settings
 
-    /// Last known brightness of a physical display, used to seed the slider on
-    /// reconnect until a DDC read lands. Nil for a display never seen before.
+    /// Last known brightness, to seed the slider on reconnect until a DDC read lands; nil for a display
+    /// never seen.
     func brightness(forDisplayUUID uuid: String) -> Double? {
         let key = Keys.brightnessPrefix + uuid
         guard defaults.object(forKey: key) != nil else { return nil }
@@ -221,7 +205,6 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
             let data = try JSONEncoder().encode(value)
             try data.write(to: url, options: .atomic)
         } catch {
-            // best-effort persistence; a failed write is non-fatal
         }
     }
 
@@ -234,8 +217,7 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
     // MARK: - Load All
 
     private func loadAll() {
-        // Authoritative SMAppService state, not just UserDefaults, in case the user toggled
-        // it externally or after a fresh install.
+        // Authoritative SMAppService state: the user may have toggled it externally.
         launchAtLogin = LaunchService.shared.isEnabled
         showCombinedBrightness = defaults.object(forKey: Keys.showCombinedBrightness) != nil
             ? defaults.bool(forKey: Keys.showCombinedBrightness) : true

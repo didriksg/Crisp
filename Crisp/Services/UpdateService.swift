@@ -1,14 +1,12 @@
 import AppKit
 import Sparkle
 
-/// Bridges Sparkle's updater to the panel UI: a found update surfaces as the panel's Update
-/// row via the gentle-reminders delegate instead of a focus-stealing alert, which matters
-/// for a menu-bar-only (LSUIElement) app. Clicking the row hands off to Sparkle's own UI.
+/// Bridges Sparkle's updater to the panel: a found update shows as the Update row (gentle-reminders
+/// delegate) instead of a focus-stealing alert, which matters for an LSUIElement app.
 @MainActor
 final class UpdateService: NSObject, ObservableObject {
     static let shared = UpdateService()
 
-    // Current app bundle version (CFBundleShortVersionString)
     let currentVersion: String = {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     }()
@@ -28,9 +26,8 @@ final class UpdateService: NSObject, ObservableObject {
 
     // MARK: - Install
 
-    /// Brings up Sparkle's update UI. The panel is a non-activating NSPanel, so without an
-    /// explicit activate, macOS 14's cooperative activation leaves Sparkle's window behind
-    /// the frontmost app.
+    /// The panel is a non-activating NSPanel, so without an explicit activate macOS 14's cooperative
+    /// activation leaves Sparkle's window behind the frontmost app.
     func installUpdate() {
         NSApp.activate()
         updaterController.checkForUpdates(nil)

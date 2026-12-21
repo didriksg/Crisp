@@ -9,9 +9,8 @@ enum CrispctlInstaller {
     static let linkPath = "/usr/local/bin/crispctl"
     static let bundledPath = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/crispctl").path
 
-    /// False on a dev build (dev.sh swaps the app binary only) and while the app
-    /// runs translocated from a DMG or Downloads, where the bundle path is a
-    /// temporary mount and a link to it would dangle on the next launch.
+    /// False on a dev build (dev.sh swaps only the binary) and while translocated from a DMG or Downloads,
+    /// where a link to the temporary mount would dangle.
     static var isAvailable: Bool {
         FileManager.default.isExecutableFile(atPath: bundledPath)
             && !bundledPath.contains("/AppTranslocation/")
@@ -38,7 +37,6 @@ enum CrispctlInstaller {
         }
     }
 
-    /// Removes the link; a regular file at that path is not ours and is left alone.
     static func uninstall() async {
         guard (try? FileManager.default.destinationOfSymbolicLink(atPath: linkPath)) != nil else { return }
         if (try? FileManager.default.removeItem(atPath: linkPath)) != nil { return }

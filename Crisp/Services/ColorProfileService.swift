@@ -2,20 +2,16 @@ import Foundation
 import CoreGraphics
 @preconcurrency import ColorSync
 
-/// ICC color profile model.
 struct ICCProfile: Identifiable, Equatable {
     let id: UUID
     let name: String
     let path: URL
     let colorSpaceType: String  // "RGB", "CMYK", "Gray", etc.
-    /// ICC device-class signature: "mntr" (display), "prtr" (printer),
-    /// "scnr" (scanner), "spac" (color-space conversion), etc. "" if unreadable.
     let deviceClass: String
 
-    /// Whether this profile is safe to assign as a display's ColorSync profile: only RGB
-    /// monitor ("mntr") or working-space ("spac") profiles. Printer/scanner/CMYK/LUT
-    /// profiles crash WindowServer building the display transform (Safe Mode to recover),
-    /// so they must never be offered or assigned.
+    /// Safe to assign as a display's ColorSync profile: only RGB monitor ("mntr") or working-space ("spac")
+    /// profiles. Printer, scanner, CMYK and LUT profiles crash WindowServer building the display transform
+    /// (Safe Mode to recover), so never offer them.
     var isDisplayProfile: Bool {
         colorSpaceType == "RGB" && (deviceClass == "mntr" || deviceClass == "spac")
     }
@@ -38,17 +34,14 @@ struct ICCProfile: Identifiable, Equatable {
     }
 }
 
-/// Service for ICC color profile enumeration and switching.
-/// Uses ColorSync framework + file system scanning.
 final class ColorProfileService: @unchecked Sendable {
     static let shared = ColorProfileService()
     private init() {}
 
     // MARK: - Profile Enumeration
 
-    /// Display-assignable ICC profiles for `displayUUID` (DisplayInfo.displayUUID), matching
-    /// macOS's own Displays list: standard RGB profiles plus only this display's own factory
-    /// profile.
+    /// Display-assignable ICC profiles for `displayUUID`, matching macOS's own Displays list: standard RGB
+    /// profiles plus only this display's factory profile.
     func enumerateProfiles(for displayUUID: String) async -> [ICCProfile] {
         await Task.detached(priority: .userInitiated) {
             var profiles: [ICCProfile] = []
@@ -80,7 +73,6 @@ final class ColorProfileService: @unchecked Sendable {
                 }
             }
 
-            // Only offer profiles safe to assign; a non-display profile crashes WindowServer.
             return profiles
                 .filter { $0.isDisplayProfile }
                 .filter { profile in
@@ -124,9 +116,8 @@ final class ColorProfileService: @unchecked Sendable {
         return ICCProfile(name: name, path: url, colorSpaceType: csType, deviceClass: deviceClass)
     }
 
-    /// Reads the ICC header's device-class (bytes 12-15) and data-color-space
-    /// (bytes 16-19) signatures, trimmed, e.g. ("mntr", "RGB"). Either is "" when
-    /// the header is missing/short or a field isn't printable ASCII.
+    /// Reads the ICC header's device-class (bytes 12-15) and data-color-space (16-19) signatures, e.g.
+    /// ("mntr", "RGB"); empty if the header is short or not printable ASCII.
     private static func headerSignatures(from profile: ColorSyncProfile) -> (deviceClass: String, colorSpace: String) {
         guard let rawData = ColorSyncProfileCopyHeader(profile) else { return ("", "") }
         let data = rawData.takeRetainedValue() as Data
@@ -157,7 +148,6 @@ final class ColorProfileService: @unchecked Sendable {
 
     // MARK: - Current Color Info
 
-    /// Returns the human-readable color space name for the given display.
     func currentColorSpaceName(for displayID: CGDirectDisplayID) -> String {
         // CGColorSpace.name exists only for named system spaces; a display's
         // space is an unnamed ICC profile, so ask ColorSync for the profile
@@ -174,7 +164,6 @@ final class ColorProfileService: @unchecked Sendable {
         return humanReadable(cfName as String)
     }
 
-    // Bridge CGColorSpace CFString constants to Swift String for comparison
     private func humanReadable(_ name: String) -> String {
         if name == (CGColorSpace.displayP3 as String) { return "Display P3" }
         if name == (CGColorSpace.sRGB as String) { return "sRGB IEC61966-2.1" }
@@ -192,7 +181,6 @@ final class ColorProfileService: @unchecked Sendable {
 
     // MARK: - Current Profile URL
 
-    /// Returns the file URL of the currently active ICC profile for the given display, if available.
     func currentProfileURL(for displayID: CGDirectDisplayID) -> URL? {
         guard let rawUUID = CGDisplayCreateUUIDFromDisplayID(displayID) else { return nil }
         let uuid = rawUUID.takeRetainedValue()
@@ -204,20 +192,17 @@ final class ColorProfileService: @unchecked Sendable {
         guard let rawInfo = ColorSyncDeviceCopyDeviceInfo(deviceClass, uuid) else { return nil }
         let info = rawInfo.takeRetainedValue() as NSDictionary
 
-        // Determine the active mode key from FactoryProfiles[DeviceDefaultProfileID].
-        // The key is a String on some displays ("HDMI HD") and a Number on
-        // others (the builtin registers mode 1), so keep it opaque.
+        // Active mode key from FactoryProfiles[DeviceDefaultProfileID]: a String on some displays ("HDMI
+        // HD"), a Number on others (the built-in registers mode 1), so keep it opaque.
         let factoryProfiles = info["FactoryProfiles"] as? NSDictionary
         guard let activeMode = factoryProfiles?[profileIDKey] else { return nil }
 
-        // CustomProfiles: keys are mode keys, values are NSURL or a URL string.
         if let customProfiles = info["CustomProfiles"] as? NSDictionary,
            let value = customProfiles[activeMode] {
             if let url = value as? NSURL { return url as URL }
             if let str = value as? String { return URL(string: str) }
         }
 
-        // Fall back to FactoryProfiles: the mode entry is a dict with a DeviceProfileURL.
         if let modeDict = factoryProfiles?[activeMode] as? NSDictionary,
            let value = modeDict["DeviceProfileURL"] {
             if let url = value as? NSURL { return url as URL }
@@ -229,12 +214,8 @@ final class ColorProfileService: @unchecked Sendable {
 
     // MARK: - Profile Switching
 
-    /// Sets the ICC profile for the given display using ColorSync.
-    /// Returns true on success.
     @discardableResult
     func setProfile(_ profile: ICCProfile, for displayID: CGDirectDisplayID) -> Bool {
-        // Safety net: assigning a non-display profile crashes WindowServer building the
-        // display transform on every reconnect. Refuse it.
         guard profile.isDisplayProfile else {
             return false
         }

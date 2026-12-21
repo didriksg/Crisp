@@ -1,10 +1,8 @@
 import Foundation
 import CoreGraphics
 
-/// Reads and switches display reference-mode presets, the System Settings
-/// "Preset" menu shown for XDR builtin panels (Apple XDR Display, HDR Video,
-/// Digital Cinema, ...). Uses the private MonitorPanel framework via dlopen +
-/// the ObjC runtime, same pattern as the other private-API services.
+/// Reads and switches the XDR reference-mode presets (System Settings > Preset), through the private
+/// MonitorPanel framework via dlopen and the ObjC runtime.
 @MainActor
 final class DisplayPresetService: ObservableObject, @unchecked Sendable {
     static let shared = DisplayPresetService()
@@ -24,8 +22,7 @@ final class DisplayPresetService: ObservableObject, @unchecked Sendable {
         return displays.first { ($0.value(forKey: "displayID") as? UInt32) == displayID }
     }
 
-    /// Valid presets for the display, in system order. Empty when the display
-    /// has no presets (external monitors, older builtin panels).
+    /// Valid presets in system order; empty without presets (externals, older built-ins).
     func presets(for displayID: CGDirectDisplayID) -> [Preset] {
         guard let d = mpDisplay(for: displayID),
               d.value(forKey: "hasPresets") as? Bool == true,

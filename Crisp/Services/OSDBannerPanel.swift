@@ -1,37 +1,26 @@
 import AppKit
 import SwiftUI
 
-/// One banner window. Holds its model and the hide timer; OSDBannerService
-/// owns placement and content.
 @available(macOS 26.0, *)
 @MainActor
 final class OSDBannerPanel: NSPanel {
-    /// Only ever while the pointer is on the capsule, see setHovering. Never
-    /// on macOS 27, where key changes the glass and a click would make it key.
+    /// Key only while the pointer is on the capsule; never on macOS 27 (key changes the glass).
     override var canBecomeKey: Bool { !OSDBannerService.drawsMacOS27Capsule }
 
     let model = OSDBannerModel()
-    /// The capsule's backdrop layer, or nil when the private class was
-    /// missing and the banner fell back to the flat grey. See startKeepAlive.
+    /// The capsule's backdrop layer; nil when the private class is missing (see startKeepAlive).
     var backdrop: CALayer?
-    /// macOS 27's glass, or nil where the whole window fades instead.
     var glass: OSDGlass?
-    /// The close badge and the layer it samples the desktop with.
     var badge: OSDBadgeView?
     var badgeBackdrop: CALayer?
     private var hideWork: DispatchWorkItem?
-    /// Whether Crisp was the front app when the pointer arrived on the capsule.
     private var crispWasActive = false
     private var keepAliveWork: DispatchWorkItem?
-    /// Where the banner sits when it is up. Kept so a pointer arriving during
-    /// the exit can bring it back to the frame it was leaving.
     private var restFrame: NSRect = .zero
     private var growTimer: Timer?
     private var growBegin = 0.0
 
-    /// Grows the capsule inside a window already at its final frame: a window
-    /// frame animation is pixel-snapped and jumps, so the views inside carry
-    /// the grow instead, stepped at 120 Hz.
+    /// A window frame animation is pixel-snapped and jumps, so the views inside carry the grow.
     private func growCapsule() {
         growTimer?.invalidate()
         growBegin = CACurrentMediaTime()
@@ -46,10 +35,9 @@ final class OSDBannerPanel: NSPanel {
         let t = CACurrentMediaTime() - growBegin
         let p = OSDBannerService.glassGrowInCurve.solve(min(t / OSDBannerService.glassGrowInDuration, 1))
         let final = root.bounds.insetBy(dx: OSDBannerService.windowMargin, dy: OSDBannerService.windowMargin)
-        // The capsule grows into place pinned at the middle of its top edge.
-        // The glass and rim are resized, not scaled; the content is drawn at
-        // final size and scaled down instead, or its refraction band draws
-        // thinner than it settles at, a hard line that lifts as the grow ends.
+        // Pinned at the middle of its top edge. Glass and rim are resized; the content is drawn at final
+        // size and scaled, or its refraction band draws thinner than it settles at, a hard line that lifts
+        // as the grow ends.
         // Measured: see docs/osd-notes.md (Capsule grow (macOS 27)).
         let inset = CGSize(width: OSDBannerService.entryInset.width * (1 - p),
                            height: OSDBannerService.entryInset.height * (1 - p))
@@ -72,47 +60,34 @@ final class OSDBannerPanel: NSPanel {
         CATransaction.commit()
         if t >= OSDBannerService.glassGrowInDuration { growTimer?.invalidate(); growTimer = nil }
     }
-    /// When the running entry ends. `alphaValue` reads the interpolated value
-    /// during a window animation, so a second press inside the entry would
-    /// otherwise restart it from the shrunk frame.
+    /// When the running entry ends: `alphaValue` reads the interpolated value during a window animation, so
+    /// a second press would restart from the shrunk frame.
     private var entryEnds = Date.distantPast
-    /// Whether an exit has run since the last reveal. A press lands inside one
-    /// often, one hold after the press before it. Nothing clears this when the
-    /// exit ends on its own: by then stopping it is a pair of no-ops.
+    /// Whether an exit has run since the last reveal. Nothing clears it when the exit ends on its own:
+    /// stopping is then a pair of no-ops.
     var exiting = false
 
-    /// Places the banner at `frame` and brings it to full opacity, restarting
-    /// the hide timer. A hidden or fading banner plays the system HUD's entry;
-    /// a visible one only moves, so key repeat animates nothing.
+    /// Places the banner at `frame` at full opacity and restarts the hide timer. A hidden or fading banner
+    /// plays the entry; a visible one only moves, so key repeat animates nothing.
     func reveal(at frame: NSRect) {
         hideWork?.cancel()
         keepAliveWork?.cancel()
         startKeepAlive()
         restFrame = frame
-        // A banner on screen is a control: the pointer gets a knob on the
-        // track and a close badge, as the system HUD does. It takes clicks
-        // only while the pointer is on the capsule, see setHovering.
         ignoresMouseEvents = !model.hovering
         if exiting {
-            // A second animation does not replace one in flight; the exit
-            // would win and the banner would blink out and back. Stop it
-            // where it is (alphaValue still reads 1 for the first frames,
-            // hence the flag) and go up from there.
+            // A second animation does not replace one in flight (the banner would blink out and back): stop
+            // it where it is (alphaValue still reads 1 for the first frames, hence the flag) and go up.
             stopAnimations()
             exiting = false
-            // Clear the stale entry window from before the exit, or the
-            // branch below is skipped and the banner strands dim.
             entryEnds = .distantPast
         }
         if Date() < entryEnds {
-            // Re-aim a grow in flight: it targets the frame it started for,
-            // which is stale if the menu bar item moved or the screen
-            // changed between two presses.
+            // Re-aim a grow in flight: its target frame may be stale.
             if frame != self.frame { setFrame(frame, display: false, animate: true) }
         } else if alphaValue < 1 {
             entryEnds = Date().addingTimeInterval(OSDBannerService.fadeInDuration)
-            // Only from hidden: caught mid-exit the banner is on screen, and
-            // dropping it back to the entry frame is a jump the eye sees.
+            // Only from hidden: dropping a banner caught mid-exit to the entry frame is a visible jump.
             if alphaValue == 0 {
                 setFrame(Self.hidden(frame, inset: OSDBannerService.entryInset), display: false)
                 if let glass {
@@ -123,8 +98,6 @@ final class OSDBannerPanel: NSPanel {
             }
             orderFrontRegardless()
             if glass != nil {
-                // The window goes to its final frame at once and the capsule
-                // inside grows, see growCapsule.
                 setFrame(frame, display: false)
                 growCapsule()
             } else {
@@ -154,8 +127,6 @@ final class OSDBannerPanel: NSPanel {
         scheduleHide()
     }
 
-    /// The hold before the banner leaves, restarted by every press and by the
-    /// pointer leaving the capsule.
     private func scheduleHide() {
         hideWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -166,30 +137,24 @@ final class OSDBannerPanel: NSPanel {
         DispatchQueue.main.asyncAfter(deadline: .now() + OSDBannerService.visibleDuration, execute: work)
     }
 
-    /// The pointer arriving on the capsule or leaving it holds the banner up,
-    /// matching the system HUD, and can bring back one already leaving.
+    /// The pointer arriving or leaving holds the banner up, as the system HUD does.
     /// Measured: see docs/osd-notes.md (Hover hold).
     func setHovering(_ hovering: Bool) {
-        // Hidden means alpha 0, not gone: the window is still there, so it
-        // must not un-hide on a stray hover, and a banner fading under
-        // Crisp's own panel must not steal key from the panel.
+        // Hidden means alpha 0, not gone: a stray hover must not un-hide it, and a banner fading under
+        // Crisp's panel must not steal key.
         if hovering && (alphaValue == 0 || BrightnessHUDService.shared.suppressed) { return }
         guard model.hovering != hovering else { return }
         model.hovering = hovering
-        // The window is wider than the capsule (see windowMargin) and takes
-        // every click inside it regardless of view hitTest, so clickability
-        // is gated here instead, on the tracking area's hover state.
+        // The window is wider than the capsule and takes every click regardless of hitTest, so clickability
+        // is gated here on the hover state.
         ignoresMouseEvents = !hovering
-        // AppKit only draws the real slider (glass knob, bright line) in a key
-        // window; see OSDBannerView.track. Key only while the pointer is on
-        // the capsule, handed back on the way out, or every brightness press
-        // would steal the keyboard from whatever is in front. Not on macOS
-        // 27: key changes the glass there, which the HUD's never does, and the
-        // slider takes the controlActiveState override instead.
+        // AppKit draws the real slider (glass knob, bright line) only in a key window
+        // (OSDBannerView.track). Key only while the pointer is on the capsule, or every press steals the
+        // keyboard. Not on macOS 27: key changes the glass there, and the slider uses the
+        // controlActiveState override.
         // Measured: see docs/osd-notes.md (Track (inactive vs. key window)).
         if hovering && !OSDBannerService.drawsMacOS27Capsule {
-            // Give the keyboard back only to the app it came from: Crisp is
-            // its own app in front while an update window or About is up.
+            // Hand the keyboard back only to the app it came from.
             crispWasActive = NSApp.isActive
             makeKey()
         } else if isKeyWindow && !crispWasActive {
@@ -205,7 +170,7 @@ final class OSDBannerPanel: NSPanel {
         }
     }
 
-    /// The badge fades and only fades; the knob and the fill are not animated.
+    /// The badge only fades; the knob and fill are not animated.
     /// Measured: see docs/osd-notes.md (Badge fade).
     private func fadeBadge(to shown: Bool) {
         guard let badge else { return }
@@ -218,7 +183,6 @@ final class OSDBannerPanel: NSPanel {
         }
     }
 
-    /// The close badge: the banner goes at once, on the same exit.
     func dismiss() {
         setHovering(false)
         hideWork?.cancel()
@@ -226,11 +190,9 @@ final class OSDBannerPanel: NSPanel {
         fadeOut()
     }
 
-    /// Keeps the backdrop sampling while the banner is up. WindowServer stops
-    /// compositing a screen with nothing changing on it, so a still backdrop
-    /// (holding brightness at 100 percent, say) goes dark and stays dark; an
-    /// animation too small to see keeps the layer rendering instead
-    /// (EDROverlayManager fights the same promotion by re-presenting at 5 fps).
+    /// Keeps the backdrop sampling while the banner is up: WindowServer stops compositing a screen with
+    /// nothing changing, so a still backdrop goes dark and stays dark. An animation too small to see keeps
+    /// it rendering (EDROverlayManager fights the same with 5 fps re-presenting).
     private static let keepAliveKey = "crispBannerKeepAlive"
 
     private func startKeepAlive() {
@@ -246,24 +208,19 @@ final class OSDBannerPanel: NSPanel {
         }
     }
 
-    /// Opens or closes the glass: its blur, bend and tint and the content
-    /// each go from wherever they are, so a press caught mid-exit turns them
-    /// round.
     private func showGlass(_ shown: Bool) {
         guard let glass else { return }
         let service = OSDBannerService.self
-        // The label sits where it settles from the first frame: a sub-pixel
-        // hold on a 1x screen is a whole pixel of text moving, which reads
-        // as a pop.
+        // The label sits where it settles from the first frame: a sub-pixel hold on a 1x screen moves text
+        // a whole pixel, which reads as a pop.
         for layer in glass.faded {
             Self.ramp(layer, "opacity", to: shown ? 1.0 : 0.0,
                       duration: shown ? service.glassContentInDuration : service.glassOutDuration,
                       curve: shown ? service.glassContentInCurve : service.glassOutCurve)
         }
         if shown {
-            // The rim runs its own ramp on top of the window's fade: a rise
-            // from reveal()'s reset value on a cold entry, or a catch-up from
-            // wherever it is when a press lands mid-exit.
+            // The rim ramps on top of the window's fade: a rise from reveal()'s reset on a cold entry, a
+            // catch-up on a press mid-exit.
             for rim in glass.rims {
                 Self.ramp(rim, "opacity", to: 1.0,
                           duration: service.glassRimInDuration, curve: service.glassRimInCurve)
@@ -277,9 +234,7 @@ final class OSDBannerPanel: NSPanel {
         openGlass(shown)
     }
 
-    /// The glass view builds its layers only once its window is on screen, so
-    /// on the first entry it stays unseen (rather than showing untuned) and
-    /// this retries on later run loop turns.
+    /// Layers exist only once the window is on screen; retried on later run loop turns.
     private func openGlass(_ shown: Bool, attempt: Int = 0) {
         guard let glass else { return }
         let service = OSDBannerService.self
@@ -323,16 +278,12 @@ final class OSDBannerPanel: NSPanel {
         ] + shimmerLegs(shown: shown, curve: curve))
     }
 
-    /// The shimmer: the backdrop samples at full resolution through the entry
-    /// and steps down once the rest has settled. The exit puts it back, so the
-    /// next entry starts sharp again.
     private func shimmerLegs(shown: Bool, curve: CAMediaTimingFunction) -> [OSDGlassRamp.Leg] {
         let service = OSDBannerService.self
         guard service.drawsMacOS27Capsule else { return [] }
         guard shown else {
-            // Nothing on the way out: sharpening the backdrop again under a
-            // leaving capsule reads as something popping in. The entry's
-            // first leg resets it while the window is still alpha 0.
+            // Nothing on the way out: sharpening under a leaving capsule reads as a pop. The entry's first
+            // leg resets it at alpha 0.
             return []
         }
         return [
@@ -355,16 +306,14 @@ final class OSDBannerPanel: NSPanel {
         animation.toValue = value
         animation.duration = duration
         animation.timingFunction = curve
-        // Held at its end value, not removed: with the window still fading
-        // out, a finished ramp coming off the glass drew a wide, untoned blur
-        // for the rest of the fade. The next ramp on the key replaces it.
+        // Held at its end value, not removed: a finished ramp coming off the glass during the window fade
+        // drew a wide untoned blur.
         animation.fillMode = .forwards
         animation.isRemovedOnCompletion = false
         layer.add(animation, forKey: keyPath)
         CATransaction.commit()
     }
 
-    /// Leaves the window where the animations have it and lets them go.
     private func stopAnimations() {
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0
@@ -395,8 +344,7 @@ final class OSDBannerPanel: NSPanel {
         let work = DispatchWorkItem { [weak self] in
             self?.backdrop?.removeAnimation(forKey: Self.keepAliveKey)
             self?.badgeBackdrop?.removeAnimation(forKey: Self.keepAliveKey)
-            // Hidden means alpha 0, not off screen, so the window is still
-            // there to take a click nobody meant for it.
+            // Hidden is alpha 0, not off screen: the window would still take a stray click.
             self?.ignoresMouseEvents = true
             self?.model.hovering = false
             self?.badge?.alphaValue = 0
@@ -405,18 +353,16 @@ final class OSDBannerPanel: NSPanel {
         DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
     }
 
-    /// The hidden frame: `frame` inset and lifted by the inset height, which
-    /// anchors the top edge (only the bottom moves), matching the system.
+    /// Inset and lifted by the inset height, which anchors the top edge, as the system does.
     private static func hidden(_ frame: NSRect, inset: CGSize,
                                lift: CGFloat = OSDBannerService.hiddenLift) -> NSRect {
         frame.insetBy(dx: inset.width, dy: inset.height).offsetBy(dx: 0, dy: lift)
     }
 }
 
-/// Reads the pointer arriving on the banner and leaving it. SwiftUI's onHover
-/// tracks in the key window, which this panel is not always, so the tracking
-/// area runs always-active instead. hitTest returns nil so clicks fall
-/// through to the track and the close badge.
+/// Reads the pointer arriving and leaving. SwiftUI's onHover tracks in the key window, which this panel
+/// often is not, so the tracking area is always-active. hitTest returns nil so clicks reach the track and
+/// badge.
 @available(macOS 26.0, *)
 final class BannerHoverView: NSView {
     var onHover: ((Bool) -> Void)?
@@ -429,7 +375,6 @@ final class BannerHoverView: NSView {
                                        owner: self))
     }
 
-    /// Runs while a drag that left the capsule is still held.
     private var releaseWait: Timer?
 
     override func mouseEntered(with event: NSEvent) {
@@ -438,10 +383,9 @@ final class BannerHoverView: NSView {
         onHover?(true)
     }
 
-    /// A drag on the track that leaves the capsule keeps the slider and the
-    /// banner up until the button is released, as the system HUD does; the
-    /// leave counts only if the pointer is still outside then. The timer
-    /// runs in the default mode, so it first fires once the drag is over.
+    /// A drag leaving the capsule keeps the banner up until release, as the system HUD does; the leave
+    /// counts only if the pointer is still outside then. The timer runs in the default mode, so it first
+    /// fires after the drag.
     override func mouseExited(with event: NSEvent) {
         guard NSEvent.pressedMouseButtons & 1 != 0 else {
             onHover?(false)
@@ -465,20 +409,18 @@ final class BannerHoverView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// The capsule rim on macOS 27, where the system stopped drawing one flat
-/// white line around the edge: bright along the top and bottom, dark at the
-/// rounded ends (drawn by the glass view's own edge, not here), added on as
-/// the only blend that reaches a window-server-composited backdrop.
+/// Capsule rim on macOS 27, where the system stopped drawing one flat white line: bright on the top and
+/// bottom, dark at the rounded ends (the glass view's own edge draws those). Added on, the only blend that
+/// reaches a window-server-composited backdrop.
 /// Measured: see docs/osd-notes.md (Rim (macOS 27, OSDBevelView)).
 @available(macOS 26.0, *)
 final class OSDBevelView: NSView {
-    /// The ring only, not the glow: the rim's entry ramp runs on this layer,
-    /// and a glow ramping with it would lift the bottom edge band late.
+    /// The ring only, not the glow: the rim's entry ramp runs on this layer, and a ramping glow would lift
+    /// the bottom edge band late.
     let rings = CALayer()
     private let edgeRing = CALayer()
     private let edges = CAGradientLayer()
     private let innerMask = CALayer()
-    /// The inner glow, which the entry ramps on 27.2 only (see OSDGlass.rims).
     let inner = CAGradientLayer()
 
     override init(frame frameRect: NSRect) {
@@ -486,8 +428,7 @@ final class OSDBevelView: NSView {
         wantsLayer = true
         guard let layer else { return }
         let clear = NSColor.clear.cgColor
-        // Bright along the top and bottom only, nothing at the ends, added on
-        // rather than blended over (see OSDBannerService.rimEdgeColor).
+        // Bright on the top and bottom only, added on rather than blended.
         let edgeStop = OSDBannerService.rimEdgeShare
         let colour = OSDBannerService.rimEdgeColor.cgColor
         edges.colors = [clear, colour, colour, clear]
@@ -495,8 +436,7 @@ final class OSDBevelView: NSView {
         edges.startPoint = CGPoint(x: 0, y: 0.5)
         edges.endPoint = CGPoint(x: 1, y: 0.5)
         edges.compositingFilter = "plusL"
-        // A short inner glow, added on like the edges, over the capsule
-        // rather than over the ring (see docs/osd-notes.md, Rim (macOS 27)).
+        // A short inner glow, added on over the capsule, not the ring.
         inner.colors = [OSDBannerService.rimGlowColor.cgColor, clear,
                         clear, OSDBannerService.rimGlowColor.cgColor]
         let glow = OSDBannerService.rimGlowShare
@@ -509,9 +449,8 @@ final class OSDBevelView: NSView {
         innerMask.backgroundColor = NSColor.white.cgColor
         inner.mask = innerMask
         layer.addSublayer(inner)
-        // A mask is a layer with nothing but a border, so the ring follows the
-        // same continuous corner the capsule is drawn with; a path would have
-        // to rebuild that curve by hand.
+        // A border-only mask layer, so the ring follows the capsule's continuous corner; a path would
+        // rebuild that curve by hand.
         edgeRing.cornerRadius = OSDBannerService.cornerRadius
         edgeRing.cornerCurve = .continuous
         edgeRing.borderColor = NSColor.white.cgColor
@@ -528,8 +467,7 @@ final class OSDBevelView: NSView {
         layoutRim()
     }
 
-    /// The window grows and shrinks through the entry and the exit, and layers
-    /// do not follow a resize on their own.
+    /// Layers do not follow the window's grow and shrink on their own.
     private func layoutRim() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -547,8 +485,8 @@ final class OSDBevelView: NSView {
     }
 }
 
-/// 27.2's capsule keeps round ends through the grow and the shrink: a fixed
-/// radius of half the final height draws pointed ends on the shorter frames.
+/// 27.2's capsule keeps round ends through the grow and shrink: a fixed radius draws pointed ends on the
+/// shorter frames.
 @available(macOS 26.0, *)
 final class OSDCapsuleGlassView: NSGlassEffectView {
     override func setFrameSize(_ newSize: NSSize) {

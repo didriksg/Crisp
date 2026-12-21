@@ -1,14 +1,12 @@
 import CoreGraphics
 import Foundation
 
-/// Provides hardware-level screen mirroring via CGDisplayConfiguration API.
 final class MirrorService: @unchecked Sendable {
     static let shared = MirrorService()
     private init() {}
 
     // MARK: - Query
 
-    /// Returns the source display that `displayID` is mirroring, or nil if not mirroring.
     func mirrorSource(for displayID: CGDirectDisplayID) -> CGDirectDisplayID? {
         let source = CGDisplayMirrorsDisplay(displayID)
         guard source != kCGNullDirectDisplay else { return nil }
@@ -17,8 +15,8 @@ final class MirrorService: @unchecked Sendable {
 
     // MARK: - Enable
 
-    /// Makes `target` mirror `source`, timeout-guarded via `CGHelpers.runWithTimeout` so
-    /// `CGCompleteDisplayConfiguration` cannot block WindowServer IPC forever.
+    /// Timeout-guarded via `CGHelpers.runWithTimeout` so `CGCompleteDisplayConfiguration` cannot block on
+    /// WindowServer IPC forever.
     @discardableResult
     func enableMirror(source: CGDirectDisplayID, target: CGDirectDisplayID) async -> Bool {
         // Mirroring a display onto itself is invalid and causes undefined CG behaviour.
@@ -41,7 +39,6 @@ final class MirrorService: @unchecked Sendable {
 
     // MARK: - Query (source perspective)
 
-    /// Returns the first display that is mirroring `sourceID`, or nil if none.
     func mirrorTargets(of sourceID: CGDirectDisplayID) -> CGDirectDisplayID? {
         var count: UInt32 = 0
         CGGetOnlineDisplayList(0, nil, &count)
@@ -53,7 +50,6 @@ final class MirrorService: @unchecked Sendable {
 
     // MARK: - Disable
 
-    /// Stops `displayID` from mirroring. Same timeout-guarded transaction as enableMirror.
     @discardableResult
     func disableMirror(displayID: CGDirectDisplayID) async -> Bool {
         return await CGHelpers.runWithTimeout(seconds: 10, fallback: false) {

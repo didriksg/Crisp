@@ -5,9 +5,8 @@ import os
 @MainActor
 final class CrispControlServer {
     private nonisolated static let requestLimit = 8 * 1_024
-    /// Same-user clients only, so these bound a runaway script rather than an
-    /// attacker: a connection holds a cooperative-pool thread until it is answered,
-    /// and the per-recv timeout alone lets a client trickle bytes for ever.
+    /// Same-user clients only: these bound a runaway script, not an attacker. A connection holds a pool
+    /// thread until answered, and the per-recv timeout alone lets a client trickle bytes.
     private nonisolated static let readDeadline: DispatchTimeInterval = .seconds(5)
     private nonisolated static let connectionLimit = 16
     private nonisolated static let openConnections = OSAllocatedUnfairLock(initialState: 0)
@@ -17,11 +16,10 @@ final class CrispControlServer {
 
     init(displayManager: DisplayManager) { self.displayManager = displayManager }
 
-    /// The server AppDelegate started, for the Shortcuts actions: they send the same
-    /// requests in-process, so they share crispctl's checks, errors and serialisation.
+    /// The server AppDelegate started; the Shortcuts actions send the same requests in-process, sharing
+    /// crispctl's checks and serialisation.
     private(set) static weak var running: CrispControlServer?
 
-    /// One request without the socket, answered by the same path crispctl's are.
     func handle(_ request: CrispControlRequest) async -> CrispControlResponse {
         guard let data = try? JSONEncoder().encode(request) else { return .failure("invalid request") }
         let reply = await response(to: data)
@@ -76,8 +74,8 @@ final class CrispControlServer {
             if client < 0 {
                 switch errno {
                 case EINTR, ECONNABORTED: continue
-                // Out of descriptors or buffers: wait and retry. Returning here left the
-                // socket dead until relaunch.
+                // Out of descriptors or buffers: wait and retry; returning left the socket dead until
+                // relaunch.
                 case EMFILE, ENFILE, ENOBUFS, ENOMEM: usleep(100_000); continue
                 default: return  // stop() closed the listener
                 }
@@ -106,11 +104,9 @@ final class CrispControlServer {
         Self.write(data, to: client)
     }
 
-    /// Connection changes run one at a time: two disconnects fired together for the last
-    /// two displays both passed disconnect()'s last-screen guard and blacked out every
-    /// screen. A virtual display turned on or off changes that count too, and two ons for
-    /// one would each create it. Brightness and HDR stay concurrent, since a reconnect can
-    /// hold the line for seconds.
+    /// Connection changes run one at a time: two disconnects for the last two displays both passed the
+    /// last-screen guard and blacked out every screen, and two virtual display ons would each create it.
+    /// Brightness and HDR stay concurrent, since a reconnect can hold the line for seconds.
     private var connectionChain: Task<Void, Never>?
 
     private func response(to request: Data) async -> Data {
@@ -158,9 +154,8 @@ final class CrispControlServer {
                 connected: true
             )
         }
-        // Plus the displays Crisp is holding disconnected. They are gone from
-        // DisplayManager (CGGetOnlineDisplayList omits them), and without this half
-        // `connect` could never name its target.
+        // Plus the displays Crisp holds disconnected: CGGetOnlineDisplayList omits them, and `connect`
+        // could not name its target otherwise.
         let held = PhysicalDisplayToggleService.shared.disconnected
             .filter { record in !managedDisplays.contains { $0.displayUUID == record.uuid } }
             .map { record in
@@ -241,8 +236,7 @@ final class CrispControlServer {
             guard let display = managedDisplays.first(where: { $0.displayID == change.displayID }) else {
                 return CrispControlModel.encode(.failure("display not found"))
             }
-            // A set changes one value and keeps the rest, pause included, like a slider;
-            // a reset is Reset All.
+            // A set changes one value and keeps the rest, pause included; a reset is Reset All.
             let saved = GammaService.shared.loadSavedState(for: display) ?? GammaAdjustment()
             let adjustment = change.setting.map { saved.setting($0, to: change.value) } ?? GammaAdjustment()
             GammaService.shared.set(adjustment, for: display)
@@ -259,13 +253,11 @@ final class CrispControlServer {
         return await rotationOrVirtualDisplayReply(to: result, among: managedDisplays)
     }
 
-    /// The last two kinds of change, split out of handle for its complexity cap.
     private func rotationOrVirtualDisplayReply(to result: CrispControlResult, among displays: [DisplayInfo]) async -> Data {
         if let change = result.rotationChange { return await rotate(change, among: displays) }
         return await virtualDisplayReply(to: result)
     }
 
-    /// The panel's Rotation row: the same call, then the rotation read back.
     private func rotate(_ change: CrispControlRotationChange, among displays: [DisplayInfo]) async -> Data {
         guard let display = displays.first(where: { $0.displayID == change.displayID }),
               let rotation = DisplayRotation(rawValue: change.degrees) else {
@@ -278,7 +270,6 @@ final class CrispControlServer {
         return CrispControlModel.encode(.success(rotation: .init(displayID: change.displayID, degrees: degrees)))
     }
 
-    /// The panel's Activate and Deactivate: the same create and destroy, nothing more.
     /// A result without a virtual display change is answered as it stands.
     private func virtualDisplayReply(to result: CrispControlResult) async -> Data {
         if let edit = result.virtualDisplayEdit { return await virtualDisplayEditReply(edit) }
@@ -407,8 +398,8 @@ final class CrispControlServer {
         guard service.activePresetID == preset.id else {
             return CrispControlModel.encode(.failure("could not apply the preset's display connections"))
         }
-        // applyPreset skips a display that is not online without a word; say which. Read after
-        // the apply, which can turn displays on and off (#211); one the preset turns off is not skipped.
+        // applyPreset skips an offline display silently; say which. Read after the apply, which can turn
+        // displays on and off (#211).
         let online = displayManager.displays.filter(\.isOnline).map(\.presetUUID)
         let skipped = preset.displays
             .filter { entry in entry.connected != false && !online.contains(where: { entry.matchesDisplay(uuid: $0) }) }
@@ -463,9 +454,8 @@ final class CrispControlServer {
         )
     }
 
-    /// Applies a connection change, returning nil or the refusal reason. Not fire-and-forget
-    /// like brightness: a disconnect can be legitimately refused (last active display), and
-    /// the caller needs to hear why.
+    /// Returns nil or the refusal reason: a disconnect can be refused (last active display) and the caller
+    /// needs to hear why.
     private func apply(_ change: CrispControlConnectionChange, among managedDisplays: [DisplayInfo]) async -> String? {
         let service = PhysicalDisplayToggleService.shared
         let outcome: Result<Void, PhysicalDisplayToggleService.ToggleError>

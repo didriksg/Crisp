@@ -2,50 +2,34 @@ import AppKit
 import SwiftUI
 import CoreImage
 
-/// Draws Crisp's own on-screen display on macOS 26, in the style of the
-/// system's brightness and volume capsule under the menu bar. OSDUIHelper
-/// draws the pre-Tahoe bezel instead on macOS 14 and 15 (BrightnessHUDService);
-/// the system's own capsule has no third-party entry point (#76).
-///
-/// One panel per screen, created on first use and never ordered out (alpha 0
-/// when hidden): showing it again would replay its materialize bloom.
+/// Crisp's own OSD capsule on macOS 26 (#76); 14 and 15 use OSDUIHelper (BrightnessHUDService). One panel
+/// per screen, never ordered out (alpha 0 when hidden): showing it again replays the materialize bloom.
 @available(macOS 26.0, *)
 @MainActor
 final class OSDBannerService {
     static let shared = OSDBannerService()
     private init() {}
 
-    /// Capsule geometry at rest, fitted to the native capsule on 26.5.1:
-    /// inset from the trailing screen edge, below the menu bar, corner
-    /// radius. macOS 27 moves the trailing inset in from 10 to 17.
-    /// Measured: see docs/osd-notes.md (Capsule geometry).
-    /// 27.2's is only bounded: its volume capsule, centred on the Sound item,
-    /// sat 9.5 from the edge, so 9.5 or less. Measured: see docs/osd-notes.md
-    /// (macOS 27.2 capsule shape and content).
+    /// Capsule geometry at rest, fitted to the native capsule on 26.5.1; macOS 27 moves the trailing inset
+    /// from 10 to 17, and 27.2's is only bounded (9.5 or less).
+    /// Measured: see docs/osd-notes.md (Capsule geometry, macOS 27.2 capsule shape and content).
     static var trailingInset: CGFloat { drawsSegmentedCapsule ? 9.5 : drawsMacOS27Capsule ? 17 : 10 }
     static let topInset: CGFloat = 10
-    /// 27.2's capsule is a full capsule, ends of half its height.
     static var cornerRadius: CGFloat { drawsSegmentedCapsule ? OSDBannerView.size.height / 2 : 20 }
-    /// The capsule's tone: one grey mixed to match the system HUD's line over
-    /// a flat backdrop; slightly lighter on macOS 27.
+    /// The capsule's tone: one grey fitted to the system HUD; lighter on macOS 27.
     /// Measured: see docs/osd-notes.md (Capsule tone).
     static var scrimColor: NSColor {
         drawsMacOS27Capsule ? NSColor(white: 0.386, alpha: 0.325)
                             : NSColor(white: 0.355, alpha: 0.343)
     }
-    /// How much of the backdrop's own colour the grey scrim leaves; saturated
-    /// back up to match the HUD, or a coloured window under the capsule reads
-    /// noticeably duller than behind the HUD.
+    /// Saturates the backdrop back up, or a coloured window under the scrim reads duller than behind the HUD.
     /// Measured: see docs/osd-notes.md (Backdrop saturation).
     static let backdropSaturation = 1.26 / (1 - 0.343)
 
-    /// Accessibility > Display > Reduce Transparency: darker scrim, lower
-    /// saturation, heavier blur, flat badge tones, all fitted to the system
-    /// HUD under that setting.
+    /// Reduce Transparency: values fitted to the system HUD under that setting.
     /// Measured: see docs/osd-notes.md (Reduce transparency).
     static let reducedScrimColor = NSColor(white: 0.135, alpha: 0.753)
     static let reducedSaturation = 1.65
-    /// Enough to leave the backdrop no detail at all, as the HUD's does.
     static let reducedBlurRadius: CGFloat = 20
     static func reducedBadgeDisc(dark: Bool) -> NSColor {
         NSColor(white: dark ? 0.078 : 0.949, alpha: 1)
@@ -56,40 +40,31 @@ final class OSDBannerService {
     static var reduceTransparency: Bool {
         NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
     }
-    /// How the backdrop is blurred to match the HUD's softening: sampled at
-    /// reduced resolution, radius chosen from a per-scale-band sweep (no
-    /// build reaches the true fit), heavier on macOS 27.
+    /// Backdrop blur: sampled at reduced resolution, heavier on macOS 27.
     /// Measured: see docs/osd-notes.md (Backdrop blur radius).
     static let backdropScale = 0.5
     static var backdropBlurRadius: Double { drawsMacOS27Capsule ? 2.0 : 1.0 }
     /// True from macOS 27 on, where the system redrew the capsule: softer
     /// backdrop, and a rim that follows the edge instead of a flat white ring.
     static let drawsMacOS27Capsule = SystemLook.isMacOS27OrLater
-    /// macOS 27.2's content and shape: one glyph, a bar of 16 segments, no
-    /// label and no close badge, in a taller full capsule.
+    /// macOS 27.2: one glyph, a 16-segment bar, no label or close badge, taller full capsule.
     static let drawsSegmentedCapsule = SystemLook.isMacOS27Point2OrLater
-    /// How long a level change on a banner already up takes to slide the fill.
-    /// Measured: see docs/osd-notes.md (macOS 27.2 timing).
+    /// Fill slide on a level change of a banner already up (docs/osd-notes.md, macOS 27.2 timing).
     static let segmentedFillSlide: TimeInterval = 0.13
-    /// One point, as on 26.
     static let rimWidth: CGFloat = 1.15
-    /// The rim: an additive white line (not blended) along the top and bottom
-    /// edge only, with a short inner glow, fitted to the system HUD.
+    /// Additive white line on the top and bottom edge only, with a short inner glow.
     /// Measured: see docs/osd-notes.md (Rim colour and glow).
     static let rimEdgeColor = NSColor(white: 1, alpha: 0.27)
     static let rimGlowColor = NSColor(white: 1, alpha: 0.15)
     static let rimGlowShare = 0.10
     static let rimEdgeShare = 0.06
-    /// How far and over how many points the edge bends the backdrop, fitted
-    /// to the HUD's own bend.
+    /// Edge bend of the backdrop, fitted to the HUD.
     /// Measured: see docs/osd-notes.md (Refraction amount and height).
     static let refractionAmount = -80.0
     static let refractionHeight = 20.0
     /// The window level OSDUIHelper and Control Center draw their capsule at.
     static let windowLevel = NSWindow.Level(rawValue: 2005)
-    /// Entry, hold and exit timings and curves, fitted frame by frame to the
-    /// system HUD; macOS 27 runs the same three stages slower. Change these
-    /// by measuring, not by taste.
+    /// Timings and curves fitted frame by frame to the system HUD; macOS 27 is slower. Change by measuring.
     /// Measured: see docs/osd-notes.md (Entry, hold and exit timings).
     static var visibleDuration: TimeInterval { drawsMacOS27Capsule ? 0.98 : 1.0 }
     static var fadeInDuration: TimeInterval { drawsMacOS27Capsule ? 0.68 : 0.55 }
@@ -104,30 +79,20 @@ final class OSDBannerService {
     static let hiddenLift: CGFloat = 5.5
 
     private var panels: [CGDirectDisplayID: OSDBannerPanel] = [:]
-    /// What Reduce transparency was when the panels above were built.
     private var builtReduced = OSDBannerService.reduceTransparency
 
-    /// Crisp's own menu bar item, handed over by AppDelegate once it exists.
-    /// The system hangs each HUD under the menu bar item that owns it, so the
-    /// banner hangs under Crisp's and the two stop landing on top of each
-    /// other. Weak: the item outlives the banner, and neither owns the other.
+    /// Crisp's menu bar item, set by AppDelegate; the banner hangs under it, as the system does.
     weak var statusItem: NSStatusItem?
 
-    /// Lights that menu bar item while the banner is up, the way the system
-    /// lights the Sound control while its own HUD is up. AppDelegate does the
-    /// lighting, because an open panel holds the same highlight.
+    /// Lights the item while the banner is up, as the system does for Sound (AppDelegate; an open panel
+    /// holds the same highlight).
     var setHighlight: ((Bool) -> Void)?
 
-    /// Takes a level the pointer set on a banner's track: the display, what it
-    /// was showing, and 0...1 of the scale that banner shows. AppDelegate
-    /// wires this to the same services the keys use.
     var onSlide: ((CGDirectDisplayID, OSDImage, Double) -> Void)?
 
     private var unlightWork: DispatchWorkItem?
 
-    /// Shows (or refreshes) the banner on `screen`. `level` is 0...100 as the
-    /// key paths pass it: for brightness a percentage of the display's extended
-    /// maximum, for volume the DDC volume itself.
+    /// `level` is 0...100: a percent of the extended maximum for brightness, the DDC value for volume.
     func show(level: Double, image: OSDImage, on screen: NSScreen) {
         guard let displayID = Self.displayID(of: screen) else { return }
         let panel = panel(for: displayID)
@@ -151,12 +116,8 @@ final class OSDBannerService {
             panel.model.image = image
             panel.model.level = newLevel
         }
-        // Re-wired on every show: the display is the panel's own, but what it
-        // is showing is not (brightness one press, volume the next).
         panel.model.slide = { [weak self] fraction in self?.onSlide?(displayID, image, fraction) }
         panel.model.dismiss = { [weak panel] in panel?.dismiss() }
-        // The frame is recomputed every time: a resolution change moves the
-        // screen edge, and the menu bar item moves on its own.
         panel.reveal(at: Self.frame(on: screen, centredOn: anchorMidX(on: screen)))
         light()
     }
@@ -183,9 +144,8 @@ final class OSDBannerService {
         return panel
     }
 
-    /// Centred on Crisp's menu bar item, under the menu bar (visibleFrame
-    /// excludes it), never closer than `trailingInset` to either side edge.
-    /// Falls back to the top right corner with no item to centre on.
+    /// Centred on Crisp's menu bar item below the menu bar (visibleFrame), within `trailingInset` of the
+    /// side edges; top right with no item.
     /// Measured: see docs/osd-notes.md (Capsule geometry).
     static func frame(on screen: NSScreen, centredOn midX: CGFloat?) -> NSRect {
         let width = OSDBannerView.size.width
@@ -196,7 +156,6 @@ final class OSDBannerService {
         } else if let midX {
             x = min(max(midX - width / 2, screen.frame.minX + trailingInset), corner)
         }
-        // The window is the capsule plus the overhang the close badge needs.
         return NSRect(x: x,
                       y: screen.visibleFrame.maxY - topInset - OSDBannerView.size.height,
                       width: width, height: OSDBannerView.size.height)
@@ -206,12 +165,9 @@ final class OSDBannerService {
     private static var fullScreenCache: [CGDirectDisplayID: (value: Bool, at: Date)] = [:]
     private static let fullScreenCacheLife: TimeInterval = 0.5
 
-    /// Whether `screen` is showing a full-screen space: the system then
-    /// centres its capsule on the midline instead of hanging under the menu
-    /// bar item, which moves off that screen. Only a window owned by an app
-    /// with a Dock tile counts, or a borderless overlay (e.g. Cua Driver)
-    /// misdetects as full screen. Cached briefly per display since the window
-    /// list is a window-server round trip.
+    /// Whether `screen` shows a full-screen space (the system then centres its capsule). Only an app with a
+    /// Dock tile counts, or a borderless overlay misdetects. Cached: the window list is a WindowServer
+    /// round trip.
     /// Measured: see docs/osd-notes.md (Full-screen detection).
     private static func showsFullScreenWindow(_ screen: NSScreen) -> Bool {
         guard let displayID = displayID(of: screen) else { return false }
@@ -236,10 +192,8 @@ final class OSDBannerService {
         return covered
     }
 
-    /// Where Crisp's menu bar item sits on `screen`, or nil with nothing to
-    /// hang under (also nil when the bar has no room for the item). The
-    /// offset from the right edge holds across screens; AppDelegate.
-    /// positionPanel mirrors it the same way.
+    /// Where Crisp's menu bar item sits on `screen`, or nil with nothing to hang under. The offset from the
+    /// right edge holds across screens (AppDelegate.positionPanel mirrors it).
     private func anchorMidX(on screen: NSScreen) -> CGFloat? {
         guard let window = statusItem?.button?.window,
               let itemScreen = window.screen,
@@ -247,17 +201,14 @@ final class OSDBannerService {
         return screen.frame.maxX - (itemScreen.frame.maxX - window.frame.midX)
     }
 
-    /// Lights the menu bar item while the banner holds, and dims it as the
-    /// banner starts to leave rather than once it is gone, matching the
-    /// system. One timer for every screen: a press anywhere pushes it out.
+    /// Lights the item while the banner holds and dims it as the banner starts to leave, as the system
+    /// does. One timer for all screens.
     /// Measured: see docs/osd-notes.md (Menu bar item light).
     private func light() {
         unlightWork?.cancel()
         setHighlight?(true)
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            // A banner the pointer is on holds itself up; the light follows,
-            // going out only with the hold after the leave.
             guard !self.panels.values.contains(where: { $0.model.hovering }) else { return }
             self.setHighlight?(false)
         }
@@ -265,8 +216,6 @@ final class OSDBannerService {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.visibleDuration, execute: work)
     }
 
-    /// Called by a panel when the pointer arrives or leaves, so the menu bar
-    /// item follows the banner it belongs to.
     func hoverChanged(_ hovering: Bool) {
         if hovering {
             unlightWork?.cancel()
@@ -276,9 +225,6 @@ final class OSDBannerService {
         }
     }
 
-    /// The close badge took the banner away, so the light goes with it instead
-    /// of sitting on for the rest of the hold. Another screen's banner may
-    /// still be up, and it keeps the light.
     func dismissed(_ panel: OSDBannerPanel) {
         guard !panels.values.contains(where: { $0 !== panel && $0.alphaValue > 0 && !$0.exiting })
         else { return }
@@ -294,10 +240,8 @@ final class OSDBannerService {
         }
     }
 
-    /// The layer the capsule blurs its backdrop with. No public blur draws
-    /// this gently, so CABackdropLayer is asked for by name (private, so any
-    /// step of the lookup may fail); without it the banner falls back to the
-    /// scrim alone, tone correct but with a sharp backdrop.
+    /// CABackdropLayer is looked up by name (private, so any step may fail). Without it the banner falls
+    /// back to the scrim alone: right tone, sharp backdrop.
     /// Measured: see docs/osd-notes.md (Backdrop layer).
     private static func makeBackdrop(frame: NSRect) -> CALayer? {
         guard let tone = makeToneFilters() else { return nil }
@@ -305,8 +249,6 @@ final class OSDBannerService {
         return makeBackdrop(frame: frame, blur: blur, tone: tone, refract: true)
     }
 
-    /// macOS 27's glass, see glassVariant. Nil where the variant is not
-    /// there to ask for, which keeps the hand-made capsule.
     private static func makeGlassView(frame: NSRect) -> NSGlassEffectView? {
         guard NSGlassEffectView.instancesRespond(to: NSSelectorFromString("set_variant:")) else { return nil }
         let glass = drawsSegmentedCapsule ? OSDCapsuleGlassView(frame: frame) : NSGlassEffectView(frame: frame)
@@ -323,9 +265,8 @@ final class OSDBannerService {
         else { return nil }
         let backdrop = backdropClass.init()
         backdrop.frame = frame
-        // Also private; each is set only where it exists. Without
-        // windowServerAware the sample goes stale when nothing on screen
-        // changes (see docs/osd-notes.md, Backdrop layer).
+        // Also private; each set only where it exists. Without windowServerAware the sample goes stale
+        // (docs/osd-notes.md, Backdrop layer).
         if backdrop.value(forKey: "scale") != nil {
             backdrop.setValue(backdropScale, forKey: "scale")
         }
@@ -335,8 +276,7 @@ final class OSDBannerService {
         var filters: [Any] = []
         if let blurFilter = makeFilter("gaussianBlur") {
             blurFilter.setValue(blur, forKey: "inputRadius")
-            // Or the blur pulls in the transparent outside of the capsule and
-            // thins its own edge.
+            // Or the blur pulls in the transparent outside and thins the edge.
             blurFilter.setValue(true, forKey: "inputNormalizeEdges")
             filters.append(blurFilter)
         }
@@ -348,17 +288,14 @@ final class OSDBannerService {
         return backdrop
     }
 
-    /// The close badge's own tone line: it samples the desktop like the
-    /// capsule and lays a line over it, fitted separately per appearance
-    /// since the system badge follows light/dark independently of the
-    /// capsule. Still not matched: the system occasionally swaps look near
-    /// the far end of an appearance, at no fixed threshold.
+    /// The badge's tone line: it samples the desktop like the capsule, fitted per appearance since the
+    /// badge follows light/dark independently.
+    /// Not matched near the far end of an appearance, where the system swaps look at no fixed threshold.
     /// Measured: see docs/osd-notes.md (Badge tone).
     private static func badgeTone(dark: Bool) -> (multiply: Double, add: Double) {
         dark ? (multiply: 0.636, add: 0.012) : (multiply: 0.562, add: 0.539)
     }
-    /// Heavier than the capsule's own blur.
-    /// Measured: see docs/osd-notes.md (Badge tone).
+    /// Heavier than the capsule's blur (docs/osd-notes.md, Badge tone).
     private static let badgeBlurRadius: CGFloat = 8
     private static func makeBadgeBackdrop(frame: NSRect, dark: Bool) -> CALayer? {
         guard let multiply = makeFilter("multiplyColor"),
@@ -370,9 +307,8 @@ final class OSDBannerService {
                             tone: [multiply, add], refract: false)
     }
 
-    /// The grey and the colour, as filters over the sampled backdrop. Order
-    /// matters: multiply (the grey) must run before saturate, or saturating a
-    /// strong colour first clips it past black in one channel.
+    /// Order matters: multiply before saturate, or saturating a strong colour first clips it past black in
+    /// one channel.
     private static func makeToneFilters() -> [NSObject]? {
         guard let multiply = makeFilter("multiplyColor"),
               let add = makeFilter("colorAdd"),
@@ -386,11 +322,9 @@ final class OSDBannerService {
         return [multiply, add, saturate]
     }
 
-    /// Every fallback below depends on this returning nil for a filter the
-    /// system lacks. The selector is checked first, since performing a
-    /// missing one crashes rather than degrading; the name is checked
-    /// against the system's own list, since filterWithName: returns a live
-    /// but inert object for any name at all.
+    /// Every fallback depends on this returning nil for a filter the system lacks. The selector is checked
+    /// first (performing a missing one crashes), then the name against the system's list (filterWithName:
+    /// returns an inert object for any name).
     private static func makeFilter(_ name: String) -> NSObject? {
         guard let filterClass = NSClassFromString("CAFilter") as? NSObject.Type,
               filterClass.responds(to: NSSelectorFromString("filterWithName:")),
@@ -400,8 +334,6 @@ final class OSDBannerService {
             .takeUnretainedValue() as? NSObject
     }
 
-    /// The filter names this system has, read once. Empty if the call is gone,
-    /// which makes every makeFilter above fail into its own fallback.
     private static let filterTypes: Set<String> = {
         guard let filterClass = NSClassFromString("CAFilter") as? NSObject.Type,
               filterClass.responds(to: NSSelectorFromString("filterTypes")),
@@ -411,12 +343,9 @@ final class OSDBannerService {
         return Set(names)
     }()
 
-    /// Bends the backdrop into the capsule's edge, the way real glass would;
-    /// on a patterned backdrop this is the last thing that tells the capsule
-    /// apart from the HUD. This is the system's own glass filter: it reads
-    /// its bend shape from a distance-field sublayer (a bare backdrop layer
-    /// draws no bend). Every class and key is private; any missing one leaves
-    /// the banner with the blurred backdrop and no bend.
+    /// Bends the backdrop into the capsule's edge; on a pattern it is the last thing that tells the capsule
+    /// from the HUD. The system's glass filter reads its bend shape from a distance-field sublayer.
+    /// Every class and key is private; if one is missing the banner keeps the blur and no bend.
     private static func makeRefraction(on backdrop: CALayer, frame: NSRect) -> NSObject? {
         guard let sdfClass = NSClassFromString("CASDFLayer") as? CALayer.Type,
               let elementClass = NSClassFromString("CASDFElementLayer") as? CALayer.Type,
@@ -431,16 +360,15 @@ final class OSDBannerService {
         element.frame = frame
         element.cornerRadius = cornerRadius
         element.cornerCurve = .continuous
-        // The element hangs off a plain layer, as it does in the system's own
-        // tree; hung directly off the shape layer it is not picked up.
+        // The element hangs off a plain layer as in the system's tree; directly off the shape layer it is
+        // not picked up.
         let holder = CALayer()
         holder.addSublayer(element)
         shape.addSublayer(holder)
         backdrop.addSublayer(shape)
         filter.setValue(shapeName, forKey: "inputSourceSublayerName")
-        // This filter's own blur is heavy by default; the gaussian above it
-        // is the one that is fitted (see docs/osd-notes.md, Refraction
-        // amount and height), so this one is off.
+        // This filter's own blur is heavy by default; the gaussian above is the fitted one
+        // (docs/osd-notes.md, Refraction amount and height), so this is off.
         filter.setValue(0.0, forKey: "inputBlurRadius")
         filter.setValue(1.0, forKey: "inputRefractionOpacity")
         filter.setValue(refractionAmount, forKey: "inputInnerRefractionAmount")
@@ -457,9 +385,8 @@ final class OSDBannerService {
         screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
     }
 
-    /// Every filter is baked in when a panel's layers are made, so panels are
-    /// dropped and rebuilt the first time a banner shows after Reduce
-    /// Transparency changes; nothing watches the setting while none is up.
+    /// Filters are baked in when the layers are made, so panels are rebuilt on the first banner after
+    /// Reduce Transparency changes.
     private func dropPanelsIfTransparencyChanged() {
         guard builtReduced != Self.reduceTransparency else { return }
         builtReduced = Self.reduceTransparency
@@ -477,25 +404,19 @@ final class OSDBannerService {
         }
     }
 
-    /// How far the window reaches past the capsule on every side, for the
-    /// close badge and its shadow.
+    /// Reach of the window past the capsule on every side, for the close badge and its shadow.
     /// Measured: see docs/osd-notes.md (Window margin and badge).
     static let windowMargin: CGFloat = 30
 
-    /// The window is the capsule with that margin around it.
     private static var windowSize: CGSize {
         CGSize(width: OSDBannerView.size.width + 2 * Self.windowMargin,
                height: OSDBannerView.size.height + 2 * Self.windowMargin)
     }
 
-    /// Where the capsule sits inside the window. Views placed here keep their
-    /// margins through the entry grow and the exit shrink, since they resize
-    /// with the window.
     private static func capsuleRect(in root: NSView) -> NSRect {
         root.bounds.insetBy(dx: Self.windowMargin, dy: Self.windowMargin)
     }
 
-    /// The close badge's frame, centred near the capsule's top left corner.
     /// Measured: see docs/osd-notes.md (Window margin and badge).
     private static func badgeRect(in root: NSView) -> NSRect {
         let capsule = capsuleRect(in: root)
@@ -511,15 +432,15 @@ final class OSDBannerService {
             backing: .buffered,
             defer: false
         )
-        // Set the level explicitly and never isFloatingPanel: that setter
-        // silently resets the level to floating (3), under the menu bar.
+        // Set the level explicitly, never isFloatingPanel: that setter resets it to floating (3), under the
+        // menu bar.
         p.level = Self.windowLevel
         p.hidesOnDeactivate = false
         p.isMovable = false
         p.isOpaque = false
         p.backgroundColor = .clear
-        // The masked capsule carries the shape: the edge profile matched the
-        // native capsule to within two pixels without a WindowServer shadow.
+        // The masked capsule carries the shape: its edge matched the native one within two pixels without a
+        // WindowServer shadow.
         p.hasShadow = false
         p.animationBehavior = .none
         p.isReleasedWhenClosed = false
@@ -530,9 +451,8 @@ final class OSDBannerService {
         let root = BannerRootView(frame: NSRect(origin: .zero, size: Self.windowSize))
         root.wantsLayer = true
 
-        // The capsule is what is behind the window, softened and toned down,
-        // inside a layer masked to the capsule shape. The content sits above
-        // it, so the label, glyphs and track keep their own tone.
+        // The capsule is the backdrop, softened and toned, in a layer masked to the capsule shape; the
+        // content above keeps its own tone.
         let clip = Self.drawsSegmentedCapsule ? OSDCapsuleClipView(frame: Self.capsuleRect(in: root))
                                               : NSView(frame: Self.capsuleRect(in: root))
         clip.wantsLayer = true
@@ -557,38 +477,29 @@ final class OSDBannerService {
         root.addSubview(glassView ?? clip)
 
         let hosting = NSHostingView(rootView: OSDBannerView(model: p.model))
-        // Colours are explicit everywhere except the held knob's glass, which
-        // needs the light appearance: dark glass over the capsule's own tone
-        // is invisible. Set here, not on the panel, since a panel appearance
-        // would also tint the grey.
+        // Colours are explicit except the held knob's glass, which needs the light appearance (dark glass
+        // over the capsule's tone is invisible).
+        // Set here, not on the panel: a panel appearance would also tint the grey.
         hosting.appearance = NSAppearance(named: .darkAqua)
-        // No intrinsic-size constraints: the content follows the window
-        // through the entry grow and the exit shrink.
         hosting.sizingOptions = []
         hosting.frame = Self.capsuleRect(in: root)
         hosting.autoresizingMask = [.width, .height]
         root.addSubview(hosting)
 
-        // Read here, not with SwiftUI's onHover: that wants a key window, and
-        // this panel is only key while the pointer is already on it. hitTest
-        // returns nil so clicks fall through to the track and the badge.
-        // Three points wider than the capsule, so the corner-hanging badge
-        // stays inside it.
+        // Read here, not with SwiftUI's onHover (it wants a key window; this panel is key only once the
+        // pointer is on it). hitTest returns nil so clicks reach the track and badge.
+        // Three points wider so the corner-hanging badge stays inside.
         let hover = BannerHoverView(frame: Self.capsuleRect(in: root).insetBy(dx: -3, dy: -3))
         hover.autoresizingMask = [.width, .height]
         hover.onHover = { [weak p] inside in p?.setHovering(inside) }
         root.addSubview(hover)
 
-        // The close badge is drawn here and not in SwiftUI: it samples the
-        // desktop the way the system's does, which no fill can, and it hangs
-        // over the capsule's corner (see Self.windowMargin).
-        // 27.2's HUD has no close badge.
+        // Drawn here, not in SwiftUI: it samples the desktop like the system's, which no fill can, and
+        // hangs over the capsule's corner (windowMargin). 27.2 has no badge.
         if !Self.drawsSegmentedCapsule {
             let badge = OSDBadgeView(frame: Self.badgeRect(in: root))
             badge.alphaValue = 0
             badge.onClick = { [weak p] in p?.dismiss() }
-            // Rebuilt rather than retuned when the appearance changes, since the
-            // filters are set when the layer is made and the badge is one layer.
             badge.retone = { [weak badge, weak p] dark in
                 guard let badge else { return }
                 p?.badgeBackdrop?.removeFromSuperlayer()
@@ -608,14 +519,9 @@ final class OSDBannerService {
             p.badge = badge
         }
 
-        // The rim: one point wide, drawn over the capsule and its content,
-        // white blended over on macOS 26.
+        // Rim, one point, over the capsule and content. macOS 27 redrew it (bright on straight edges, dark
+        // at the ends), so OSDBevelView draws it there; the flat white is the 26.5.1 fit.
         // Measured: see docs/osd-notes.md (Rim colour and glow).
-        //
-        // macOS 27 redrew that rim: it is bright along the straight top and
-        // bottom and dark down the two rounded ends, so OSDBevelView draws it
-        // instead there. The flat white below is the one fitted on 26.5.1 and
-        // stays for macOS 26.
         let bevel: NSView
         if Self.drawsMacOS27Capsule {
             bevel = OSDBevelView(frame: Self.capsuleRect(in: root))
@@ -628,18 +534,16 @@ final class OSDBannerService {
             bevel.layer?.borderColor = NSColor.white.withAlphaComponent(0.36).cgColor
         }
         bevel.autoresizingMask = [.width, .height]
-        // Under the content and the hover view: a plain NSView takes every
-        // click inside its bounds, and this one covers the whole capsule.
         root.addSubview(bevel, positioned: .below, relativeTo: hosting)
 
-        // The rim is not faded in with the content: the system's is there from
-        // the first frame. On the way out it goes with the glass.
+        // The rim is not faded with the content (the system's is there from frame one); on exit it goes
+        // with the glass.
         if let glassView, let content = hosting.layer,
            let rim = (bevel as? OSDBevelView)?.rings ?? bevel.layer {
             content.opacity = 0
             glassView.alphaValue = 0
-            // 27.2's glow comes in late with the ring, see docs/osd-notes.md
-            // (macOS 27.2 timing); up from the first frame it reads as opaque.
+            // 27.2's glow comes in late with the ring, else it reads opaque (docs/osd-notes.md, macOS 27.2
+            // timing).
             let glow = Self.drawsSegmentedCapsule ? (bevel as? OSDBevelView)?.inner : nil
             p.glass = OSDGlass(view: glassView, faded: [content], rims: [rim] + [glow].compactMap { $0 }, bevel: bevel)
         }
@@ -649,26 +553,19 @@ final class OSDBannerService {
     }
 }
 
-/// The system glass view, tuned to the HUD (see OSDBannerService.glassInputs),
-/// and the layers that fade with it. The panel ramps three of the inputs
-/// (the blur, the bend and the tint), see OSDBannerPanel.showGlass.
+/// The system glass view tuned to the HUD (glassInputs) plus the layers that fade with it.
 @available(macOS 26.0, *)
 @MainActor
 struct OSDGlass {
     let view: NSGlassEffectView
     let faded: [CALayer]
-    /// The rim's rings, which the entry ramps. Not the whole bevel view: its
-    /// glow stays up, see OSDBevelView.rings, except on 27.2 where the glow
-    /// is ramped too.
+    /// The rim's rings, ramped on entry; the glow stays up except on 27.2 (OSDBevelView.rings).
     let rims: [CALayer]
     let bevel: NSView
 
-    /// The layer carrying the view's glass filter, tuned as it is set. The
-    /// view rewrites its filter on every size change from SwiftUI's render
-    /// pass, after any layout hook, so a tuning applied from outside is lost
-    /// on alternating frames of the grow and shrink (the glass flashed); this
-    /// class tunes it at write time instead. Nil if the view has no such
-    /// filter.
+    /// The layer carrying the view's glass filter, tuned as it is set. The view rewrites its filter on
+    /// every size change, after any layout hook, so a tuning applied from outside is lost on alternate
+    /// frames (the glass flashed); this tunes at write time. Nil without the filter.
     func tunedBackdrop() -> CALayer? {
         view.layoutSubtreeIfNeeded()
         guard let layer = Self.backdrop(in: view.layer),
@@ -688,10 +585,7 @@ struct OSDGlass {
         return layer
     }
 
-    /// Takes each input from where it is to its value on its own curve. The
-    /// window server does not run a Core Animation animation on this view's
-    /// filter (it drew the settled glass from the first frame), so the inputs
-    /// are stepped here and the filter set again on each step.
+    /// Steps each input along its curve: the window server runs no Core Animation animation on this filter.
     func ramp(_ layer: CALayer, _ legs: [OSDGlassRamp.Leg]) {
         Self.ramps[ObjectIdentifier(layer)]?.stop()
         let ramp = OSDGlassRamp(layer: layer, legs: legs,
@@ -703,13 +597,9 @@ struct OSDGlass {
     private static var ramps: [ObjectIdentifier: OSDGlassRamp] = [:]
 
     static let filterName = "glassBackground"
-    /// Where the three ramped inputs are headed, kept on the layer. The ramps
-    /// draw the way there; this is what a filter set in the meantime starts at.
     fileprivate nonisolated static let targetsKey = "crispGlassTargets"
 
-    /// A subclass of the backdrop's class whose setFilters: passes on a tuned
-    /// copy of the glass filter. The filter is copied and not changed in
-    /// place, because a change in place never reaches the window server.
+    /// setFilters: passes on a tuned copy of the filter; a change in place never reaches the window server.
     private static func tunedClass(for base: AnyClass) -> AnyClass? {
         let name = "CrispTuned" + NSStringFromClass(base)
         if let existing = NSClassFromString(name) { return existing }
@@ -760,43 +650,33 @@ struct OSDGlass {
     }
 }
 
-/// The window is bigger than the capsule so the badge and its shadow have
-/// room (see windowMargin). This hands back everything outside the capsule,
-/// or the margin would swallow clicks on the menu bar and desktop around it.
+/// The window is bigger than the capsule (windowMargin): this hands back everything outside it, or the
+/// margin swallows clicks.
 @available(macOS 26.0, *)
 final class BannerRootView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
-        // The same three points the hover view takes, which is what holds the
-        // badge hanging over the capsule's corner.
         let live = bounds.insetBy(dx: OSDBannerService.windowMargin - 3,
                                   dy: OSDBannerService.windowMargin - 3)
         return live.contains(local) ? super.hitTest(point) : nil
     }
 }
 
-/// The close badge: a disc that samples the desktop through its own backdrop
-/// layer, with the system's xmark over it. AppKit and not SwiftUI, because a
-/// SwiftUI fill can only blend with the capsule under it, and the system's
-/// badge reads the desktop straight (see OSDBannerService.badgeTone).
+/// The close badge: a disc that samples the desktop through its own backdrop layer, with the system's
+/// xmark. AppKit, not SwiftUI: a SwiftUI fill only blends with the capsule under it, and the system's badge
+/// reads the desktop straight (see OSDBannerService.badgeTone).
 @available(macOS 26.0, *)
 final class OSDBadgeView: NSView {
-    /// Measured on the system HUD: 18 points across, its centre 6.5 points in
-    /// from the capsule's top left corner.
+    /// Measured on the system HUD: 18 points across, centre 6.5 points in from the capsule's top left corner.
     static let size: CGFloat = 18
     static let centreInset: CGFloat = 6.5
 
     var onClick: (() -> Void)?
-    /// The disc itself. It is a sublayer and not this view's own layer because
-    /// the shadow below has to fall outside it, and a layer that masks its
-    /// content to a circle masks its shadow away with it.
+    /// A sublayer, so the shadow can fall outside it (a circle mask would mask it away).
     private(set) var disc = CALayer()
-    /// Kept so its resolution can follow the screen, see below.
     private var shadowLayer = CAGradientLayer()
-    /// Kept so its ink can follow the appearance, see applyAppearance.
     private weak var glyph: NSImageView?
-    /// Rebuilds the disc's sample of the desktop for the appearance given.
-    /// Set by OSDBannerService, which owns the tone the sample is drawn with.
+    /// Rebuilds the disc's backdrop sample per appearance; set by OSDBannerService, which owns the tone.
     var retone: ((Bool) -> Void)? { didSet { applyAppearance() } }
 
     override init(frame: NSRect) {
@@ -813,10 +693,7 @@ final class OSDBadgeView: NSView {
         applyAppearance()
     }
 
-    /// A layer made by hand draws at one pixel a point whatever the screen is,
-    /// where AppKit gives a view's own layer the screen's scale. On a Retina
-    /// panel that left the shadow drawn at half resolution and scaled up, which
-    /// is what turned its ramp into steps.
+    /// Hand-made layers draw at 1x: on Retina the shadow was half resolution and its ramp stepped.
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         let scale = window?.backingScaleFactor ?? 2
@@ -831,9 +708,8 @@ final class OSDBadgeView: NSView {
         applyAppearance()
     }
 
-    /// The two looks the system badge has: a light disc with a dark cross, or
-    /// the mirror in dark, over the same backdrop. Ink and rim tone live
-    /// here; the disc's own tone is in OSDBannerService.badgeTone.
+    /// The badge's two looks (light disc with dark cross, and the mirror). Disc tone:
+    /// OSDBannerService.badgeTone.
     /// Measured: see docs/osd-notes.md (Badge tone).
     private func applyAppearance() {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -854,14 +730,11 @@ final class OSDBadgeView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// The shadow the badge sits on: a radial gradient masked to outside the
-    /// disc, since the disc itself is a backdrop sample and lets what's under
-    /// it through. Its alpha ring is fitted to the system badge's own drop
-    /// profile, which differs between light and dark.
+    /// The shadow: a radial gradient masked to outside the disc (the disc is a backdrop sample and lets
+    /// what is under it through), fitted to the system badge's drop profile, which differs in light and
+    /// dark.
     /// Measured: see docs/osd-notes.md (Badge shadow).
     private static let shadowReach: CGFloat = 36
-    /// Points out from the centre, as fractions of the reach. Inside 9 is the
-    /// disc, which the mask cuts.
     private static let shadowLocations: [CGFloat] = [
         0.25, 0.278, 0.333, 0.389, 0.472, 0.556, 0.667, 0.778, 0.861, 0.944, 1.0
     ]
@@ -894,9 +767,7 @@ final class OSDBadgeView: NSView {
         return shadow
     }
 
-    /// The glyph's weight is fitted so its ink covers as much of the disc as
-    /// the system's own glyph does; lighter weights read as too thin. Colour
-    /// follows the appearance, see applyAppearance.
+    /// Weight fitted so the ink covers as much of the disc as the system's glyph.
     /// Measured: see docs/osd-notes.md (Badge glyph).
     func addGlyph() {
         let config = NSImage.SymbolConfiguration(pointSize: 9.5, weight: .bold)
@@ -905,10 +776,8 @@ final class OSDBadgeView: NSView {
         let view = NSImageView(image: image)
         view.contentTintColor = Self.inkColour(
             dark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
-        // Centred on the X's own crossing point, not the image's bounding
-        // box: SF Symbols carry their own bearings, so a hand-measured nudge
-        // would not survive a size or screen change. This reads the ink's
-        // actual position from the rendered image instead.
+        // Centred on the X's own crossing point, not the image's bounding box: SF Symbols carry their own
+        // bearings, so a hand-measured nudge would not survive a size change.
         let ink = Self.inkOffset(of: image)
         view.frame = bounds.offsetBy(dx: -ink.x, dy: -ink.y)
         view.imageScaling = .scaleNone
@@ -917,8 +786,7 @@ final class OSDBadgeView: NSView {
         glyph = view
     }
 
-    /// Where a symbol's ink sits in its own image, in points from the image's
-    /// centre. Read off the image itself, so it follows the point size.
+    /// Ink position in the image, in points from the centre.
     private static func inkOffset(of image: NSImage) -> CGPoint {
         guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
               rep.pixelsWide > 0, rep.pixelsHigh > 0 else { return .zero }
@@ -934,11 +802,9 @@ final class OSDBadgeView: NSView {
         let scaleY = image.size.height / CGFloat(rep.pixelsHigh)
         let midX = CGFloat(minX + maxX + 1) / 2 * scaleX
         let midY = CGFloat(minY + maxY + 1) / 2 * scaleY
-        // The bitmap's rows run down and the view's y runs up.
         return CGPoint(x: midX - image.size.width / 2, y: image.size.height / 2 - midY)
     }
 
-    /// Round, and only while the badge is there to be clicked.
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard alphaValue > 0.5 else { return nil }
         let local = convert(point, from: superview)
@@ -949,7 +815,6 @@ final class OSDBadgeView: NSView {
     override func mouseDown(with event: NSEvent) { onClick?() }
 }
 
-/// Steps the glass filter's ramped inputs, see OSDGlass.ramp.
 @available(macOS 26.0, *)
 @MainActor
 final class OSDGlassRamp: NSObject {
@@ -1013,8 +878,7 @@ final class OSDGlassRamp: NSObject {
 }
 
 extension CAMediaTimingFunction {
-    /// The curve's output at an input time, 0...1. Nothing public evaluates a
-    /// timing function; this is the method Core Animation itself uses.
+    /// The timing curve's output at a time, 0...1 (Core Animation's own method).
     func solve(_ time: Double) -> Double {
         let selector = NSSelectorFromString("_solveForInput:")
         guard responds(to: selector) else { return time }

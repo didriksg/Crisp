@@ -2,11 +2,8 @@ import AppKit
 import Carbon.HIToolbox
 import os.log
 
-/// Registers all of Crisp's global shortcuts via Carbon RegisterEventHotKey and dispatches presses to their actions (issue #61).
-///
-/// Uses Carbon RegisterEventHotKey, which works in an LSUIElement app with no
-/// Accessibility permission (unlike the CGEventTap the brightness keys need) and
-/// fires regardless of which app has focus.
+/// Registers Crisp's global shortcuts via Carbon RegisterEventHotKey (#61). It needs no Accessibility
+/// permission (unlike the CGEventTap the brightness keys use) and fires whatever app has focus.
 @MainActor
 final class HotkeyService {
     static let shared = HotkeyService()
@@ -14,7 +11,6 @@ final class HotkeyService {
 
     private static let log = Logger(subsystem: "com.crisp.app", category: "hotkey")
 
-    /// What a registered hotkey triggers.
     private enum Target {
         case preset(UUID)
         case hidpiToggle
@@ -24,29 +20,22 @@ final class HotkeyService {
         case muteVolume
     }
 
-    /// An action that may repeat while its hotkey is held down.
     private typealias RepeatAction = @MainActor @Sendable () -> Void
 
     private var handlerRef: EventHandlerRef?
     private var registrations: [UInt32: (ref: EventHotKeyRef, target: Target)] = [:]
-    /// Monotonic id source for EventHotKeyID.id; presses look the id up in
-    /// `registrations`, so stale ids from a previous sync simply miss.
     private var nextID: UInt32 = 1
-    /// While nonzero, syncRegistrations() registers nothing, so a recorder
-    /// can capture any combo. A count, not a Bool: two recorder rows can
-    /// briefly overlap, and a Bool would re-arm while one still records.
+    /// While nonzero, syncRegistrations() registers nothing, so a recorder can capture any combo. A count:
+    /// two recorder rows can overlap, and a Bool would re-arm while one still records.
     private var suspensions = 0
 
-    /// Ignore further presses while the built-in display is changing connection state.
     private var builtinToggleRunning = false
 
-    /// Held-down repeat for the brightness and volume shortcuts. Carbon hotkeys
-    /// fire once per press and never repeat, where the keys step for as long as
-    /// they are held, so the repeat is ours to run: kEventHotKeyReleased stops it.
+    /// Held-down repeat for brightness and volume shortcuts: Carbon hotkeys fire once per press, so the
+    /// repeat is ours; kEventHotKeyReleased stops it.
     private var repeatTimer: Timer?
-    /// Stops the repeat even if a release never arrives (another app taking the
-    /// combo, the modifier going up first). Well past a full sweep of the sixteen
-    /// stops at any system repeat rate.
+    /// Stops the repeat if a release never arrives (another app takes the combo, the modifier goes up
+    /// first); well past a full sweep of sixteen stops.
     private static let repeatCeiling: TimeInterval = 5.0
 
     func beginSuspension() {
@@ -59,10 +48,8 @@ final class HotkeyService {
         syncRegistrations()
     }
 
-    /// Rebuilds every registration from current state: one hotkey per preset
-    /// with a shortcut, plus the static display toggles, brightness, volume and mute
-    /// actions. Idempotent; called from launch, PresetService.savePresets(), and
-    /// the recorder.
+    /// Rebuilds every registration from current state. Idempotent; called from launch,
+    /// PresetService.savePresets() and the recorder.
     func syncRegistrations() {
         for reg in registrations.values { UnregisterEventHotKey(reg.ref) }
         registrations = [:]
@@ -113,9 +100,8 @@ final class HotkeyService {
         }
     }
 
-    /// One process-wide handler; events carry the EventHotKeyID that fired. Both
-    /// kinds are watched: a press runs the action, a release ends a held brightness
-    /// or volume repeat.
+    /// One process-wide handler; events carry the EventHotKeyID. A press runs the action, a release ends a
+    /// held repeat.
     private func installHandlerIfNeeded() {
         guard handlerRef == nil else { return }
         var eventTypes = [
@@ -149,7 +135,6 @@ final class HotkeyService {
         Self.log.info("hotkey press: id \(id), known=\(self.registrations[id] != nil)")
         switch registrations[id]?.target {
         case .preset(let presetID):
-            // Same guards as tapping the preset row: no-op while one applies.
             guard let preset = PresetService.shared.presets.first(where: { $0.id == presetID }),
                   !PresetService.shared.isApplying
             else { return }
@@ -171,9 +156,8 @@ final class HotkeyService {
         }
     }
 
-    /// A hotkey came back up. Only the brightness and volume shortcuts repeat, so
-    /// only they have something to stop; a preset shortcut released while one is
-    /// held must not cut that repeat short.
+    /// Only brightness and volume shortcuts repeat; a preset shortcut released while one is held must not
+    /// cut it short.
     private func releaseHeld(id: UInt32) {
         switch registrations[id]?.target {
         case .brightness, .volume: stopRepeat()
@@ -181,18 +165,15 @@ final class HotkeyService {
         }
     }
 
-    /// Keeps stepping while the shortcut is held, after the system's own repeat
-    /// delay and at the system's own rate, so it feels like a held brightness or
-    /// volume key.
+    /// Steps while the shortcut is held, after the system's repeat delay and at its rate, like a held
+    /// brightness key.
     private func startRepeat(_ action: @escaping RepeatAction) {
         stopRepeat()
         let deadline = Date().addingTimeInterval(Self.repeatCeiling)
         let timer = Timer(fire: Date().addingTimeInterval(NSEvent.keyRepeatDelay),
                           interval: NSEvent.keyRepeatInterval,
                           repeats: true) { timer in
-            // The timer stays out of the main-actor block below, as in the key service.
             guard Date() < deadline else { timer.invalidate(); return }
-            // Added to the main run loop below, so it fires on the main actor.
             MainActor.assumeIsolated { action() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -206,8 +187,8 @@ final class HotkeyService {
 
     // MARK: - Action
 
-    /// Uses the connection service's queue and last-screen guard, including its saved
-    /// record when the built-in display has disappeared from the live display list.
+    /// Uses the connection service's queue and last-screen guard, and its saved record when the built-in
+    /// has left the live list.
     private func toggleBuiltinDisplay() {
         guard !builtinToggleRunning else { return }
         builtinToggleRunning = true
@@ -223,9 +204,8 @@ final class HotkeyService {
         }
     }
 
-    /// Flips the display under the pointer between the HiDPI and low-resolution
-    /// variant of its current size: an instant mode switch, same as picking
-    /// the twin row in the Resolution list.
+    /// Flips the display under the pointer between the HiDPI and 1x variant of its current size, like the
+    /// twin row in the Resolution list.
     func toggleHiDPIUnderCursor() {
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }),
@@ -256,9 +236,8 @@ final class HotkeyService {
         }
     }
 
-    /// Same logical size, opposite scaling; keeps the current refresh rate when the
-    /// twin offers it (tolerant match, CG reports fractional rates), else the
-    /// highest-refresh twin.
+    /// Same logical size, opposite scaling; keeps the refresh rate when the twin offers it (tolerant match,
+    /// CG reports fractional rates), else the highest-refresh twin.
     static func hiDPITwin(of current: DisplayMode, in modes: [DisplayMode]) -> DisplayMode? {
         let twins = modes.filter {
             $0.width == current.width && $0.height == current.height && $0.isHiDPI != current.isHiDPI

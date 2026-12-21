@@ -1,10 +1,9 @@
 import Foundation
 
-/// Shared utilities for wrapping blocking CoreGraphics calls.
 enum CGHelpers {
 
-    /// Runs a blocking operation with a timeout, returning `fallback` if it doesn't finish
-    /// in time. For CoreGraphics / WindowServer IPC calls that can hang indefinitely.
+    /// Runs a blocking call with a timeout, returning `fallback`; for CoreGraphics/WindowServer IPC that
+    /// can hang.
     static func runWithTimeout<T: Sendable>(
         seconds: Double,
         fallback: T,
@@ -31,7 +30,6 @@ private final class ResumeOnce: @unchecked Sendable {
     private let lock = NSLock()
     private var resumed = false
 
-    /// True for the first caller only. The loser leaves the continuation alone.
     func claim() -> Bool {
         lock.lock()
         defer { lock.unlock() }

@@ -14,18 +14,15 @@ final class HiDPIService: @unchecked Sendable {
 
     // MARK: - Public API
 
-    /// Checks whether HiDPI is enabled for the given display via plist override only.
     func isHiDPIEnabled(vendor: UInt32, product: UInt32) -> Bool {
         let plistURL = overridePlistURL(vendor: vendor, product: product)
         return FileManager.default.fileExists(atPath: plistURL.path)
     }
 
-    /// Legacy single-path disable (plist only).
     func disableHiDPI(vendor: UInt32, product: UInt32) async -> String? {
         await disableHiDPIPlist(vendor: vendor, product: product)
     }
 
-    /// Refreshes availableModes on the given DisplayInfo after enabling HiDPI.
     func refreshModes(for display: DisplayInfo) {
         refreshTask?.cancel()
         let physicalID = display.displayID
@@ -45,8 +42,8 @@ final class HiDPIService: @unchecked Sendable {
 
     // MARK: - Smooth Scaling
 
-    /// False on chips that never render a HiDPI backing larger than the panel (#174).
-    /// See docs/display-notes.md (HiDPIService).
+    /// False on chips that never render a HiDPI backing larger than the panel (#174); see
+    /// docs/display-notes.md (HiDPIService).
     static let smoothScalingSupported: Bool = {
         var size = 0
         guard sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0) == 0, size > 0 else { return true }
@@ -55,9 +52,8 @@ final class HiDPIService: @unchecked Sendable {
         return !(String(bytes: buf.prefix { $0 != 0 }, encoding: .utf8)?.hasPrefix("Apple A") ?? false)
     }()
 
-    /// Injects the dense HiDPI ladder into the override plist and re-probes; skips the
-    /// privileged write (and its admin prompt) when the plist already matches.
-    /// See docs/display-notes.md (HiDPIService).
+    /// Injects the dense HiDPI ladder into the override plist and re-probes; skips the privileged write
+    /// when the plist already matches. See docs/display-notes.md (HiDPIService).
     func enableSmoothScaling(vendor: UInt32, product: UInt32,
                              nativeWidth: Int, nativeHeight: Int) async -> String? {
         let target = generateSmoothScaledModes(nativeWidth: nativeWidth, nativeHeight: nativeHeight)
@@ -69,9 +65,8 @@ final class HiDPIService: @unchecked Sendable {
         return await writeScaledModesPlist(vendor: vendor, product: product, scaledModes: target)
     }
 
-    /// True when enabling smooth scaling would need a privileged write (admin prompt),
-    /// i.e. the on-disk override plist doesn't already carry the dense modes. Lets the UI
-    /// show the "asks for administrator password" hint only when it's actually true.
+    /// True when enabling would need a privileged write (the plist lacks the dense modes), so the UI shows
+    /// the admin password hint only when it is true.
     func smoothScalingWouldPrompt(vendor: UInt32, product: UInt32,
                                   nativeWidth: Int, nativeHeight: Int) -> Bool {
         !overridePlistMatches(vendor: vendor, product: product,
@@ -81,8 +76,8 @@ final class HiDPIService: @unchecked Sendable {
 
     // MARK: - Plist Override
 
-    /// Writes the override plist with the given scale-resolutions entries via admin auth,
-    /// then re-probes so macOS re-enumerates modes. Shared by normal HiDPI and smooth scaling.
+    /// Writes the override plist via admin auth, then re-probes so macOS re-enumerates modes; shared by
+    /// HiDPI and smooth scaling.
     private func writeScaledModesPlist(vendor: UInt32, product: UInt32, scaledModes: [Data]) async -> String? {
         let command: String
         do {
@@ -114,14 +109,12 @@ final class HiDPIService: @unchecked Sendable {
     /// Runs every privileged script, one at a time. See docs/best-practice/privileged-commands.md.
     private static let scriptQueue = DispatchQueue(label: "com.crisp.app.privileged-command")
 
-    /// Executes a shell command with administrator privileges via AppleScript.
-    /// Returns nil on success, or an error message on failure. The script runs on
-    /// scriptQueue, not the main thread: it waits for the user to answer the password
-    /// dialog, which can take minutes, and the brightness key tap and the wake chain
-    /// run on the main thread.
+    /// Runs a shell command with administrator privileges via AppleScript; nil on success, else the error.
+    /// It runs on scriptQueue: it waits for the password dialog (minutes), and the key tap and wake chain
+    /// run on main.
     func executePrivilegedCommand(_ command: String) async -> String? {
-        // The auth dialog steals key focus and would trip the panel's auto-dismiss;
-        // suppress it, and keep suppression alive briefly after the dialog closes.
+        // The auth dialog steals key focus and would trip the panel's auto-dismiss; suppress it, and keep
+        // suppressing briefly after it closes.
         PanelOpenGuard.suppressAutoDismiss = true
         let generation = PanelOpenGuard.suppressGeneration
         defer {
@@ -209,9 +202,8 @@ final class HiDPIService: @unchecked Sendable {
             .appendingPathComponent(String(format: "DisplayProductID-%x", product))
     }
 
-    /// True when the on-disk override plist's scale-resolutions already equals `scaledModes`
-    /// (order-independent). Lets callers skip the privileged rewrite, and its admin prompt,
-    /// when nothing would change. Reading /Library/Displays needs no privileges.
+    /// True when the on-disk override plist's scale-resolutions equals `scaledModes` (order-independent),
+    /// so callers can skip the privileged rewrite. Reading /Library/Displays needs no privileges.
     private func overridePlistMatches(vendor: UInt32, product: UInt32, scaledModes: [Data]) -> Bool {
         let url = overridePlistURL(vendor: vendor, product: product)
         guard let data = try? Data(contentsOf: url),
@@ -222,17 +214,17 @@ final class HiDPIService: @unchecked Sendable {
         return Set(existing) == Set(scaledModes)
     }
 
-    /// Dense HiDPI "looks like" ladder for smooth scaling, opt-in per display since it
-    /// floods the System Settings resolution list. See docs/display-notes.md (HiDPIService).
+    /// Dense HiDPI ladder for smooth scaling, opt-in per display since it floods System Settings'
+    /// resolution list. See docs/display-notes.md (HiDPIService).
     func generateSmoothScaledModes(nativeWidth: Int, nativeHeight: Int,
                                    minScale: Double = 0.5) -> [Data] {
         smoothScaledLogicalSizes(nativeWidth: nativeWidth, nativeHeight: nativeHeight, minScale: minScale)
             .map { encodeScaledMode(backingW: $0.width * 2, backingH: $0.height * 2) }
     }
 
-    /// Logical (point) sizes smooth scaling injects: native width stepped down by 16 points
-    /// (BetterDisplay's grid) with height held to the panel's aspect, down to `minScale`×native.
-    /// Exposed so the UI can tell whether these have enumerated yet (only after a reconnect).
+    /// Logical sizes smooth scaling injects: native width stepped down by 16 points (BetterDisplay's grid),
+    /// height held to the panel's aspect, down to `minScale`×native. Exposed so the UI can tell whether
+    /// they enumerated yet (only after a reconnect).
     func smoothScaledLogicalSizes(nativeWidth: Int, nativeHeight: Int,
                                   minScale: Double = 0.5) -> [(width: Int, height: Int)] {
         let minW = Int((Double(nativeWidth) * minScale).rounded())
@@ -246,8 +238,7 @@ final class HiDPIService: @unchecked Sendable {
         return stops  // native first, then descending: distinct widths, no dedup needed
     }
 
-    /// Encodes a backing (pixel) resolution as the 8-byte big-endian entry the
-    /// `scale-resolutions` override plist expects: [backingW big-endian][backingH big-endian].
+    /// Backing resolution as the 8-byte big-endian pair `scale-resolutions` expects.
     private func encodeScaledMode(backingW: Int, backingH: Int) -> Data {
         var bytes = [UInt8](repeating: 0, count: 8)
         bytes[0] = UInt8((backingW >> 24) & 0xFF)

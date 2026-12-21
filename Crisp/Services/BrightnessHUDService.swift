@@ -3,8 +3,7 @@ import CoreGraphics
 
 // MARK: - OSDUIHelper Protocol (Private API)
 
-/// Glyph vocabulary shared by both OSD paths: the raw values are what
-/// OSDUIHelper expects, and OSDBannerView picks its symbols from the cases.
+/// Glyph vocabulary shared by both OSD paths; the raw values are what OSDUIHelper expects.
 @objc enum OSDImage: CLong {
     case brightness = 1
     case volume = 3
@@ -12,8 +11,7 @@ import CoreGraphics
     case eject = 6
 }
 
-/// XPC protocol matching OSDUIHelper's interface.
-/// This version (with filledChiclets/totalChiclets) shows the brightness level bar.
+/// XPC protocol matching OSDUIHelper; this version (filledChiclets/totalChiclets) shows the level bar.
 @objc protocol OSDUIHelperProtocol {
     func showImage(
         _ img: OSDImage,
@@ -28,22 +26,17 @@ import CoreGraphics
 
 // MARK: - BrightnessHUDService
 
-/// Shows the brightness / volume OSD for a display: Crisp's own banner on
-/// macOS 26 (OSDBannerService), the native OSDUIHelper bezel before that.
-///
-/// The XPC path is what MonitorControl and BetterDisplay used for the same purpose.
+/// Shows the brightness/volume OSD: Crisp's own banner on macOS 26 (OSDBannerService), the OSDUIHelper
+/// bezel before (the XPC path MonitorControl and BetterDisplay use).
 @MainActor
 final class BrightnessHUDService: @unchecked Sendable {
     static let shared = BrightnessHUDService()
     private init() {}
 
-    /// Held while Crisp's own panel is open. The panel carries the same value
-    /// on its own slider, and a second one over it is noise, so the OSD stays
-    /// away until the panel closes. AppDelegate sets this.
+    /// Held while Crisp's own panel is open (it has its own slider). AppDelegate sets it.
     var suppressed = false {
         didSet {
-            // A banner already up when the panel opens floats over it, and the
-            // pointer landing on it takes key away from the panel.
+            // A banner already up floats over the panel, and the pointer on it takes key from the panel.
             guard suppressed, suppressed != oldValue else { return }
             if #available(macOS 26.0, *) { OSDBannerService.shared.hideVisible() }
         }
@@ -51,10 +44,6 @@ final class BrightnessHUDService: @unchecked Sendable {
 
     // MARK: - Public API
 
-    /// Shows the brightness OSD on the specified display.
-    /// - Parameters:
-    ///   - brightness: Brightness level 0–100
-    ///   - screen: The NSScreen on which the OSD should appear
     func show(brightness: Double, on screen: NSScreen) {
         show(level: brightness, image: .brightness, on: screen)
     }
@@ -68,13 +57,10 @@ final class BrightnessHUDService: @unchecked Sendable {
         }
     }
 
-    /// Shows the OSD with the given glyph (brightness, volume,
-    /// mute) and a 0–100 level bar on the specified display.
     func show(level: Double, image: OSDImage, on screen: NSScreen) {
         guard !suppressed else { return }
-        // macOS 26 draws the pre-Tahoe bottom-centre bezel for OSDUIHelper
-        // callers while its own HUD is a capsule under the menu bar, so Crisp
-        // draws that capsule itself there (#76). macOS 14 and 15 keep the helper.
+        // macOS 26 draws the pre-Tahoe bezel for OSDUIHelper callers while its own HUD is a capsule under
+        // the menu bar, so Crisp draws the capsule (#76); 14 and 15 keep the helper.
         if #available(macOS 26.0, *) {
             OSDBannerService.shared.show(level: level, image: image, on: screen)
             return
@@ -83,9 +69,8 @@ final class BrightnessHUDService: @unchecked Sendable {
             return
         }
 
-        // The bezel fills in proportion to filled/total rather than in whole chiclets
-        // (measured on 14.8.7 and 15.7.7), so four units per chiclet put the fill edge
-        // on the quarter steps Option+Shift moves in. It still draws sixteen segments.
+        // The bezel fills in proportion to filled/total (measured on 14.8.7 and 15.7.7), so four units per
+        // chiclet put the edge on the Option+Shift quarter steps; it still draws sixteen segments.
         let totalChiclets: CUnsignedInt = 64
         let filledChiclets = CUnsignedInt((level / 100.0 * Double(totalChiclets)).rounded())
 
@@ -110,7 +95,6 @@ final class BrightnessHUDService: @unchecked Sendable {
             locked: false
         )
 
-        // Invalidate after a short delay to allow the XPC message to be delivered
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             conn.invalidate()
         }

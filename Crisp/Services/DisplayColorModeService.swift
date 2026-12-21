@@ -95,7 +95,6 @@ final class DisplayColorModeService {
         }
     }
 
-    /// Resolve a saved format by attributes, only at its recorded timing.
     func restoreSavedModeIfNeeded(for display: DisplayInfo) async -> Bool {
         guard !display.isBuiltin, let saved = preferredMode(for: display.displayUUID),
               !applyingUUIDs.contains(display.displayUUID),

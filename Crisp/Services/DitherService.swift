@@ -3,17 +3,15 @@ import Foundation
 import IOKit
 import os
 
-/// GPU dithering per display on Apple Silicon (#381): the `enableDither` property on the
-/// display's `IOMobileFramebufferAP` entry, which a non-root app may set. macOS turns it
-/// back on at restart, reconnect and sometimes wake, so Crisp writes the user's choice
-/// again then. Setting one entry leaves the others alone (measured 2026-12-20 on macOS 27.3).
-/// Intel Macs have no such entry, so the row never shows there.
+/// GPU dithering per display on Apple Silicon (#381): the `enableDither` property on the display's
+/// `IOMobileFramebufferAP` entry, settable by a non-root app. macOS turns it back on at restart, reconnect
+/// and sometimes wake, so Crisp rewrites the choice. Setting one entry leaves the others alone (measured
+/// 2026-12-20 on macOS 27.3). Intel has no such entry.
 @MainActor
 final class DitherService {
     static let shared = DitherService()
     private static let log = Logger(subsystem: "com.crisp.app", category: "display")
 
-    /// UUIDs of the displays the user turned dithering off for. Absent means macOS decides.
     private static let offKey = "crisp.ditherOffUUIDs"
     private static let property = "enableDither" as CFString
 
@@ -22,8 +20,7 @@ final class DitherService {
         set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: Self.offKey) }
     }
 
-    /// The user's choice for the display (Crisp writes it again whenever macOS resets it),
-    /// or nil when the display has no dithering entry (Intel, DisplayLink).
+    /// The user's choice, or nil when the display has no dithering entry (Intel, DisplayLink).
     func isOn(for display: DisplayInfo) -> Bool? {
         guard let entry = entry(for: display.displayID) else { return nil }
         IOObjectRelease(entry)
@@ -35,8 +32,8 @@ final class DitherService {
         write(on, displayID: display.displayID)
     }
 
-    /// Writes "off" again for every display the user turned it off for. Called at launch,
-    /// after a display is added (a second later, when its entry has its attributes) and at wake.
+    /// Writes "off" again for each display the user turned it off for: at launch, after a display is added
+    /// (a second later, when its entry has its attributes) and at wake.
     func reapply(after delay: TimeInterval = 0) {
         let off = offUUIDs
         guard !off.isEmpty else { return }
