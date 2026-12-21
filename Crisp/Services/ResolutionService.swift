@@ -175,9 +175,10 @@ final class ResolutionService: @unchecked Sendable {
     /// docs/display-notes.md). The call blocks 0.4 to 1.9 s, so it runs off the main thread.
     func setRotation(_ rotation: DisplayRotation, on displayID: CGDirectDisplayID) async -> Bool {
         let degrees = Int32(rotation.rawValue)
-        let err = await Task.detached(priority: .userInitiated) {
+        // Bounded like the mode sets: a WindowServer call that never returns must not hold the caller.
+        let err = await CGHelpers.runWithTimeout(seconds: 10, fallback: CGError.failure) {
             SLSSetDisplayRotation(displayID, degrees)
-        }.value
+        }
         Self.log.notice("display \(displayID, privacy: .public) rotation set to \(degrees, privacy: .public) degrees: \(err == .success ? "ok" : "failed \(err.rawValue)", privacy: .public)")
         return err == .success
     }

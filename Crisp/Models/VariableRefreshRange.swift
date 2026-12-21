@@ -18,9 +18,9 @@ enum VariableRefreshRange {
                                            &iterator) == KERN_SUCCESS else { return nil }
         defer { IOObjectRelease(iterator) }
 
-        var service = IOIteratorNext(iterator)
-        while service != 0 {
-            defer { service = IOIteratorNext(iterator) }
+        // Next in the loop head, not in a defer: a defer also runs on the return below and fetched one more
+        // service that nothing released.
+        while case let service = IOIteratorNext(iterator), service != 0 {
             defer { IOObjectRelease(service) }
             guard let edid = IORegistryEntryCreateCFProperty(service, "EDID UUID" as CFString,
                                                              kCFAllocatorDefault, 0)?

@@ -19,7 +19,8 @@ final class DisplayModeController: ObservableObject {
     @Published var smoothBusy: Bool = false
     @Published var smoothOn: Bool = false
     @Published var smoothWouldPrompt: Bool = true
-    private var isSwitching: Bool = false
+    /// Per display, not per controller: the panel and Advanced Settings each have a controller for it.
+    private static var switching: Set<CGDirectDisplayID> = []
     private var cachedGroups: [ResolutionGroup]?
     private var cachedSliderModes: [DisplayMode]?
     /// Panel's adaptive-sync floor (48 on a 48-180Hz panel), for the Variable row label.
@@ -186,9 +187,8 @@ final class DisplayModeController: ObservableObject {
     func switchTo(_ mode: DisplayMode, done: @escaping () -> Void) {
         // Serialize resolution row, refresh row and slider: concurrent display-config transactions race in
         // WindowServer.
-        guard !isSwitching else { done(); return }
-        isSwitching = true
         let displayID = display.displayID
+        guard Self.switching.insert(displayID).inserted else { done(); return }
         Task { @MainActor in
             var success: Bool
             if mode.id < 0 {
@@ -227,7 +227,7 @@ final class DisplayModeController: ObservableObject {
                 }
             }
             done()
-            isSwitching = false
+            Self.switching.remove(displayID)
         }
     }
 
