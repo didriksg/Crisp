@@ -6,10 +6,8 @@ import IOKit
 import AppKit
 import os.log
 
-/// DDC/CI speaker volume (VCP 0x62) for external monitors (issue #23):
-/// support probing, a coalesced writer, mute, and default-audio-output
-/// matching for the volume keys. Mute is modeled as "volume 0 + remembered
-/// previous level", which works on every monitor that answers 0x62.
+/// DDC/CI speaker volume (VCP 0x62) for externals (#23): probing, a coalesced writer, mute, and
+/// default-audio-output matching for the volume keys. Mute is volume 0 plus the remembered level.
 /// ponytail: real VCP 0x8D mute is the upgrade if monitors misbehave on 0.
 @MainActor
 final class VolumeService: ObservableObject {
@@ -18,15 +16,12 @@ final class VolumeService: ObservableObject {
 
     private static let log = Logger(subsystem: "com.crisp.app", category: "volume")
 
-    /// DDC max volume per display (usually 100), from the probe read through
-    /// DDCVolumeMax.
+    /// Max volume per display (usually 100), from the probe read through DDCVolumeMax.
     private var ddcMax: [CGDirectDisplayID: UInt16] = [:]
-    /// Volume to restore on unmute, captured when toggleMute drops to zero.
     private var preMuteVolume: [CGDirectDisplayID: Double] = [:]
 
-    /// UUIDs of displays that have ever answered a 0x62 read. VCP support is a
-    /// hardware fact, so remember it: a flaky launch-time probe (the
-    /// wedged-read AOC) can miss, and without the memory the feature vanishes.
+    /// UUIDs that ever answered a 0x62 read. Support is a hardware fact: a flaky launch probe (the AOC) can
+    /// miss, and without this the feature vanishes.
     private let capableKey = "crisp.volumeCapableDisplays"
     private lazy var rememberedCapable: Set<String> =
         Set(UserDefaults.standard.stringArray(forKey: capableKey) ?? [])
@@ -36,23 +31,20 @@ final class VolumeService: ObservableObject {
         UserDefaults.standard.set(Array(rememberedCapable), forKey: capableKey)
     }
 
-    /// UUIDs the user forced volume-capable (issue #57): some monitors accept
-    /// 0x62 writes but never answer a 0x62 read, so the probe can't prove
-    /// support. Forced displays run write-only at the assumed max of 100.
+    /// UUIDs the user forced volume-capable (#57): some monitors accept 0x62 writes but never answer a read.
+    /// Forced displays run write-only at an assumed max of 100.
     private let forcedKey = "crisp.volumeForcedDisplays"
     private var forcedCapable: Set<String> =
         Set(UserDefaults.standard.stringArray(forKey: "crisp.volumeForcedDisplays") ?? [])
 
-    /// UUIDs the user turned volume off for, though the monitor answers 0x62:
-    /// some stop answering DDC after repeated Set VCP writes (two Alienwares,
-    /// #245), which also takes their input switching until a replug.
+    /// UUIDs the user turned volume off for: some monitors stop answering DDC after repeated Set VCP writes
+    /// (two Alienwares, #245), which also takes input switching until a replug.
     private let disabledKey = "crisp.volumeDisabledDisplays"
     private var disabled: Set<String> =
         Set(UserDefaults.standard.stringArray(forKey: "crisp.volumeDisabledDisplays") ?? [])
 
-    /// The card's Volume Control switch. On for a monitor that never answered
-    /// the probe forces write-only volume (#57); off stops every volume read
-    /// and write to the monitor, and the volume keys pass through.
+    /// The card's Volume Control switch. On forces write-only volume for a monitor that never answered the
+    /// probe (#57); off stops every volume read and write, and the keys pass through.
     func setEnabled(_ on: Bool, for display: DisplayInfo) {
         let uuid = display.displayUUID
         if on {
@@ -69,9 +61,7 @@ final class VolumeService: ObservableObject {
         if on { refreshVolume(for: display) }
     }
 
-    /// Drop per-display state for a disconnected display so a reused
-    /// displayID cannot inherit it. rememberedCapable stays: it is UUID-keyed
-    /// and deliberately permanent.
+    /// Reused IDs must not inherit state. rememberedCapable stays: UUID-keyed and permanent.
     func invalidate(for displayID: CGDirectDisplayID) {
         ddcMax.removeValue(forKey: displayID)
         preMuteVolume.removeValue(forKey: displayID)
@@ -79,14 +69,11 @@ final class VolumeService: ObservableObject {
 
     // MARK: - Probe
 
-    /// Reads VCP 0x62 once: success marks the display volume-capable and
-    /// adopts the monitor's level, failure leaves the feature hidden. Safe to
-    /// re-run on every refresh; a monitor answering late heals next pass.
+    /// Reads VCP 0x62 once: success marks the display capable and adopts the level; failure leaves the feature
+    /// hidden. Safe on every refresh; a monitor answering late heals next pass.
     func refreshVolume(for display: DisplayInfo) {
         guard !display.isBuiltin, !display.ddcOff, !disabled.contains(display.displayUUID) else { return }
-        // Seed from memory (or the user's force override) so a failed probe
-        // can't hide the feature; the read below still adopts the monitor's
-        // current level whenever it works.
+        // Seed from memory or the force override, so a failed probe cannot hide the feature.
         if rememberedCapable.contains(display.displayUUID) || forcedCapable.contains(display.displayUUID) {
             display.volumeSupported = true
         }
@@ -95,8 +82,7 @@ final class VolumeService: ObservableObject {
         DDCService.shared.readAsync(displayID: id, command: DDCService.volumeVCP) { result in
             Task { @MainActor in
                 guard let result else {
-                    // Only while the feature is hidden: a remembered or forced
-                    // display failing a probe is the DDC layer's line to log.
+                    // Only while the feature is hidden: a remembered display failing a probe is the DDC layer's to log.
                     if !display.volumeSupported {
                         Self.log.notice("\(display.name, privacy: .public): volume probe (VCP 0x62) got no valid reply, slider hidden; the Volume Control toggle forces write-only")
                     }
@@ -109,8 +95,7 @@ final class VolumeService: ObservableObject {
                 self.ddcMax[id] = volumeMax
                 display.volumeSupported = true
                 self.rememberCapable(uuid)
-                // Adopt the hardware level only while our writer is idle, so a
-                // stale cached read never fights an in-flight drag.
+                // Adopt the hardware level only while the writer is idle, so a stale read never fights a drag.
                 if self.pending[id] == nil, !self.pumpActive.contains(id) {
                     display.volume = Double(result.current) / Double(volumeMax) * 100.0
                 }
@@ -120,13 +105,11 @@ final class VolumeService: ObservableObject {
 
     // MARK: - Set (coalesced)
 
-    /// Latest pending percent per display; only one DDC write in flight each.
     private var pending: [CGDirectDisplayID: Double] = [:]
     private var pumpActive: Set<CGDirectDisplayID> = []
 
-    /// Sets speaker volume (0–100). Coalesced like the brightness writer:
-    /// latest value wins, writes paced to the MCCS ~50ms spacing so slider
-    /// drags don't flood the I2C bus that brightness shares.
+    /// Coalesced like the brightness writer: latest wins, paced to the MCCS ~50ms spacing so drags do not flood
+    /// the I2C bus brightness shares.
     func setVolume(_ percent: Double, for display: DisplayInfo) {
         let clamped = max(0.0, min(100.0, percent))
         display.volume = clamped
@@ -134,8 +117,7 @@ final class VolumeService: ObservableObject {
         pump(for: display.displayID)
     }
 
-    /// Mute key behavior: at zero, restore the remembered pre-mute level (or
-    /// 25 if there is none); otherwise remember the level and drop to zero.
+    /// At zero restore the remembered level (or 25); otherwise remember it and drop to zero.
     func toggleMute(for display: DisplayInfo) {
         if display.volume <= 0 {
             setVolume(preMuteVolume[display.displayID] ?? 25, for: display)
@@ -194,11 +176,9 @@ final class VolumeService: ObservableObject {
         return picked.map { candidates[$0] }
     }
 
-    /// The IORegistry ties already looked up, by audio device UID and candidates. The keys
-    /// ask on every press, and the walk only changes with the displays.
+    /// IORegistry ties by audio device UID and candidates: the keys ask on every press, the walk changes only with the displays.
     private var audioOutputTies: [String: String?] = [:]
 
-    /// Drops the cached ties; DisplayManager calls it on every display change.
     func forgetAudioOutputTies() {
         audioOutputTies.removeAll()
     }
@@ -211,8 +191,8 @@ final class VolumeService: ObservableObject {
         return tie
     }
 
-    /// The candidate whose DisplayPort/HDMI audio device has this UID, or nil to
-    /// leave it to the names. See docs/ddc-notes.md (volume keys and the audio output).
+    /// The candidate owning this DisplayPort/HDMI audio device UID, or nil to leave it to names
+    /// (docs/ddc-notes.md, volume keys and the audio output).
     private func displayUUID(owningAudioDeviceUID uid: String, among candidates: [DisplayInfo]) -> String? {
         #if arch(arm64)
         var iterator: io_iterator_t = 0
@@ -261,8 +241,7 @@ final class VolumeService: ObservableObject {
         return cf as String
     }
 
-    /// Whether macOS sets this device's volume itself: true for built-in speakers
-    /// and headphones, false for HDMI/DisplayPort audio and a Multi-Output Device.
+    /// True for built-in speakers and headphones, false for HDMI/DisplayPort audio and a Multi-Output Device.
     private func hasSystemVolume(_ deviceID: AudioDeviceID) -> Bool {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,

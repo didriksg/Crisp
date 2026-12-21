@@ -9,9 +9,7 @@ import os.log
 @_silgen_name("CGDisplayIOServicePort")
 private func CGDisplayIOServicePort(_ display: CGDirectDisplayID) -> io_service_t
 
-// DisplayServices private framework: built-in panel brightness on Apple
-// Silicon, where IODisplayConnect no longer exists. Loaded via dlsym, same
-// pattern as AutoBrightnessService.
+// DisplayServices private framework, via dlsym: built-in brightness on Apple Silicon (no IODisplayConnect).
 private let _DSSetBrightness: (@convention(c) (CGDirectDisplayID, Float) -> Int32)? = {
     guard let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
           let sym = dlsym(h, "DisplayServicesSetBrightness") else { return nil }
@@ -38,11 +36,8 @@ private let _DSCanChangeBrightness: (@convention(c) (CGDirectDisplayID) -> Bool)
     return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID) -> Bool).self)
 }()
 
-// DisplayServices brightness-change notifications: push updates so the UI
-// tracks the built-in panel and Apple displays live instead of only
-// refreshing on panel-open/wake/reconfigure. register(did, passthrough,
-// callback) plus a 5-arg callback; brightness is not passed, it's read back
-// via DisplayServicesGetBrightness.
+// DisplayServices change notifications keep the UI live: register(did, passthrough, callback) plus a
+// 5-arg callback. The callback gets no value: read it back with DisplayServicesGetBrightness.
 private typealias DSBrightnessChangeHandler = @convention(c) (
     UnsafeMutableRawPointer?, CGDirectDisplayID,
     UnsafeMutableRawPointer?, UnsafeRawPointer?, UnsafeRawPointer?
@@ -59,9 +54,7 @@ private let _DSUnregisterBrightnessChange: (@convention(c) (CGDirectDisplayID, U
     return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, UInt32) -> Int32).self)
 }()
 
-/// C callback fired when a display's brightness changes from any source: reads the new
-/// value back (see above) and pushes it onto the matching DisplayInfo on the main actor.
-/// Must be a capture-free top-level function to be usable as a @convention(c) pointer.
+/// Fires when a display's brightness changes from any source. Must be a capture-free top-level function (@convention(c)).
 private func _crispNativeBrightnessChanged(
     _ passthrough: UnsafeMutableRawPointer?,
     _ did: CGDirectDisplayID,
@@ -80,8 +73,7 @@ private func _crispNativeBrightnessChanged(
         // Skip sub-0.5% jitter to avoid redundant @Published churn.
         guard abs(display.brightness - value) >= 0.5 else { return }
         display.brightness = value
-        // Drive auto-brightness off this live change so externals follow the
-        // built-in immediately instead of trailing its poll (issue #12).
+        // Drives auto-brightness off this live change, so externals follow the built-in at once (#12).
         guard display.isBuiltin else { return }
         NotificationCenter.default.post(name: .crispBuiltinBrightnessDidChange, object: nil)
     }
@@ -90,11 +82,9 @@ private func _crispNativeBrightnessChanged(
 extension Notification.Name {
     /// Posted when the built-in display's brightness changes (keys, ambient auto-brightness).
     static let crispBuiltinBrightnessDidChange = Notification.Name("crisp.builtinBrightnessDidChange")
-    /// Posted when the user manually changes an EXTERNAL display's brightness (slider, keys,
-    /// preset). userInfo: "displayID" (CGDirectDisplayID), "value" (Double, 0–100).
+    /// Posted for a manual change to an EXTERNAL display. userInfo: "displayID", "value" (0-100).
     static let crispExternalManualAdjust = Notification.Name("crisp.externalManualAdjust")
-    /// Posted when the user manually changes the BUILT-IN display's brightness from Crisp.
-    /// Distinguishes a deliberate built-in change from the ambient signal auto-brightness follows.
+    /// Posted for a manual change to the BUILT-IN from Crisp, apart from the ambient signal auto-brightness follows.
     static let crispBuiltinManualAdjust = Notification.Name("crisp.builtinManualAdjust")
 }
 
@@ -127,7 +117,6 @@ final class BrightnessService: @unchecked Sendable {
         animators[displayID]?.cancel()
     }
 
-    /// Wraps BrightnessAnimator.pendingTarget (see its doc) for the given display.
     @MainActor
     func inFlightTarget(for displayID: CGDirectDisplayID) -> Double? {
         animators[displayID]?.pendingTarget
@@ -135,8 +124,7 @@ final class BrightnessService: @unchecked Sendable {
 
     // MARK: - Manual Adjust Cooldown
 
-    /// Set when the user manually adjusts any display's brightness. The menu panel's
-    /// external poll skips for a few seconds after this so it doesn't fight a live drag.
+    /// The panel's external poll skips for a few seconds after this, so it does not fight a live drag.
     private(set) var lastManualAdjustDate: Date? = nil
     private let manualAdjustLock = NSLock()
 
@@ -146,8 +134,7 @@ final class BrightnessService: @unchecked Sendable {
     private var softwareBrightnessFactors: [CGDirectDisplayID: Double] = [:]
     private let softwareBrightnessLock = NSLock()
 
-    /// UUID-keyed like GammaPersistenceKey (issue #32): a raw-ID key could
-    /// hand this display's dimming factor to a different physical display.
+    /// UUID-keyed like GammaPersistenceKey (#32): a raw ID could hand this dimming factor to another display.
     private func softBrightnessKey(for displayID: CGDirectDisplayID) -> String {
         if let uuid = Self.displayUUIDString(for: displayID) {
             return "crisp.softBrightness.uuid.\(uuid)"
@@ -167,9 +154,8 @@ final class BrightnessService: @unchecked Sendable {
         return CFUUIDCreateString(nil, cfUUID.takeRetainedValue()) as String?
     }
 
-    /// Moves any legacy displayID-keyed factor onto the stable UUID key, for
-    /// every online display. Same rules as GammaService.migrateLegacyStateIfNeeded:
-    /// idempotent, never overwrites an existing UUID entry, leaves a legacy
+    /// Moves legacy displayID-keyed factors onto the UUID key. Same rules as
+    /// GammaService.migrateLegacyStateIfNeeded: idempotent, never overwrites a UUID entry, leaves a legacy
     /// key with no live display alone.
     @MainActor
     func migrateLegacySoftBrightnessIfNeeded(for displays: [DisplayInfo]) {
@@ -203,39 +189,27 @@ final class BrightnessService: @unchecked Sendable {
 
     private static let log = Logger(subsystem: "com.crisp.app", category: "brightness")
 
-    /// Whether hardware DDC is available for each external display.
-    /// nil  = not yet determined
-    /// true = DDC write succeeded at least once
-    /// false = DDC write has failed; use software (gamma) fallback
+    /// nil: not yet known. true: a DDC write succeeded once. false: DDC failed, use the gamma fallback.
     private var ddcAvailable: [CGDirectDisplayID: Bool] = [:]
     private let ddcAvailableLock = NSLock()
 
-    /// Per-display DDC max brightness value reported by the monitor.
-    /// Used to denormalize 0–100% into the display's native DDC range.
     private var ddcMaxBrightness: [CGDirectDisplayID: UInt16] = [:]
 
-    /// UUIDs the user routed onto software brightness for good. A monitor that
-    /// acks DDC brightness writes but never applies them (and answers every
-    /// capability read with garbage) can never trip the three-failed-writes
-    /// latch, so the top of its slider just dies with nothing to detect. The
-    /// forced display's whole 0–100 range takes the gamma path, exactly like
-    /// an HDR-dimmed display. Guarded by ddcAvailableLock like hdrDimmedDisplays:
-    /// the write path reads it per coalesced write, off-main.
+    /// UUIDs the user routed onto software brightness for good. A monitor that acks DDC writes but never
+    /// applies them can never trip the three-failed-writes latch. The whole 0-100 range takes the gamma path.
+    /// Guarded by ddcAvailableLock (the write path reads it off-main).
     private static let forcedSoftwareKey = "crisp.brightnessForcedSoftware"
     private var forcedSoftwareUUIDs: Set<String> = []
-    /// Displays with a successful brightness write since they came online: tells a monitor
-    /// that lost DDC from one that never had it (BrightnessControlRoute). Same lock.
+    /// A successful brightness write since the display came online: tells a monitor that lost DDC from one
+    /// that never had it (BrightnessControlRoute). Same lock.
     private var ddcAnswered: Set<CGDirectDisplayID> = []
 
     // MARK: - Public API
 
-    /// Whether the built-in panel can be driven in linear luminance. Both
-    /// private DisplayServices symbols must resolve; otherwise a linear value
-    /// fed to the native percent API lands visibly wrong.
+    /// Both private DisplayServices symbols must resolve, or a linear value fed to the percent API lands wrong.
     static let supportsLinearBrightness = _DSSetLinearBrightness != nil && _DSGetLinearBrightness != nil
 
-    /// Native panel brightness in a linear luminance domain. Multiplying this
-    /// by DisplayInfo.nominalMaxNits yields the current estimated nits.
+    /// Linear luminance; times DisplayInfo.nominalMaxNits gives estimated nits.
     func linearBrightness(for displayID: CGDirectDisplayID) -> Double? {
         guard let get = _DSGetLinearBrightness else { return nil }
         var value: Float = 0
@@ -243,14 +217,11 @@ final class BrightnessService: @unchecked Sendable {
         return min(1.0, max(0.0, Double(value)))
     }
 
-    /// `animated: true` glides the slider to the freshly-read value instead of
-    /// snapping (used by the poll, so ambient auto-adjust reads as motion).
-    /// Instant (default) on load/wake, where the slider should show the real
-    /// value immediately.
+    /// `animated` glides the slider to the read value (the poll, so auto-adjust reads as motion); the default
+    /// snaps (load, wake).
     @MainActor
     func refreshBrightness(for display: DisplayInfo, animated: Bool = false) async {
-        // While boosted above 100 the hardware reads back ~100; adopting that
-        // would snap the slider out of the boost region.
+        // Boosted above 100 the hardware reads back ~100: adopting it would snap the slider out of the boost region.
         if display.brightness > 100.0 { return }
         let displayID = display.displayID
 
@@ -262,9 +233,8 @@ final class BrightnessService: @unchecked Sendable {
                 }
             }
             if let b = brightness {
-                // macOS already moved the backlight; only the displayed value
-                // needs to catch up. Glide it (no hardware write) so the knob
-                // doesn't jump; sub-0.5% moves are imperceptible, just set them.
+                // macOS already moved the backlight: glide the displayed value, no hardware write. Sub-0.5%
+                // moves are imperceptible, so those are just set.
                 if animated, abs(b - display.brightness) >= 0.5 {
                     animator(for: displayID).animate(
                         from: display.brightness, to: b,
@@ -288,8 +258,7 @@ final class BrightnessService: @unchecked Sendable {
             if knownUnavailable || display.ddcOff {
                 return
             }
-            // In HDR or on the user's Software choice the slider is the gamma level,
-            // and the monitor's 0x10 says nothing about it (#380).
+            // In HDR or on the Software choice the slider is the gamma level; the monitor's 0x10 says nothing about it (#380).
             let hdrDimmed = ddcAvailableLock.withLock { hdrDimmedDisplays.contains(displayID) }
             if hdrDimmed || isSoftwareForced(displayID: displayID) {
                 return
@@ -318,9 +287,7 @@ final class BrightnessService: @unchecked Sendable {
                         Self.log.notice("display \(displayID, privacy: .public): DDC brightness read ok \(result.current, privacy: .public)/\(result.max, privacy: .public), brightness over DDC")
                     }
                     Task { @MainActor in
-                        // DDC reads quantize, so a value we just set can read
-                        // back slightly off. Adopt the read only on first seed
-                        // or a large enough change to be a real external move.
+                        // DDC reads quantize: adopt one only on first seed or a change large enough to be a real external move.
                         self.ddcPumpLock.withLock {
                             guard self.ddcOperationGeneration.isLatestRequest(
                                 readToken, for: displayID
@@ -331,21 +298,15 @@ final class BrightnessService: @unchecked Sendable {
                         }
                     }
                 }
-                // A failed/ignored read does NOT mean DDC is unavailable: many
-                // monitors accept writes but never answer reads. Leaving
-                // availability undetermined lets the write path decide instead
-                // of wrongly forcing the software fallback (see docs/ddc-notes.md).
+                // A failed read does not mean DDC is unavailable: many monitors accept writes but never answer reads
+                // (docs/ddc-notes.md). Leave availability undetermined so the write path decides.
             }
         }
     }
 
-    /// The displays we currently observe for brightness changes.
     private var observedNativeIDs: Set<CGDirectDisplayID> = []
 
-    /// Subscribes to brightness-change notifications for every display macOS
-    /// dims itself, so the slider tracks live instead of only refreshing on
-    /// panel-open/wake/reconfigure. Idempotent: registers new displays, drops
-    /// departed ones, safe to call on every reconfiguration.
+    /// Subscribes to change notifications for every display macOS dims itself. Idempotent.
     @MainActor
     func startObservingNativeBrightness(for displays: [DisplayInfo]) {
         guard let register = _DSRegisterBrightnessChange,
@@ -360,14 +321,12 @@ final class BrightnessService: @unchecked Sendable {
     @MainActor
     func setBrightness(_ brightness: Double, for display: DisplayInfo, isAutoAdjust: Bool = false) async {
         let clamped = max(0.0, min(display.maxBrightness, brightness))
-        // Hardware only ever sees 0...100; the region above is the EDR overlay's.
+        // Hardware sees 0...100 only; above that is the EDR overlay's.
         let hardware = min(clamped, 100.0)
         let isBuiltin = display.isBuiltin
         let displayID = display.displayID
 
-        // A direct manual write wins over any in-flight glide (click fade,
-        // step-button glide, refresh catch-up); without this the animator
-        // keeps writing stale interpolated values against the drag.
+        // A direct manual write wins over any in-flight glide, which would keep writing stale values against a drag.
         if !isAutoAdjust {
             cancelAnimation(for: displayID)
         }
@@ -389,14 +348,11 @@ final class BrightnessService: @unchecked Sendable {
             }
         } else {
             display.brightness = clamped
-            // Above 100 the transfer table belongs to the boost sync
-            // (BrightnessBoostService.syncOverlay below); writing here too
-            // would race it.
+            // Above 100 the transfer table belongs to the boost sync (BrightnessBoostService.syncOverlay).
             if clamped <= 100 {
                 let currentStatus: Bool? = ddcAvailableLock.withLock { ddcAvailable[displayID] }
 
                 if currentStatus == false {
-                    // DDC known unavailable, go straight to software fallback
                     applyLatestSoftwareBrightness(hardware, for: displayID)
                 } else {
                     writeDDCBrightnessCoalesced(percent: hardware, for: displayID)
@@ -406,9 +362,8 @@ final class BrightnessService: @unchecked Sendable {
         BrightnessBoostService.shared.syncOverlay(for: display)
     }
 
-    /// Broadcasts a manual (user-initiated) brightness change so auto-brightness can react:
-    /// an external change re-pins that display's offset; a built-in change re-pins all offsets
-    /// (externals hold; the offset absorbs it) instead of dragging the externals along.
+    /// Broadcasts a manual change so auto-brightness can react: an external change re-pins that display's
+    /// offset; a built-in change re-pins all offsets (externals hold).
     private func noteManualBrightnessChange(displayID: CGDirectDisplayID, isBuiltin: Bool, value: Double) {
         if isBuiltin {
             NotificationCenter.default.post(name: .crispBuiltinManualAdjust, object: nil)
@@ -421,9 +376,8 @@ final class BrightnessService: @unchecked Sendable {
         }
     }
 
-    /// Sets a built-in panel in linear luminance space, then reads back the
-    /// corresponding native user-slider value so every UI stays truthful.
-    /// Callers check `supportsLinearBrightness` first; without the API this is a no-op.
+    /// Sets the built-in in linear luminance, then reads back the native slider value. A no-op without
+    /// `supportsLinearBrightness`, which callers check first.
     @MainActor
     func setBuiltinLinearBrightness(_ linearBrightness: Double, for display: DisplayInfo) async {
         guard display.isBuiltin, let set = _DSSetLinearBrightness else { return }
@@ -448,9 +402,7 @@ final class BrightnessService: @unchecked Sendable {
         BrightnessBoostService.shared.syncOverlay(for: display)
     }
 
-    /// Smooth counterpart used by clicks, step buttons, and calibration changes.
-    /// The animation itself is linear in nits; macOS converts every tick back to
-    /// its nonlinear native slider curve.
+    /// Smooth version. The animation is linear in nits; macOS maps each tick to its nonlinear curve.
     @MainActor
     func setBuiltinLinearBrightnessSmooth(
         _ linearBrightness: Double,
@@ -469,9 +421,8 @@ final class BrightnessService: @unchecked Sendable {
         let anim = animator(for: displayID)
         let estimatedTarget = CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: target)
         let steppingUp = target >= from
-        // Keep pendingTarget in 0...100 percent space (not 0...1 linear) so an
-        // in-flight handoff to per-display brightness keys steps from ~80% to
-        // 81.25% instead of treating 0.602 linear as 0.602% and slamming to 6.25%.
+        // Keep pendingTarget in 0...100 percent, not 0...1 linear: a handoff to per-display keys must step from
+        // ~80% to 81.25%, not treat 0.602 linear as 0.602% and slam to 6.25%.
         let initialReported = steppingUp
             ? max(display.brightness, estimatedTarget)
             : min(display.brightness, estimatedTarget)
@@ -484,8 +435,7 @@ final class BrightnessService: @unchecked Sendable {
         ) { [weak self, weak display, weak anim] value, isLast in
             guard let anim else { return }
             let animGen = anim.currentGeneration
-            // The private DisplayServices calls are IPC: keep them off the main
-            // thread like the single-shot path above, publish the read-back on main.
+            // DisplayServices calls are IPC: off main, publish the read-back on main.
             self?.queue.async {
                 guard set(displayID, Float(value)) == 0, let get = _DSGetBrightness else { return }
                 var user: Float = 0
@@ -512,34 +462,26 @@ final class BrightnessService: @unchecked Sendable {
         let token: DDCOperationGeneration.Token
     }
 
-    /// Latest pending brightness target per display. Only one DDC write is in flight
-    /// per display and intermediate targets are dropped (latest wins), so a fast
-    /// slider drag can never build a queue of stale writes behind the slow I2C bus.
+    /// Latest target per display: one DDC write in flight, intermediate targets dropped, so a fast drag never
+    /// queues stale writes behind the slow I2C bus.
     private var pendingDDCTarget: [CGDirectDisplayID: PendingDDCTarget] = [:]
     private var ddcPumpActive: Set<CGDirectDisplayID> = []
-    /// Consecutive failed DDC brightness writes per display, so one dropped
-    /// command cannot latch the display to software gamma (see pumpDDCWrite).
+    /// Consecutive failed writes, so one dropped command cannot latch software gamma (see pumpDDCWrite).
     private var ddcFailStreak: [CGDirectDisplayID: Int] = [:]
     private var ddcOperationGeneration = DDCOperationGeneration()
-    /// Timestamp of the last DDC brightness write per display, used to pace writes.
     private var lastDDCWriteInstant: [CGDirectDisplayID: DispatchTime] = [:]
     private let ddcPumpLock = NSLock()
 
-    /// Minimum spacing between DDC brightness writes to one display, per the
-    /// DDC/CI spec (see docs/ddc-notes.md); caps cadence at ~20/sec so a fast
-    /// slider drag can't flood the I2C bus.
+    /// Minimum spacing between DDC writes to one display (docs/ddc-notes.md): about 20 per second.
     private let minDDCWriteInterval: TimeInterval = 0.05
 
-    /// Below this percent, gamma dimming layers on top of the DDC write so
-    /// the slider bottom reaches dark (see docs/brightness-notes.md).
+    /// Below this percent gamma dimming layers on top of the DDC write (docs/brightness-notes.md).
     private let gammaBlendThreshold = CombinedBrightnessMath.externalGammaBlendThreshold
 
-    /// Externals currently in HDR mode, whose whole 0-100 range dims in
-    /// software instead of DDC (see docs/brightness-notes.md). Maintained by
+    /// Externals in HDR: the whole 0-100 range dims in software (docs/brightness-notes.md). Set by
     /// BrightnessBoostService. Guarded by ddcAvailableLock.
     private var hdrDimmedDisplays: Set<CGDirectDisplayID> = []
-    /// The HDR externals whose brightness macOS sets itself, the Control Center slider (#380):
-    /// Crisp writes that instead of the gamma dim. Same lock.
+    /// HDR externals whose brightness macOS sets itself (#380): Crisp writes that, not the gamma dim. Same lock.
     private var hdrNativeDisplays: Set<CGDirectDisplayID> = []
 
     private func applyLatestSoftwareBrightness(_ percent: Double, for displayID: CGDirectDisplayID) {
@@ -562,10 +504,8 @@ final class BrightnessService: @unchecked Sendable {
     }
 
     private func writeDDCBrightnessCoalesced(percent: Double, for displayID: CGDirectDisplayID) {
-        // Single choke point for every DDC brightness write: routes the full
-        // range to gamma while the monitor is in HDR mode or the user forced
-        // software brightness for it. DDC resumes automatically when HDR goes
-        // off (the forced route stays until the row is set back to Hardware).
+        // Single choke point for DDC brightness writes: HDR or a forced software route sends the full range to
+        // gamma. DDC resumes when HDR goes off; the forced route stays until the row is set back to Hardware.
         let hdrDimmed = ddcAvailableLock.withLock { hdrDimmedDisplays.contains(displayID) }
         if hdrDimmed || isSoftwareForced(displayID: displayID) {
             applyLatestSoftwareBrightness(percent, for: displayID)
@@ -611,9 +551,7 @@ final class BrightnessService: @unchecked Sendable {
             ddcPumpLock.unlock()
             return
         }
-        // Peek (don't consume yet): if we must wait to honour the pacing floor,
-        // a newer drag value may arrive during the wait and should supersede this
-        // one. Consuming only after the wait keeps "latest wins" intact.
+        // Peek, do not consume: a newer drag value that arrives during the pacing wait must supersede this one.
         guard pendingDDCTarget[displayID] != nil else {
             ddcPumpActive.remove(displayID)
             ddcPumpLock.unlock()
@@ -622,9 +560,7 @@ final class BrightnessService: @unchecked Sendable {
         let last = lastDDCWriteInstant[displayID]
         ddcPumpLock.unlock()
 
-        // Pace writes: if the previous write was under minDDCWriteInterval ago,
-        // wait out the remainder before issuing the next one. Without this the
-        // recursive pump fires writes back-to-back and floods the DDC/CI bus.
+        // Pace writes: back-to-back writes flood the DDC/CI bus.
         if let last {
             let now = DispatchTime.now()
             let elapsed = now.uptimeNanoseconds >= last.uptimeNanoseconds
@@ -639,7 +575,6 @@ final class BrightnessService: @unchecked Sendable {
             }
         }
 
-        // Now consume the latest pending value (drops any intermediate drag steps).
         ddcPumpLock.lock()
         guard ddcOperationGeneration.isCurrentTopology(topology, for: displayID) else {
             ddcPumpLock.unlock()
@@ -653,8 +588,7 @@ final class BrightnessService: @unchecked Sendable {
         lastDDCWriteInstant[displayID] = .now()
         let percent = target.percent
 
-        // Denormalize percentage to display's native DDC range.
-        // If max is unknown, default to 100 (safe for most monitors).
+        // Denormalize to the native DDC range; unknown max defaults to 100.
         let knownMax: UInt16 = ddcAvailableLock.withLock {
             ddcMaxBrightness[displayID] ?? 100
         }
@@ -672,14 +606,13 @@ final class BrightnessService: @unchecked Sendable {
                 self.ddcWriteFailed(target, for: displayID)
             }
         }
-        // Keep topology invalidation behind the enqueue so a reconnect cannot put an
-        // old request after the new display's first request on the per-display queue.
+        // Topology invalidation stays behind the enqueue, so a reconnect cannot put an old request after the new
+        // display's first one.
         ddcPumpLock.unlock()
     }
 
-    /// The write landed: settle the software preview this target left behind
-    /// (a stale gamma dim would stack on the hardware value) and hand the
-    /// pump the next target.
+    /// The write landed: settle the software preview this target left (a stale gamma dim would stack on the
+    /// hardware value) and hand the pump the next target.
     private func ddcWriteSucceeded(_ target: PendingDDCTarget, for displayID: CGDirectDisplayID) {
         let settled: (firstSuccess: Bool, hasNewerTarget: Bool)? = ddcPumpLock.withLock {
             guard ddcOperationGeneration.isCurrentTopology(target.token, for: displayID) else {
@@ -704,9 +637,8 @@ final class BrightnessService: @unchecked Sendable {
             return
         }
         queue.async {
-            // Decide under the lock, write outside it: setSoftwareBrightness is a
-            // WindowServer gamma IPC plus a defaults write, and the refresh path
-            // takes this lock on the main actor to adopt a read.
+            // Decide under the lock, write outside it: setSoftwareBrightness is a WindowServer IPC plus a defaults
+            // write, and the refresh path takes this lock on main.
             let settle: Bool = self.ddcPumpLock.withLock {
                 self.ddcOperationGeneration.isLatestRequest(target.token, for: displayID)
                     && self.pendingDDCTarget[displayID] == nil
@@ -721,8 +653,7 @@ final class BrightnessService: @unchecked Sendable {
         }
     }
 
-    /// The write failed. Latches to software only after three consecutive
-    /// failures, not one: see docs/ddc-notes.md for why.
+    /// Latches to software only after three consecutive failures (docs/ddc-notes.md).
     private func ddcWriteFailed(_ target: PendingDDCTarget, for displayID: CGDirectDisplayID) {
         let outcome: (streak: Int, fallback: PendingDDCTarget?)? = ddcPumpLock.withLock {
             guard ddcOperationGeneration.isCurrentTopology(target.token, for: displayID) else {
@@ -758,10 +689,8 @@ final class BrightnessService: @unchecked Sendable {
 
     // MARK: - Smooth Brightness Transitions
 
-    /// Animates brightness to `targetBrightness`. DDC writes go through the
-    /// coalescing pump (drops steps the I2C bus can't take); gamma and IOKit
-    /// writes are cheap enough to take every step directly. Cancels any
-    /// previous animation for the display and re-targets from wherever it is.
+    /// Animates to `targetBrightness`. DDC writes go through the coalescing pump; gamma and IOKit writes take
+    /// every step. Cancels any earlier animation for the display.
     @MainActor
     func setBrightnessSmooth(
         _ targetBrightness: Double,
@@ -783,9 +712,8 @@ final class BrightnessService: @unchecked Sendable {
 
         let anim = animator(for: displayID)
 
-        // Step at ~125Hz: NSSlider renders value changes discretely, so the
-        // step rate is the knob's visible frame rate. Hardware paces itself.
-        // One step applies the target at once: the user turned smooth changes off (#272).
+        // ~125 Hz: NSSlider renders discretely, so the step rate is the knob's frame rate.
+        // One step applies at once when the user turned smooth changes off (#272).
         let instant = !isAutoAdjust && !display.isBuiltin && !SettingsService.shared.smoothBrightnessChanges
         let smoothSteps = instant ? 1 : max(8, Int(duration / 0.008))
 
@@ -801,9 +729,8 @@ final class BrightnessService: @unchecked Sendable {
             let currentStatus: Bool? = ddcAvailableLock.withLock { ddcAvailable[displayID] }
 
             if currentStatus == false {
-                // Software (gamma) path. The transfer-table write is a
-                // synchronous WindowServer call, so it runs off the main
-                // thread or it would stall mid-glide at 125 steps/s.
+                // Software path: the transfer-table write is a synchronous WindowServer call, so it runs off main or the
+                // glide stalls.
                 anim.animate(from: fromBrightness, to: clamped,
                              steps: smoothSteps, duration: duration) { [weak self, weak display] value, _ in
                     guard let self, let display else { return }
@@ -836,7 +763,6 @@ final class BrightnessService: @unchecked Sendable {
         ddcAvailableLock.withLock { ddcAvailable[displayID] }
     }
 
-    /// Returns a read-only snapshot of Crisp's current brightness route.
     @MainActor
     func brightnessBackend(for display: DisplayInfo) -> CrispControlBrightnessBackend {
         let displayID = display.displayID
@@ -844,19 +770,16 @@ final class BrightnessService: @unchecked Sendable {
             (hdrDimmedDisplays.contains(displayID), ddcAvailable[displayID])
         }
         return CrispControlModel.brightnessBackend(
-            // `builtin` is the route through macOS, which Apple externals share.
-            // The forced-software route folds into hdrSoftwareDimming: the mapper
-            // only uses it to pick .software, and no consumer distinguishes WHY
-            // the route is software from this snapshot.
+            // `builtin` is the route through macOS, shared by Apple externals. The forced-software route folds into
+            // hdrSoftwareDimming: no consumer needs the reason.
             isBuiltin: display.hasNativeBrightness,
             hdrSoftwareDimming: state.0 || isSoftwareForced(displayID: displayID),
             ddcAvailable: state.1
         )
     }
 
-    /// Invalidates transport state without discarding saved software settings.
-    /// Called for every online external ID on a topology change, since IDs
-    /// can swap physical panels without leaving the online display list.
+    /// Invalidates transport state, keeping saved software settings. Runs for every online external ID on a
+    /// topology change, since IDs can swap physical panels.
     @MainActor
     func invalidateDDCTopology(for displayIDs: Set<CGDirectDisplayID>) {
         for displayID in displayIDs {
@@ -886,8 +809,7 @@ final class BrightnessService: @unchecked Sendable {
     func invalidateDDCState(for displayID: CGDirectDisplayID) {
         invalidateDDCTopology(for: [displayID])
         ddcAvailableLock.withLock {
-            // Display IDs are reused: without this, HDR software-dimming
-            // routing would stick to whatever display inherits the ID next.
+            // Display IDs are reused: HDR routing would stick to whichever display inherits the ID.
             _ = hdrDimmedDisplays.remove(displayID)
         }
         // Same ID-reuse hazard: reapplySoftwareBrightnessIfNeeded reads the
@@ -898,18 +820,14 @@ final class BrightnessService: @unchecked Sendable {
         }
     }
 
-    /// Re-applies the software brightness for a display after wake or hot-plug.
-    /// Checks in-memory factor first, falls back to UserDefaults. No-op if no
-    /// saved factor < 1.0 exists.
+    /// Re-applies software brightness after wake or hot-plug; no-op without a saved factor < 1.0.
     func reapplySoftwareBrightnessIfNeeded(for display: DisplayInfo) {
-        // Skip Apple externals (issue #169): a saved gamma dim factor from a
-        // past fallback would stack on the real backlight with nothing to clear it.
+        // Skip Apple externals (#169): a saved gamma dim from an old fallback would stack on the real backlight.
         guard !display.hasNativeBrightness else { return }
         let displayID = display.displayID
         let inMemory = softwareBrightnessLock.withLock { softwareBrightnessFactors[displayID] }
         let factor = inMemory ?? loadSoftwareBrightness(for: displayID)
         guard let f = factor, f < 1.0 else { return }
-        // Populate in-memory cache if loaded from disk
         if inMemory == nil {
             softwareBrightnessLock.withLock { softwareBrightnessFactors[displayID] = f }
         }
@@ -920,8 +838,7 @@ final class BrightnessService: @unchecked Sendable {
 
     private static nonisolated(unsafe) let ioDisplayBrightnessKey = "brightness" as CFString
 
-    /// The built-in's io_service_t via CGDisplayIOServicePort. Caller does NOT
-    /// need to release; the port is non-retained.
+    /// Non-retained port: the caller does not release.
     private func builtinIOService() -> io_service_t? {
         var displayCount: UInt32 = 0
         CGGetOnlineDisplayList(0, nil, &displayCount)
@@ -1067,9 +984,7 @@ final class BrightnessService: @unchecked Sendable {
 
 // MARK: - Software Brightness Route
 
-/// The user-forced software route plus the gamma table fallback it dims
-/// through, in an extension to keep the class body under swiftlint's
-/// type_body_length (same idiom as the Apple-displays extension below).
+/// The forced software route and its gamma fallback, in an extension for swiftlint's type_body_length.
 extension BrightnessService {
 
     // MARK: - Forced Software Route (user-set, uuid-persisted)
@@ -1081,8 +996,8 @@ extension BrightnessService {
         return ddcAvailableLock.withLock { forcedSoftwareUUIDs.contains(uuid) }
     }
 
-    /// DDC turned off or on for the display: moves brightness between hardware and
-    /// software like the Brightness Control row, unless the user already chose Software.
+    /// DDC turned off or on: moves brightness between hardware and software like the Brightness Control row,
+    /// unless the user chose Software.
     @MainActor
     func ddcOffChanged(_ off: Bool, for display: DisplayInfo) {
         invalidateDDCTopology(for: [display.displayID])
@@ -1114,24 +1029,16 @@ extension BrightnessService {
 
     @MainActor
     private func applyRoute(software on: Bool, for display: DisplayInfo) {
-        // Invalidate any in-flight coalesced DDC write so a stale hardware
-        // write can't land after the route flip.
+        // Invalidate any in-flight DDC write so a stale one cannot land after the route flip.
         ddcPumpLock.withLock { _ = ddcOperationGeneration.nextRequest(for: display.displayID) }
         if on {
-            // Apply the current level through gamma right away, so the panel
-            // doesn't sit on the last hardware write the monitor ignored.
-            // Off-main like every other gamma write: the table write is a
-            // WindowServer round trip that can stall behind a wedged DCP.
+            // Apply the level through gamma at once, off main (the table write can stall behind a wedged DCP).
             applyLatestSoftwareBrightness(display.brightness, for: display.displayID)
         } else {
-            // Hand the current level back to hardware: resetting gamma alone
-            // would leave the panel at whatever backlight DDC last set.
-            // Hardware only ever sees 0...100; the region above is boost's.
+            // Hand the level back to hardware: resetting gamma alone would leave the backlight where DDC last set it.
             queue.async { [weak self] in
                 guard let self else { return }
-                // An identity reset would clobber GammaService's table while
-                // it still owns the display; reapply restores its adjustment
-                // (the same ownership check setSoftwareBrightness makes).
+                // An identity reset would clobber GammaService's table while it owns the display; reapply restores it.
                 if GammaService.shared.hasActiveAdjustment(for: display.displayID) {
                     GammaService.shared.reapply(for: display.displayID)
                 } else {
@@ -1140,9 +1047,7 @@ extension BrightnessService {
             }
             writeDDCBrightnessCoalesced(percent: min(display.brightness, 100.0), for: display.displayID)
         }
-        // Keep the boost overlay in step with the route change, like
-        // setBrightness does: a display un-forced above 100% must regain its
-        // overlay on top of the hardware write (no-op for maxBrightness <= 100).
+        // Keep the boost overlay in step with the route change, as setBrightness does.
         BrightnessBoostService.shared.syncOverlay(for: display)
         display.objectWillChange.send()
         Self.brightnessRouteChanged()
@@ -1150,15 +1055,13 @@ extension BrightnessService {
 
     // MARK: - Brightness Control row
 
-    /// Posted on the main queue when HDR, a fallback or a first good write changes what
-    /// the Brightness Control row shows: none of them publishes on the display.
+    /// Posted on main when HDR, a fallback or a first good write changes what the Brightness Control row shows.
     static let routeChanged = Notification.Name("crisp.brightnessRouteChanged")
 
     private static func brightnessRouteChanged() {
         DispatchQueue.main.async { NotificationCenter.default.post(name: routeChanged, object: nil) }
     }
 
-    /// What the Brightness Control row shows for this display.
     @MainActor
     func brightnessControlRow(for display: DisplayInfo) -> BrightnessControlRoute.Row {
         let id = display.displayID
@@ -1179,8 +1082,7 @@ extension BrightnessService {
         }
     }
 
-    /// The row's click. Hardware also clears a fallback latch, so the write that
-    /// follows tries the monitor again; three more failures latch it back.
+    /// Hardware also clears a fallback latch, so the next write tries the monitor again; three more failures latch it back.
     @MainActor
     func setBrightnessControl(_ route: BrightnessControlRoute, for display: DisplayInfo) {
         if route == .hardware {
@@ -1196,12 +1098,9 @@ extension BrightnessService {
 
     // MARK: - Software Brightness (Gamma Table Fallback)
 
-    /// Applies brightness via gamma table for displays where DDC is unavailable:
-    /// a linear ramp from 0 to `factor` (5% floor, never fully black), scaled
-    /// past 1.0 above 100% for the external boost region. See
-    /// docs/brightness-notes.md (gamma and software brightness). Delegates to
-    /// GammaService when it has an active adjustment, so the two don't
-    /// overwrite each other's transfer table.
+    /// Brightness via the gamma table when DDC is unavailable: a linear ramp from 0 to `factor` (5% floor),
+    /// past 1.0 above 100% for the boost region (docs/brightness-notes.md). Delegates to GammaService when it
+    /// has an active adjustment, so the two do not overwrite each other's table.
     func setSoftwareBrightness(_ brightness: Double, for displayID: CGDirectDisplayID) {
         let factor = max(0.05, brightness / 100.0)
         softwareBrightnessLock.withLock { softwareBrightnessFactors[displayID] = factor }
@@ -1212,7 +1111,6 @@ extension BrightnessService {
             return
         }
 
-        // No active gamma adjustment, write a plain dimmed ramp directly.
         let floatFactor = Float(factor)
         let tableSize: UInt32 = 256
         var red   = [CGGammaValue](repeating: 0, count: Int(tableSize))
@@ -1229,9 +1127,8 @@ extension BrightnessService {
         _ = CGSetDisplayTransferByTable(displayID, tableSize, &red, &green, &blue)
     }
 
-    /// External boost region: BrightnessBoostService drives the transfer table
-    /// above 1.0 through here, on the same serial queue as the dim path, so
-    /// slider motion above and below 100 is always one writer, one table.
+    /// BrightnessBoostService drives the transfer table above 1.0 through here, on the same serial queue as
+    /// the dim path: one writer, one table.
     func setBoostFactor(_ factor: Double, for displayID: CGDirectDisplayID) {
         applyLatestSoftwareBrightness(factor * 100.0, for: displayID)
     }
@@ -1252,10 +1149,8 @@ extension BrightnessService {
     /// Apple's EDID vendor ID ("APP"), which the built-in panel reports too.
     private static let appleVendorID: UInt32 = 0x0610
 
-    /// Whether macOS sets this display's backlight itself: the built-in, and
-    /// Apple externals like Studio Display and Pro Display XDR, whose
-    /// brightness System Settings changed but Crisp's DDC route did not
-    /// (#169). The vendor check keeps every other monitor on DDC.
+    /// Whether macOS sets the backlight itself: the built-in and Apple externals (Studio Display, Pro Display
+    /// XDR), whose brightness Crisp's DDC route did not change (#169). The vendor check keeps other monitors on DDC.
     static func hasNativeBrightness(_ displayID: CGDirectDisplayID) -> Bool {
         if CGDisplayIsBuiltin(displayID) != 0 { return true }
         guard CGDisplayVendorNumber(displayID) == appleVendorID,
@@ -1265,7 +1160,7 @@ extension BrightnessService {
     }
 
     func setHDRSoftwareDimming(_ on: Bool, for displayID: CGDirectDisplayID) {
-        // Asked again at each reconfiguration: macOS may accept the call only once the HDR mode landed.
+        // Asked at each reconfiguration: macOS may accept the call only once the HDR mode landed.
         let native = on && _DSCanChangeBrightness?(displayID) == true
         let (changed, nativeChanged) = ddcAvailableLock.withLock {
             (on ? hdrDimmedDisplays.insert(displayID).inserted : hdrDimmedDisplays.remove(displayID) != nil,
@@ -1288,8 +1183,7 @@ extension BrightnessService {
         }
     }
 
-    /// The built-in keeps its own path (DisplayServices, then the IOKit fallbacks, which
-    /// find the built-in on their own); an Apple external goes to DisplayServices only.
+    /// Built-in: DisplayServices, then the IOKit fallbacks. An Apple external: DisplayServices only.
     fileprivate func nativeBrightness(for displayID: CGDirectDisplayID) -> Double? {
         if CGDisplayIsBuiltin(displayID) != 0 { return getInternalBrightness() }
         var value: Float = 0

@@ -5,8 +5,7 @@ import os.log
 
 // MARK: - C Event Tap Callback
 
-/// Global C callback for the CGEventTap. `userInfo` carries an Unmanaged<BrightnessKeyService>.
-/// The tap is registered on the main run loop, so this callback always fires on the main thread.
+/// C callback for the CGEventTap; `userInfo` is an Unmanaged<BrightnessKeyService>. The tap runs on the main run loop.
 private func brightnessKeyEventCallback(
     proxy: CGEventTapProxy,
     type: CGEventType,
@@ -20,12 +19,9 @@ private func brightnessKeyEventCallback(
 
 // MARK: - BrightnessKeyService
 
-/// Intercepts macOS brightness keys and routes them to the display under the mouse cursor.
-/// When the cursor is on an external display the key event is consumed and the external
-/// display's brightness is adjusted via BrightnessService. When the cursor is on the
-/// built-in display the event is passed through so macOS adjusts it normally.
-/// Also intercepts the volume/mute keys when the default audio output is a monitor with
-/// DDC speaker volume, routing them to VolumeService (see routeVolumePress).
+/// Routes brightness keys to the display under the cursor: on an external the event is consumed and
+/// BrightnessService adjusts it; on the built-in it passes through. Also routes volume and mute to
+/// VolumeService when the audio output is a monitor with DDC volume (routeVolumePress).
 @MainActor
 final class BrightnessKeyService: @unchecked Sendable {
     static let shared = BrightnessKeyService()
@@ -37,22 +33,16 @@ final class BrightnessKeyService: @unchecked Sendable {
     private var runLoopSource: CFRunLoopSource?
     /// Retained Unmanaged reference passed into the C callback. Released in stop().
     private var selfRetained: Unmanaged<BrightnessKeyService>?
-    /// Monotonic time (systemUptime) of the last tap disable. retryUntilArmed
-    /// waits rearmSettleDelay past this before re-arming, to avoid the freeze
-    /// a re-arm during an unresolved revoke causes.
+    /// systemUptime of the last tap disable. retryUntilArmed waits rearmSettleDelay past it, since a re-arm
+    /// during an unresolved revoke freezes input.
     private var disabledAt: TimeInterval = 0
-    /// The current tap has received an event. On macOS 27.3 a tap made under a
-    /// "Choose Apps" grant never does (see KeyAccess).
+    /// The current tap has received an event. On macOS 27.3 a tap made under "Choose Apps" never does (KeyAccess).
     private var heardEvent = false
-    /// Read once when the service is made at launch; false from the first time
-    /// trust drops, so a later grant is not judged by a stale launch answer.
+    /// Read at launch; false once trust drops, so a later grant is not judged by a stale answer.
     private(set) var trustedSinceLaunch = AXIsProcessTrusted()
-    /// The user turned the keys switch on this session, in the panel or the
-    /// Keyboard tab, so on macOS 27.3 both show the steps until the keys work.
+    /// The user turned the keys switch on this session, so on macOS 27.3 the steps show until the keys work.
     var asked = false
 
-    /// How far the keys can work, for the permission rows in the panel and the
-    /// Keyboard tab.
     var access: KeyAccess {
         var split = false
         if #available(macOS 27.3, *) { split = true }
@@ -63,8 +53,7 @@ final class BrightnessKeyService: @unchecked Sendable {
     }
 
     // MARK: - NX Media Key Constants
-    // `nonisolated` (immutable Sendable constants) so the nonisolated tap
-    // callback can read them without hopping to the main actor.
+    // `nonisolated` constants so the tap callback can read them off the main actor.
 
     /// CGEventType raw value for NSSystemDefined / NX_SYSDEFINED events (media keys).
     private nonisolated static let cgEventTypeSystemDefinedRaw: UInt32 = 14
@@ -74,36 +63,32 @@ final class BrightnessKeyService: @unchecked Sendable {
     private nonisolated static let nxKeytypeBrightnessUp: Int = 2
     /// NX_KEYTYPE_BRIGHTNESS_DOWN
     private nonisolated static let nxKeytypeBrightnessDown: Int = 3
-    /// NX_KEYTYPE_SOUND_UP / NX_KEYTYPE_SOUND_DOWN / NX_KEYTYPE_MUTE
+    /// NX_KEYTYPE_SOUND_UP / SOUND_DOWN / MUTE
     private nonisolated static let nxKeytypeSoundUp: Int = 0
     private nonisolated static let nxKeytypeSoundDown: Int = 1
     private nonisolated static let nxKeytypeMute: Int = 7
 
-    /// Tap lifecycle at notice: #57 lost a round trip on a silently dead tap.
+    /// Notice level: #57 lost a round trip on a silently dead tap.
     private nonisolated static let log = Logger(subsystem: "com.crisp.app", category: "keys")
 
     // MARK: - Start / Stop
 
-    /// Starts the tap whenever trust is effective, not only at launch: after an upgrade
-    /// the launch-time check can read false while macOS re-validates the bundle.
+    /// Starts the tap whenever trust is effective, not only at launch: after an upgrade the launch-time
+    /// check can read false while macOS re-validates the bundle.
     func startIfTrusted() {
         if AXIsProcessTrusted() { start() }
     }
 
-    /// Installs the event tap. Requires Accessibility permissions.
-    /// Safe to call multiple times, a running tap will not be re-created.
+    /// Safe to call multiple times: a running tap is not re-created.
     func start() {
         guard eventTap == nil else { return }
 
-        // Try creating the tap directly, AXIsProcessTrusted can be unreliable
-        // with ad-hoc signed Debug builds (TCC entry invalidates after each rebuild).
+        // Create the tap directly: AXIsProcessTrusted is unreliable with ad-hoc signed Debug builds.
         let retained = Unmanaged.passRetained(self)
         selfRetained = retained
 
-        // Also tap keyDown (type 10), not just NX_SYSDEFINED. When there is no built-in display to
-        // target (e.g. clamshell) macOS can suppress the brightness NX_SYSDEFINED aux event while
-        // the raw keyDown still flows, so a SYSDEFINED-only tap goes dead there. See the keyDown
-        // fallback in handleEventFromCallback. (issue #21)
+        // Also tap keyDown (type 10): with no built-in display (clamshell) macOS can suppress the NX_SYSDEFINED
+        // brightness event while the raw keyDown still flows (#21).
         let mask = CGEventMask(1 << Self.cgEventTypeSystemDefinedRaw)
             | CGEventMask(1 << CGEventType.keyDown.rawValue)
 
@@ -135,7 +120,6 @@ final class BrightnessKeyService: @unchecked Sendable {
         Self.log.notice("key tap armed")
     }
 
-    /// Removes the event tap and releases the retained self reference.
     func stop() {
         stopTrustWatchdog()
         if let tap = eventTap {
@@ -153,16 +137,14 @@ final class BrightnessKeyService: @unchecked Sendable {
     }
 
     // MARK: - Accessibility retry
-    // No system notification exists for Accessibility-trust changes, so this polls and also
-    // retries on app-activation. Do not bound it to a fixed timeout and give up: that leaves
-    // the feature dead until an app restart.
+    // No system notification exists for trust changes, so poll and retry on app activation. Never give up
+    // after a timeout: the feature would stay dead until a restart.
 
     private var pollTimer: Timer?
     private var activationObserver: NSObjectProtocol?
 
     private func retryUntilArmed() {
-        // ponytail: unbounded 2s poll; tapCreate is cheap and it stops the instant the grant
-        // lands. The activation observer just makes it feel instant when the user clicks back in.
+        // ponytail: unbounded 2s poll; tapCreate is cheap. The activation observer makes it feel instant.
         if pollTimer == nil {
             Self.log.notice("key tap refused (Accessibility not granted for this build?), retrying every 2 s")
             pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] timer in
@@ -182,8 +164,7 @@ final class BrightnessKeyService: @unchecked Sendable {
         }
     }
 
-    /// Long enough to outlast the AXIsProcessTrusted()/TCC lag that follows a
-    /// revoke; re-arming before that churns and freezes input.
+    /// Outlasts the AXIsProcessTrusted()/TCC lag after a revoke; re-arming earlier churns and freezes input.
     private static let rearmSettleDelay: TimeInterval = 3.0
 
     /// disabledAt is 0 on the initial grant flow, so this arms immediately then.
@@ -192,8 +173,8 @@ final class BrightnessKeyService: @unchecked Sendable {
         let trusted = AXIsProcessTrusted()
         // A removal can disable the tap before the watchdog sees trust drop.
         if !trusted { trustedSinceLaunch = false }
-        // On macOS 27.3 a "Choose Apps" grant with no app set to Always lets the tap be
-        // made while trust reads false; the watchdog then tears it down, every 4 s.
+        // On 27.3 a "Choose Apps" grant with no app set to Always lets the tap be made while trust reads false;
+        // the watchdog then tears it down every 4 s.
         if #available(macOS 27.3, *), !trusted { return }
         start()
     }
@@ -208,16 +189,14 @@ final class BrightnessKeyService: @unchecked Sendable {
     }
 
     // MARK: - Trust watchdog
-    // A revoke freezes clicks system-wide for ~1s while WindowServer force-times-out the tap;
-    // waiting for that timeout event means waiting through the freeze. So this polls trust
-    // faster than that timeout and tears the tap down itself the instant it drops.
+    // A revoke freezes clicks system-wide for ~1s until WindowServer times the tap out. Poll trust faster
+    // than that and tear the tap down at once.
 
     private var trustWatchdog: Timer?
 
     private func startTrustWatchdog() {
         guard trustWatchdog == nil else { return }
-        // ponytail: 0.5s poll, well inside the ~1s WindowServer tap-timeout; AXIsProcessTrusted()
-        // is a cheap TCC lookup so 2x/sec while armed is negligible.
+        // ponytail: 0.5s poll, inside the ~1s tap timeout; AXIsProcessTrusted() is a cheap TCC lookup.
         trustWatchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
             // As with the poll timer, the timer stays out of the main-actor block.
             guard let self else { timer.invalidate(); return }
@@ -239,21 +218,16 @@ final class BrightnessKeyService: @unchecked Sendable {
     }
 
     // MARK: - Event Handling
-    // Called from the C callback which runs on the main run loop thread.
-    // We use nonisolated so Swift 6 doesn't complain about CGEvent (non-Sendable) crossing
-    // actor boundaries; all actual state access is done synchronously on the main thread.
+    // nonisolated so Swift 6 accepts CGEvent (non-Sendable) crossing actors; all state access is synchronous on main.
 
-    /// Returns nil to consume the event, or a passthrough of `event` to let it
-    /// continue. Separated from the callback to keep the C-bridging function minimal.
+    /// Returns nil to consume the event, or a passthrough of it.
     nonisolated func handleEventFromCallback(
         type: CGEventType,
         event: CGEvent
     ) -> Unmanaged<CGEvent>? {
-        // The system disabled the tap. Never re-enable it here: after a revoke,
-        // AXIsProcessTrusted() keeps returning a cached true for a second or
-        // two, and re-enabling in that window churns and freezes clicks
-        // system-wide. Tear it down instead and let retryUntilArmed re-install
-        // it once trust has actually resolved.
+        // The system disabled the tap. Never re-enable it here: after a revoke AXIsProcessTrusted() keeps
+        // returning a cached true for a second or two, and re-enabling then freezes clicks system-wide. Tear it
+        // down and let retryUntilArmed re-install it once trust has resolved.
         if type.rawValue == CGEventType.tapDisabledByTimeout.rawValue ||
            type.rawValue == CGEventType.tapDisabledByUserInput.rawValue {
             Self.log.notice("key tap disabled by the system (\(type.rawValue == CGEventType.tapDisabledByTimeout.rawValue ? "timeout" : "user input", privacy: .public)), re-arming after settle")
@@ -275,10 +249,8 @@ final class BrightnessKeyService: @unchecked Sendable {
             }
         }
 
-        // Fallback: raw keyDown for brightness (144/145). In clamshell mode macOS can suppress
-        // the NX_SYSDEFINED aux event while the raw keyDown still flows (issue #21). Third-party
-        // keyboards in media-key mode send the pair as F14/F15 (107/113) with no SYSDEFINED
-        // event at all (issue #69).
+        // Raw keyDown fallback (144/145): in clamshell macOS can suppress the NX_SYSDEFINED event (#21).
+        // Third-party keyboards in media-key mode send F14/F15 (107/113) with no SYSDEFINED event (#69).
         if type.rawValue == CGEventType.keyDown.rawValue {
             let kc = event.getIntegerValueField(.keyboardEventKeycode)
             switch kc {
@@ -295,7 +267,6 @@ final class BrightnessKeyService: @unchecked Sendable {
             return Unmanaged.passUnretained(event)
         }
 
-        // Convert to NSEvent to inspect media-key subtype.
         guard let nsEvent = NSEvent(cgEvent: event) else { return Unmanaged.passUnretained(event) }
         guard nsEvent.subtype.rawValue == Self.nxSubtypeAuxControlButtons else {
             return Unmanaged.passUnretained(event)
@@ -318,21 +289,17 @@ final class BrightnessKeyService: @unchecked Sendable {
         }
     }
 
-    /// Shared routing for a brightness key-down, from both the media-key and the
-    /// raw-keyDown path. Returns nil to consume when we adjusted a display
-    /// ourselves, or a pass-through of `event` otherwise.
+    /// Brightness key-down routing from both the media-key and raw-keyDown paths. nil consumes the event.
     nonisolated private func routeBrightnessPress(up: Bool, event: CGEvent) -> Unmanaged<CGEvent>? {
         let fine = event.flags.contains([.maskAlternate, .maskShift])
-        // Explicit targets (allDisplays/selected) win; only underCursor (or a
-        // selected set with nothing attached) falls through below. The tap
-        // runs on the main run loop, so assumeIsolated is safe here.
+        // Explicit targets (allDisplays/selected) win; underCursor, or a selected set with nothing attached,
+        // falls through. The tap is on the main run loop, so assumeIsolated is safe.
         let hasExplicitTargets = MainActor.assumeIsolated { self.explicitTargets() != nil }
         if hasExplicitTargets {
             Task { @MainActor in
                 if let targets = self.explicitTargets() { self.adjustDisplays(targets, up: up, fine: fine) }
             }
-            // Consume: we adjust every target (built-in included) ourselves, so
-            // macOS must not also bump the built-in on top.
+            // Consume: macOS must not also bump the built-in.
             return nil
         }
 
@@ -343,11 +310,9 @@ final class BrightnessKeyService: @unchecked Sendable {
             return Unmanaged.passUnretained(event)
         }
 
-        // Consume only when we can confirm the cursor is on a live, controllable
-        // external display: leaving clamshell briefly leaves NSScreen reporting a
-        // stale external Crisp has already dropped, and consuming there swallowed
-        // the press (built-in dead until macOS settled, ~30s). Fail safe: pass
-        // through if we can't confirm a live external. (issue #12)
+        // Consume only when the cursor is on a live, controllable external: leaving clamshell leaves NSScreen
+        // reporting a stale external, and consuming there swallowed the press (built-in dead ~30s). Fail safe:
+        // pass through when unsure (#12).
         let displayID = screenNumber
         let isControllableExternal = MainActor.assumeIsolated {
             guard let display = DisplayManagerAccessor.shared.displays.first(where: { $0.displayID == displayID })
@@ -364,23 +329,19 @@ final class BrightnessKeyService: @unchecked Sendable {
             self.adjustDisplays([display], up: up, fine: fine)
         }
 
-        // Return nil to consume (suppress) the event so macOS doesn't also adjust built-in brightness.
         return nil
     }
 
-    /// Routes a volume/mute key-down to DDC speaker volume, only when the
-    /// default audio output is that monitor (issue #23): HDMI/DP audio has no
-    /// macOS volume control otherwise, and any other route passes through.
+    /// Routes volume/mute to DDC speaker volume only when the default audio output is that monitor (#23):
+    /// HDMI/DP audio has no macOS volume control otherwise. Other routes pass through.
     nonisolated private func routeVolumePress(keyCode: Int, event: CGEvent) -> Unmanaged<CGEvent>? {
-        // Resolved synchronously on the main thread (this tap runs on the main run
-        // loop): consume only when a live DDC-volume display owns the audio output.
+        // Resolved synchronously on main: consume only when a live DDC-volume display owns the audio output.
         let targets = MainActor.assumeIsolated {
             VolumeService.shared.volumeKeyTargets(in: DisplayManagerAccessor.shared.displays)
         }
         guard let primary = targets.first else { return Unmanaged.passUnretained(event) }
 
-        // Option+Shift moves a quarter of a stop, the same finer grid the brightness
-        // keys use. Read off the event here, where the flags still are.
+        // Option+Shift moves a quarter stop, as the brightness keys do. Read here, where the flags still are.
         let fine = event.flags.contains([.maskAlternate, .maskShift])
         Task { @MainActor in
             let service = VolumeService.shared
@@ -405,13 +366,12 @@ final class BrightnessKeyService: @unchecked Sendable {
                 )
             }
         }
-        // Consume: macOS must not also show its "no volume control" OSD on top.
+        // Consume: macOS must not also show its "no volume control" OSD.
         return nil
     }
 
-    /// The Brightness Keys target setting's displays, or nil to leave the
-    /// choice to the pointer (underCursor, or a selected set with none
-    /// attached, so a press still does something instead of being dead).
+    /// The Brightness Keys target setting's displays, or nil to leave it to the pointer (also a selected set
+    /// with none attached, so a press still does something).
     private func explicitTargets() -> [DisplayInfo]? {
         let displays = DisplayManagerAccessor.shared.displays
         switch SettingsService.shared.brightnessKeyTarget {
@@ -426,10 +386,8 @@ final class BrightnessKeyService: @unchecked Sendable {
         }
     }
 
-    /// Steps brightness for a shortcut bound in Settings > Keyboard Shortcuts
-    /// (issue #160), for keyboards whose brightness keys are missing or taken.
-    /// Same stops, fades, banner and targets as the keys, except it moves the
-    /// built-in itself under the cursor: a shortcut has no event to pass through.
+    /// Steps brightness for a shortcut from Settings > Keyboard Shortcuts (#160). Same stops, fades, banner
+    /// and targets as the keys, but it moves the built-in itself: a shortcut has no event to pass through.
     func adjustFromShortcut(up: Bool) {
         if let targets = explicitTargets() {
             adjustDisplays(targets, up: up)
@@ -443,10 +401,8 @@ final class BrightnessKeyService: @unchecked Sendable {
         adjustDisplays([display], up: up)
     }
 
-    /// Volume shortcuts from Settings > Keyboard Shortcuts (#23, #160) press the
-    /// real volume keys, so macOS steps whatever output is selected and draws its
-    /// own banner, and the tap above still routes a DDC monitor's press. Posting
-    /// needs Accessibility, like the brightness keys.
+    /// Volume shortcuts (#23, #160) press the real volume keys, so macOS steps the selected output and the
+    /// tap still routes a DDC monitor's press. Posting needs Accessibility.
     func adjustVolumeFromShortcut(up: Bool) {
         postMediaKey(up ? Self.nxKeytypeSoundUp : Self.nxKeytypeSoundDown)
     }
@@ -455,12 +411,10 @@ final class BrightnessKeyService: @unchecked Sendable {
         postMediaKey(Self.nxKeytypeMute)
     }
 
-    /// One key down and up as NX_SYSDEFINED events (subtype 8, the media keys),
-    /// with no modifier flags, so a held shortcut modifier does not turn the press
-    /// into Option+Volume (Sound settings) or a fine step.
+    /// One key down and up as NX_SYSDEFINED events (subtype 8, the media keys) with no modifier flags, so a
+    /// held shortcut modifier does not turn the press into Option+Volume (Sound settings) or a fine step.
     private func postMediaKey(_ key: Int) {
-        // Not CGPreflightPostEventAccess: it kept answering false after a grant
-        // until relaunch, while this one follows the grant live.
+        // Not CGPreflightPostEventAccess: it kept answering false after a grant until relaunch.
         guard AXIsProcessTrusted() else {
             Self.log.notice("volume shortcut: no Accessibility, key press not posted")
             return
@@ -482,14 +436,11 @@ final class BrightnessKeyService: @unchecked Sendable {
         let matchByLuminance: Bool
     }
 
-    /// Tracks the latest combined target during rapid key repeats so a held key
-    /// advances stop-by-stop instead of re-reading a mid-fade brightness value.
+    /// The latest combined target during key repeats, so a held key advances stop by stop, not from a mid-fade value.
     private var inFlightCombined: InFlightCombined?
 
-    /// Moves each display to its next stop through BrightnessService's smooth
-    /// fade, and shows the HUD. Backs every key mode and the shortcuts; `fine`
-    /// is the quarter step Option+Shift asks for (a shortcut always moves a
-    /// whole stop).
+    /// Moves each display to its next stop through BrightnessService's fade and shows the HUD. `fine` is the
+    /// Option+Shift quarter step (a shortcut always moves a whole stop).
     @MainActor
     private func adjustDisplays(_ displays: [DisplayInfo], up: Bool, fine: Bool = false) {
         let screens = NSScreen.screens
@@ -516,8 +467,7 @@ final class BrightnessKeyService: @unchecked Sendable {
         fine: Bool
     ) {
         for display in displays {
-            // Step from the fade's target while one is running, not from the value
-            // it is passing through, or a held key never gets past the first stop.
+            // Step from the running fade's target, not the value it passes through, or a held key never passes the first stop.
             let from = BrightnessService.shared.inFlightTarget(for: display.displayID) ?? display.brightness
             let newBrightness = max(0.0, min(display.maxBrightness,
                                              BrightnessKeySteps.next(from: from, up: up, fine: fine)))
@@ -530,12 +480,9 @@ final class BrightnessKeyService: @unchecked Sendable {
         }
     }
 
-    /// Steps multiple displays (All connected displays / Selected displays) on the
-    /// same 0...100 combined scale as `CombinedBrightnessView`: luminance-matched
-    /// when `matchBrightnessByLuminance` is on, or the same percentage on every
-    /// screen when off (#366).
-    /// Returns `.stepAll` or `.stepSubset` when screens above Combined 100%
-    /// (e.g. Extra Brightness) should step independently instead.
+    /// Steps several displays on the 0...100 combined scale of `CombinedBrightnessView`: luminance-matched when
+    /// `matchBrightnessByLuminance` is on, the same percentage otherwise (#366). Returns `.stepAll` or
+    /// `.stepSubset` when screens above Combined 100% (Extra Brightness) should step independently.
     @MainActor
     private func adjustDisplaysCombined(
         _ displays: [DisplayInfo],
@@ -545,8 +492,7 @@ final class BrightnessKeyService: @unchecked Sendable {
     ) -> CombinedBrightnessMath.MultiDisplayKeyMode {
         let service = BrightnessService.shared
         let matchByLuminance = SettingsService.shared.matchBrightnessByLuminance
-        // Use in-flight targets so a mid-fade handoff at the top of the combined
-        // scale sees externals already heading to 100% instead of bouncing back.
+        // In-flight targets, so a mid-fade handoff at the top of the scale does not bounce externals back.
         let states = displays.map {
             service.combinedDisplayState(
                 for: $0,
@@ -582,9 +528,8 @@ final class BrightnessKeyService: @unchecked Sendable {
                 return value
             case .builtinLinear(let linear):
                 let estimated = CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: linear)
-                // macOS's nonlinear curve can sit a few percent above sqrt(linear)*100;
-                // when settled at or below the Combined-100% linear level, treat the
-                // current brightness as the ceiling so even a fine step down rejoins Combined.
+                // macOS's curve can sit a few percent above sqrt(linear)*100: settled at or below the Combined-100% linear
+                // level, treat the current value as the ceiling so a fine step down rejoins Combined.
                 if service.inFlightTarget(for: display.displayID) == nil,
                    state.brightness <= 100.0,
                    let actualLinear = service.linearBrightness(for: display.displayID),
@@ -640,22 +585,18 @@ final class BrightnessKeyService: @unchecked Sendable {
 }
 
 extension BrightnessKeyService {
-    /// Arms the key tap and asks for Accessibility: the system prompt, plus the exact
-    /// System Settings pane, since the one-shot prompt may already be gone. Nothing is
-    /// asked at launch; the panel's Settings and Advanced Settings > Keyboard call this.
+    /// Arms the tap and asks for Accessibility: the system prompt plus the System Settings pane, since the
+    /// one-shot prompt may be gone. Nothing is asked at launch.
     static func requestAccess() {
         shared.asked = true
         shared.start()
-        // kAXTrustedCheckOptionPrompt is a global var in the Command Line Tools SDK;
-        // name the key outright rather than string-literal it.
-        // On macOS 27.3 this shows no dialog, but it puts Crisp under + > Recently
-        // Requested in System & App Protection Override.
+        // The key is named outright: kAXTrustedCheckOptionPrompt is a global var in the CLT SDK. On 27.3 this
+        // shows no dialog but lists Crisp under + > Recently Requested in System & App Protection Override.
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         openSettings()
     }
 
-    /// Privacy & Security > Accessibility, which macOS 27.3 renamed System & App
-    /// Protection Override (the anchor still lands there).
+    /// Accessibility, renamed System & App Protection Override on macOS 27.3 (the anchor still lands there).
     static func openSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)

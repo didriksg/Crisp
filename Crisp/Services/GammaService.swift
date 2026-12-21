@@ -3,13 +3,10 @@ import CoreGraphics
 @preconcurrency import ColorSync
 
 extension Notification.Name {
-    /// Posted by GammaService.set with the display UUID as the object, so an open
-    /// Image Adjustment view picks up a change it did not make.
+    /// Posted by GammaService.set with the display UUID as object, so an open Image Adjustment view sees outside changes.
     static let crispGammaAdjustmentDidChange = Notification.Name("crisp.gammaAdjustmentDidChange")
 }
 
-/// Applies software gamma / image adjustments to a display using
-/// CoreGraphics CGSetDisplayTransferByFormula / CGSetDisplayTransferByTable.
 final class GammaService: @unchecked Sendable {
     static let shared = GammaService()
     private var terminateObserver: NSObjectProtocol?
@@ -45,9 +42,7 @@ final class GammaService: @unchecked Sendable {
         }
     }
 
-    /// Reapplies on ColorSync profile-change notifications (issue #25). See
-    /// docs/brightness-notes.md (gamma and software brightness) for why.
-    /// No feedback loop: reapply only writes transfer tables, never profiles.
+    /// Reapplies on ColorSync profile changes (#25; docs/brightness-notes.md). No feedback loop: it writes tables, never profiles.
     private func observeProfileChanges() {
         let names = [
             kColorSyncDeviceProfilesNotification,
@@ -62,7 +57,6 @@ final class GammaService: @unchecked Sendable {
         }
     }
 
-    /// Re-applies every active (non-paused) adjustment. Idempotent.
     private func reapplyAllActive() {
         let ids = adjustmentsLock.withLock { Array(activeAdjustments.keys) }
         for id in ids { reapply(for: id) }
@@ -79,7 +73,6 @@ final class GammaService: @unchecked Sendable {
         }
     }
 
-    /// Incorporates the current software brightness factor; see BrightnessService.setSoftwareBrightness.
     func reapply(for displayID: CGDirectDisplayID) {
         let adj = adjustmentsLock.withLock { activeAdjustments[displayID] }
         guard let adj, !adj.isPaused else { return }
@@ -102,10 +95,8 @@ final class GammaService: @unchecked Sendable {
         }
     }
 
-    /// Apply identity transfer (gamma 1.0) to a single display without
-    /// discarding stored parameters. Used by "pause" mode.
+    /// Identity transfer that keeps the stored parameters (pause mode).
     func applyIdentity(for displayID: CGDirectDisplayID) {
-        // Mark the adjustment as paused so hasActiveAdjustment returns false.
         adjustmentsLock.withLock {
             if var adj = activeAdjustments[displayID] {
                 adj.isPaused = true
@@ -125,7 +116,6 @@ final class GammaService: @unchecked Sendable {
         _ = adjustmentsLock.withLock { activeAdjustments.removeValue(forKey: displayID) }
     }
 
-    /// Restore all online displays to identity gamma (per-display, avoids global reset).
     func restoreColorSync() {
         adjustmentsLock.withLock { activeAdjustments.removeAll() }
         var displayCount: UInt32 = 0
@@ -137,9 +127,8 @@ final class GammaService: @unchecked Sendable {
         }
     }
 
-    /// Puts the display back on a linear table, the vcgt of every factory profile. The
-    /// profile the user picked stays: clearing it here reverted their choice at every
-    /// reset. Software dimming shares the table, so a dimmed display gets its ramp back.
+    /// Back to a linear table (the vcgt of every factory profile). The user's profile stays: clearing it reverted
+    /// their choice at every reset. Software dimming shares the table, so a dimmed display gets its ramp back.
     func resetSingleDisplay(_ displayID: CGDirectDisplayID) {
         _ = adjustmentsLock.withLock { activeAdjustments.removeValue(forKey: displayID) }
         if let factor = BrightnessService.shared.currentSoftwareBrightness(for: displayID) {
@@ -152,14 +141,11 @@ final class GammaService: @unchecked Sendable {
         CGSetDisplayTransferByTable(displayID, UInt32(size), &r, &g, &b)
     }
 
-    /// One fade per display, touched only on the main thread (see set).
     private var fades: [CGDirectDisplayID: BrightnessAnimator] = [:]
 
-    /// Sets, applies and saves a display's adjustment in one step, for the view and
-    /// anything else that changes it. Neutral values clear the saved state and reset
-    /// the table (resetSingleDisplay); paused values are saved but show identity. With `fade`,
-    /// the display glides there from what it shows now (presets, like brightness);
-    /// the saved state and the notification change at once. A new set stops a fade.
+    /// Sets, applies and saves an adjustment. Neutral values clear the saved state and reset the table; paused
+    /// values are saved but show identity. With `fade` the display glides there (presets); the saved state and
+    /// notification change at once. A new set stops a fade.
     @MainActor
     func set(_ adj: GammaAdjustment, for display: DisplayInfo, fade: TimeInterval = 0) {
         let displayID = display.displayID
@@ -174,7 +160,7 @@ final class GammaService: @unchecked Sendable {
         if fade > 0, !adj.isPaused, shown != adj {
             let animator = fades[displayID] ?? BrightnessAnimator()
             fades[displayID] = animator
-            // 60 steps a second: a table write takes about 0.06 ms, so the main thread keeps up.
+            // 60 steps a second: a table write takes about 0.06 ms.
             animator.animate(from: 0, to: 1, steps: Int(fade * 60), duration: fade) { [weak self] fraction, isLast in
                 guard let self else { return }
                 if isLast {
@@ -203,8 +189,7 @@ final class GammaService: @unchecked Sendable {
 
     // MARK: - Persistence (displayUUID keyed, survives displayID reassignment; issue #32)
 
-    /// Keyed by the display's stable UUID, not `CGDirectDisplayID` (issue #32). See
-    /// docs/brightness-notes.md (gamma and software brightness) for why.
+    /// Keyed by the display's UUID, not CGDirectDisplayID (#32; docs/brightness-notes.md).
     @MainActor
     func saveState(_ adj: GammaAdjustment, for display: DisplayInfo) {
         let dict: [String: Any] = [
@@ -246,10 +231,8 @@ final class GammaService: @unchecked Sendable {
         UserDefaults.standard.removeObject(forKey: GammaPersistenceKey.uuidKey(for: display.displayUUID))
     }
 
-    /// Moves legacy displayID-keyed state onto the UUID key (issue #32). Idempotent;
-    /// never overwrites an existing UUID entry. Does not touch a legacy key with no
-    /// live display right now: guessing which physical display it belonged to is the
-    /// exact bug this migration fixes.
+    /// Moves legacy displayID-keyed state onto the UUID key (#32). Idempotent; never overwrites a UUID entry;
+    /// skips a legacy key with no live display, since guessing its owner is the bug being fixed.
     @MainActor
     func migrateLegacyStateIfNeeded(for displays: [DisplayInfo]) {
         let defaults = UserDefaults.standard
@@ -267,8 +250,7 @@ final class GammaService: @unchecked Sendable {
         }
     }
 
-    /// Re-applies the persisted gamma adjustment for a display (e.g. after wake from sleep
-    /// or display reconnect). No-op if no saved state exists or the adjustment is paused.
+    /// After wake or reconnect. No-op with no saved state or when paused.
     @MainActor
     func reapplyIfNeeded(for display: DisplayInfo) {
         guard let adj = loadSavedState(for: display), !adj.isPaused else { return }
@@ -287,18 +269,15 @@ final class GammaService: @unchecked Sendable {
 
     private func applyFormula(_ adj: GammaAdjustment, for displayID: CGDirectDisplayID) {
         var p = channelParams(for: adj)
-        // Incorporate software brightness factor so BrightnessService and GammaService
-        // do not overwrite each other's transfer function.
+        // Include the software brightness factor so the two services do not overwrite each other's table.
         let brightnessFactor = max(0.05, BrightnessService.shared.currentSoftwareBrightness(for: displayID) ?? 1.0)
         p.rHi *= brightnessFactor
         p.gHi *= brightnessFactor
         p.bHi *= brightnessFactor
-        // Boost region (factor > 1, external in HDR mode): entries may rise to
-        // the boosted top; in the normal range the 1.0 ceiling is unchanged.
+        // Boost region (factor > 1, external in HDR): entries may rise to the boosted top.
         let cap = max(1.0, brightnessFactor)
 
-        // Built by hand, not via CGSetDisplayTransferByFormula: see docs/brightness-notes.md
-        // (gamma and software brightness) for why.
+        // Built by hand, not via CGSetDisplayTransferByFormula (docs/brightness-notes.md, gamma and software brightness).
         let capacity = 256
         var redTable   = [CGGammaValue](repeating: 0, count: capacity)
         var greenTable = [CGGammaValue](repeating: 0, count: capacity)
@@ -317,30 +296,25 @@ final class GammaService: @unchecked Sendable {
     }
 
     private func channelParams(for adj: GammaAdjustment) -> ChannelParams {
-        // ── Gamma exponent ──────────────────────────────────────────────
-        // slider=0 → exp=1.0; +100 → 0.5 (brighter curve); -100 → 2.0 (darker)
+        // Gamma exponent: slider 0 gives 1.0, +100 gives 0.5 (brighter), -100 gives 2.0.
         let globalGammaExp = pow(2.0, -adj.gammaVal / 100.0)
         let rGammaExp = globalGammaExp * pow(2.0, -adj.rGamma / 100.0)
         let gGammaExp = globalGammaExp * pow(2.0, -adj.gGamma / 100.0)
         let bGammaExp = globalGammaExp * pow(2.0, -adj.bGamma / 100.0)
 
-        // ── Gain (output ceiling / brightness scale) ────────────────────
-        // slider=0 → 1.0; +100 → 2.0; -100 → 0.0
+        // Gain: 0 gives 1.0, +100 gives 2.0, -100 gives 0.0.
         let globalGain = max(0.0, 1.0 + adj.gain / 100.0)
         let rGain = max(0.0, globalGain * (1.0 + adj.rGain / 100.0))
         let gGain = max(0.0, globalGain * (1.0 + adj.gGain / 100.0))
         let bGain = max(0.0, globalGain * (1.0 + adj.bGain / 100.0))
 
-        // ── Color temperature ───────────────────────────────────────────
         let (tempR, tempG, tempB) = colorTempFactors(adj.colorTemperature)
 
-        // Per-channel max after gain × color-temp
         let rHiBase = rGain * tempR
         let gHiBase = gGain * tempG
         let bHiBase = bGain * tempB
 
-        // ── Contrast (symmetric push/pull of min and max) ───────────────
-        // ±100% → ±0.4 shift, widening/narrowing the output range
+        // Contrast: +-100% shifts min and max by +-0.4.
         let contrastShift = adj.contrast / 250.0
 
         var rLo = 0.0 - contrastShift
@@ -350,14 +324,13 @@ final class GammaService: @unchecked Sendable {
         var gHi = gHiBase + contrastShift
         var bHi = bHiBase + contrastShift
 
-        // ── Inversion (swap min ↔ max per channel) ─────────────────────
         if adj.isInverted {
             swap(&rLo, &rHi)
             swap(&gLo, &gHi)
             swap(&bLo, &bHi)
         }
 
-        // No [0,1] clamp here: see docs/brightness-notes.md (gamma and software brightness).
+        // No [0,1] clamp here (docs/brightness-notes.md, gamma and software brightness).
 
         return ChannelParams(
             rLo: rLo, rHi: rHi, rGam: rGammaExp,
@@ -367,10 +340,10 @@ final class GammaService: @unchecked Sendable {
 
     // MARK: - Color temperature (Tanner Helland algorithm)
 
-    /// Returns per-channel gain multipliers normalised so that 6500 K → (1, 1, 1).
+    /// Per-channel gains normalised so 6500 K gives (1, 1, 1).
     private func colorTempFactors(_ sliderValue: Double) -> (r: Double, g: Double, b: Double) {
         guard sliderValue != 0.0 else { return (1.0, 1.0, 1.0) }
-        // positive slider = warmer (lower K); negative = cooler (higher K)
+        // Positive slider is warmer (lower K).
         let kelvin: Double
         if sliderValue > 0 {
             kelvin = 6500.0 - sliderValue / 100.0 * 4500.0  // 6500 K → 2000 K
@@ -426,12 +399,10 @@ final class GammaService: @unchecked Sendable {
         var blueTable  = [CGGammaValue](repeating: 0, count: capacity)
 
         var p = channelParams(for: adj)
-        // Incorporate software brightness factor, matching applyFormula behaviour.
         let brightnessFactor = max(0.05, BrightnessService.shared.currentSoftwareBrightness(for: displayID) ?? 1.0)
         p.rHi *= brightnessFactor
         p.gHi *= brightnessFactor
         p.bHi *= brightnessFactor
-        // Matches applyFormula: the boost region may rise above 1.0.
         let cap = max(1.0, brightnessFactor)
 
         for i in 0..<capacity {
@@ -440,7 +411,6 @@ final class GammaService: @unchecked Sendable {
             func tableValue(lo: Double, hi: Double, gam: Double) -> CGGammaValue {
                 let raw = lo + (hi - lo) * pow(input, gam)
                 let clamped = max(0.0, min(cap, raw))
-                // Quantize to `levels` discrete steps
                 let stepped = floor(clamped * Double(levels)) / Double(levels)
                 return CGGammaValue(stepped)
             }
