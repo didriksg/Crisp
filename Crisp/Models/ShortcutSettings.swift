@@ -1,6 +1,6 @@
 import Foundation
 
-/// Persists shortcut assignments and keeps each key combination assigned to one action.
+/// Persists shortcut assignments; each key combination belongs to one action.
 @MainActor
 struct ShortcutSettings {
     enum Action: String, CaseIterable {
@@ -22,8 +22,8 @@ struct ShortcutSettings {
 
     subscript(action: Action) -> KeyboardShortcut? { shortcuts[action] }
 
-    /// Last assignment wins across static actions and presets. Returns whether presets
-    /// changed, so the caller knows whether to save them before rebuilding registrations.
+    /// Last assignment wins across static actions and presets. Returns whether presets changed,
+    /// so the caller saves them before rebuilding registrations.
     mutating func assign(_ shortcut: KeyboardShortcut?, to action: Action, presets: inout [DisplayPreset]) -> Bool {
         var changedPresets = false
         if let shortcut {
@@ -37,7 +37,7 @@ struct ShortcutSettings {
         return changedPresets
     }
 
-    /// Returns false for a deleted preset without taking its proposed combo from anyone.
+    /// False for a deleted preset, without taking its combo from anyone.
     mutating func assign(_ shortcut: KeyboardShortcut?, toPresetID id: UUID, presets: inout [DisplayPreset]) -> Bool {
         guard let index = presets.firstIndex(where: { $0.id == id }) else { return false }
         if let shortcut {

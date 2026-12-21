@@ -2,17 +2,16 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The Advanced Settings window: configuration that Crisp works without (docs/DESIGN.md,
-/// "Advanced Settings window"). AppKit owns the window and the toolbar tabs, SwiftUI draws
-/// each tab. The SwiftUI Settings scene is not used: it opens only from a view inside a
-/// scene, and the panel's views have none (docs/best-practice/settings-window.md).
+/// The Advanced Settings window: configuration Crisp works without (docs/DESIGN.md, "Advanced
+/// Settings window"). AppKit owns the window and toolbar tabs, SwiftUI draws each tab. The SwiftUI
+/// Settings scene opens only from a view inside a scene, which the panel's views lack
+/// (docs/best-practice/settings-window.md).
 @MainActor
 final class AdvancedSettingsWindowController: NSWindowController, NSWindowDelegate {
     static let virtualDisplaysTab = "display.2"
     static let contentWidth: CGFloat = 520
     private let displayManager: DisplayManager
     private var displaysWatch: AnyCancellable?
-    /// Each tab's full height, as it last reported it.
     private var heights: [String: CGFloat] = [:]
 
     init(displayManager: DisplayManager) {
@@ -23,22 +22,20 @@ final class AdvancedSettingsWindowController: NSWindowController, NSWindowDelega
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    /// `tab` is a tab's identifier (its symbol name) to open on, or nil for the last tab.
     func show(tab: String? = nil) {
         if window == nil { window = makeWindow() }
         if let tab, let tabs = window?.contentViewController as? NSTabViewController {
             let index = tabs.tabView.indexOfTabViewItem(withIdentifier: tab)
             if index != NSNotFound { tabs.selectedTabViewItemIndex = index }
         }
-        // A Dock icon and a Cmd-Tab entry while the window is open (Didrik, 2026-11-18): an
-        // accessory app's window behind other apps could not be found again.
+        // A Dock icon and Cmd-Tab entry while open (Didrik, 2026-11-18): an accessory app's window
+        // behind other apps could not be found again.
         NSApp.setActivationPolicy(.regular)
-        // Cmd-, from the nonactivating panel has no click activation token, so plain
-        // activate() leaves this window behind the previous app; ignoringOtherApps
-        // is the documented next step (docs/best-practice/settings-window.md).
+        // Cmd-, from the nonactivating panel has no click activation token, so plain activate() leaves
+        // this window behind; ignoringOtherApps is the documented next step
+        // (docs/best-practice/settings-window.md).
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
-        // With keyboard navigation on, AppKit would ring the first switch at once.
         window?.makeFirstResponder(nil)
     }
 
@@ -46,8 +43,8 @@ final class AdvancedSettingsWindowController: NSWindowController, NSWindowDelega
         let savedTab = UserDefaults.standard.string(forKey: AdvancedSettingsTabs.lastTabKey)
         let tabs = AdvancedSettingsTabs()
         tabs.tabStyle = .toolbar
-        // No resize animation (Didrik, 2026-11-19): the tab controller animated only a
-        // tab's first showing, so switching felt different each time.
+        // No resize animation (Didrik, 2026-11-19): the tab controller animated only a tab's first
+        // showing, so switching felt different each time.
         tabs.transitionOptions = []
         tabs.onSelect = { [weak self] in self?.fit() }
         tabs.addTabViewItem(tab(AdvancedGeneralTab(), label: String(localized: "General"), symbol: "gearshape"))
@@ -56,8 +53,6 @@ final class AdvancedSettingsWindowController: NSWindowController, NSWindowDelega
                                 symbol: Self.virtualDisplaysTab))
         tabs.addTabViewItem(tab(AdvancedAboutTab(), label: String(localized: "About"), symbol: "info.circle"))
         let displaysTab = tab(AdvancedDisplaysTab(), label: String(localized: "Displays"), symbol: "display")
-        // The Displays tab is there only while it has a display to list.
-        // DisplayManager publishes on the main thread.
         displaysWatch = displayManager.$displays.sink { [weak tabs] displays in
             MainActor.assumeIsolated {
                 guard let tabs else { return }
@@ -76,7 +71,6 @@ final class AdvancedSettingsWindowController: NSWindowController, NSWindowDelega
         let window = AdvancedSettingsWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
-        // fullScreenAuxiliary: the panel needed it to show over a full-screen app.
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.delegate = self
         let name = "CrispAdvancedSettings"
@@ -86,10 +80,9 @@ final class AdvancedSettingsWindowController: NSWindowController, NSWindowDelega
     }
 
     private func tab(_ view: some View, label: String, symbol: String) -> NSTabViewItem {
-        // The tab controller sizes the window and the tab's view from the tab's
-        // preferredContentSize. The hosting controller updated it only at a later layout
-        // (focus loss), so the tab reports its full height at once and fit() sets it. The
-        // scroll view takes over where the screen ends.
+        // The tab controller sizes the window from the tab's preferredContentSize. The hosting
+        // controller updated it only at a later layout (focus loss), so the tab reports its full
+        // height at once and fit() sets it; the scroll view takes over where the screen ends.
         let root = ScrollView {
             view
                 .environmentObject(displayManager)
@@ -112,8 +105,8 @@ final class AdvancedSettingsWindowController: NSWindowController, NSWindowDelega
         return item
     }
 
-    /// Sizes the selected tab to its full height, or to the room left above the bottom of
-    /// the screen, where it scrolls. The window keeps its top edge (AdvancedSettingsWindow).
+    /// Sizes the selected tab to its full height, or the room above the bottom of the screen,
+    /// where it scrolls. The window keeps its top edge (AdvancedSettingsWindow).
     private func fit() {
         guard let window, let tabs = window.contentViewController as? NSTabViewController,
               tabs.tabViewItems.indices.contains(tabs.selectedTabViewItemIndex) else { return }
@@ -128,19 +121,16 @@ final class AdvancedSettingsWindowController: NSWindowController, NSWindowDelega
         if item.viewController?.preferredContentSize != size { item.viewController?.preferredContentSize = size }
     }
 
-    /// A smaller screen may need a shorter window.
     func windowDidChangeScreen(_ notification: Notification) {
         fit()
     }
 
     func windowWillClose(_ notification: Notification) {
-        // A recording in this window must not leave every hotkey suspended.
         NotificationCenter.default.post(name: .crispStopShortcutRecording, object: nil)
         NSApp.setActivationPolicy(.accessory)
     }
 }
 
-/// Remembers the last tab across launches, as the HIG asks of a settings window.
 private final class AdvancedSettingsTabs: NSTabViewController {
     static let lastTabKey = "crisp.advancedSettingsLastTab"
     var onSelect: (() -> Void)?
@@ -155,11 +145,11 @@ private final class AdvancedSettingsTabs: NSTabViewController {
     }
 }
 
-/// Closes on Cmd-W itself (an accessory app's stock menu is not known to carry a Close
-/// item) and on Esc. A shortcut recording takes Esc first, to cancel the recording.
+/// Closes on Cmd-W itself (an accessory app's stock menu may carry no Close item) and on Esc.
+/// A shortcut recording takes Esc first, to cancel.
 private final class AdvancedSettingsWindow: NSWindow {
-    /// Every height change keeps the top edge, as Apple's settings windows grow down, and
-    /// stops at the bottom of the screen. The tab controller resizes from the bottom edge.
+    /// Every height change keeps the top edge, as Apple's settings windows grow down, and stops at
+    /// the bottom of the screen. The tab controller resizes from the bottom edge.
     override func setFrame(_ frameRect: NSRect, display flag: Bool) {
         var rect = frameRect
         if isVisible, rect.height != frame.height {
@@ -187,9 +177,9 @@ private final class AdvancedSettingsWindow: NSWindow {
 }
 
 extension AppDelegate {
-    /// Crisp opened again from Finder, Spotlight or the Dock while running (#345):
-    /// with the menu bar icon hidden, this is the only way back in. The flag is
-    /// always true, since the closed panel stays ordered in at alpha 0.
+    /// Crisp opened again from Finder, Spotlight or the Dock while running (#345): with the menu
+    /// bar icon hidden, the only way back in. The flag is always true, since the closed panel
+    /// stays ordered in at alpha 0.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         openAdvancedSettings()
         return false

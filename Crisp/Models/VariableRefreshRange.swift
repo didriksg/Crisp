@@ -2,15 +2,14 @@ import Foundation
 import IOKit
 import CoreGraphics
 
-/// Reads a panel's adaptive-sync floor from the IORegistry so the variable-refresh
-/// row can show the full range like System Settings ("Variable (48-180Hz)"). Matches
-/// the `IOMobileFramebufferShim` node by its EDID-derived vendor+product prefix (two
-/// identical panels share a floor, so ambiguity is harmless); `TimingElements` gives
-/// the range in 16.16 fixed point. Returns nil with no range; caller uses "up to NHz".
+/// Reads a panel's adaptive-sync floor from the IORegistry so the variable-refresh row can show
+/// the full range like System Settings ("Variable (48-180Hz)"). Matches the
+/// `IOMobileFramebufferShim` node by EDID-derived vendor+product prefix (identical panels share
+/// a floor); `TimingElements` gives the range in 16.16 fixed point. nil with no range.
 enum VariableRefreshRange {
     static func minimumRate(vendorNumber: UInt32, modelNumber: UInt32) -> Int? {
-        // The UUID keeps the EDID's raw byte order: vendor big-endian, product
-        // little-endian (CG's modelNumber is the decoded value, so swap it back).
+        // The UUID keeps the EDID's raw byte order: vendor big-endian, product little-endian (CG's
+        // modelNumber is decoded, so swap it back).
         let prefix = String(format: "%04X%02X%02X",
                             vendorNumber & 0xFFFF, modelNumber & 0xFF, (modelNumber >> 8) & 0xFF)
         var iterator = io_iterator_t()

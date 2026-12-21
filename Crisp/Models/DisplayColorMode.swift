@@ -1,6 +1,5 @@
 import Foundation
 
-/// One CADisplay color-format variant for an otherwise identical display timing.
 struct DisplayColorMode: Identifiable, Equatable, Sendable {
     let id: UInt64
     let width: Int
@@ -22,7 +21,6 @@ struct DisplayColorMode: Identifiable, Equatable, Sendable {
         return format.isEmpty ? bitDepthLabel : format.joined(separator: ", ")
     }
 
-    /// HDR modes name the subsampling without "YCbCr" ("HDR10_422LimitedRange").
     var colorEncoding: String {
         if colorMode.contains("444") { return "YCbCr 4:4:4" }
         if colorMode.contains("422") { return "YCbCr 4:2:2" }
@@ -64,8 +62,8 @@ struct DisplayColorMode: Identifiable, Equatable, Sendable {
         [bitDepthLabel, colorEncoding, rangeLabel ?? "", hdrMode].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    /// List order: RGB, then YCbCr from least to most subsampled, highest bit depth first,
-    /// full range before limited.
+    /// List order: RGB, then YCbCr least to most subsampled, highest bit depth first, full range before
+    /// limited.
     static func menuOrder(_ a: DisplayColorMode, _ b: DisplayColorMode) -> Bool {
         let rank = ["RGB": 0, "YCbCr 4:4:4": 1, "YCbCr 4:2:2": 2, "YCbCr 4:2:0": 3, "YCbCr": 4]
         let ra = rank[a.colorEncoding] ?? 5, rb = rank[b.colorEncoding] ?? 5
@@ -77,14 +75,11 @@ struct DisplayColorMode: Identifiable, Equatable, Sendable {
 }
 
 struct DisplayColorModeSnapshot: Equatable, Sendable {
-    /// The display's current mode after refreshing its CADisplay instance.
     let current: DisplayColorMode
     let compatibleModes: [DisplayColorMode]
-    /// Setting is available when the current timing has another compatible mode ID.
     var canSet: Bool { compatibleModes.contains { $0.id != current.id } }
 }
 
-/// Public display geometry recorded alongside a private color-format choice.
 struct DisplayTiming: Codable, Equatable, Sendable {
     let width: Int
     let height: Int
@@ -99,7 +94,6 @@ struct DisplayTiming: Codable, Equatable, Sendable {
     }
 }
 
-/// Color-mode IDs can change when WindowServer rebuilds the mode list.
 struct SavedColorMode: Codable, Sendable {
     let width: Int
     let height: Int
@@ -125,8 +119,8 @@ struct SavedColorMode: Codable, Sendable {
         return timing.matches(current)
     }
 
-    /// The format at any refresh rate of the saved size: macOS picks its own format
-    /// at a new rate, and the choice should follow (#384).
+    /// The format at any refresh rate of the saved size: macOS picks its own at a new rate, and
+    /// the choice should follow (#384).
     func matches(_ mode: DisplayColorMode) -> Bool {
         width == mode.width && height == mode.height
             && bitDepth == mode.bitDepth

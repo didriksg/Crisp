@@ -1,14 +1,14 @@
 import Foundation
 
-/// Builds the one-shot authorized install without a user-writable source pathname.
-/// Only numeric display identifiers and Base64-encoded, validated plist bytes enter the shell.
+/// Builds the one-shot authorized install without a user-writable source path. Only numeric
+/// display identifiers and Base64-encoded, validated plist bytes enter the shell.
 enum HiDPIOverrideCommand {
     static func install(vendor: UInt32, product: UInt32, scaledModes: [Data]) throws -> String {
         guard !scaledModes.isEmpty, scaledModes.count <= 4_096,
               scaledModes.allSatisfy({ $0.count == 8 }) else { throw InvalidModes() }
         let data = try PropertyListSerialization.data(
             fromPropertyList: ["scale-resolutions": scaledModes], format: .xml, options: 0)
-        // Leave ample headroom for Base64 and the shell template below macOS's argument limit.
+        // Headroom for Base64 and the shell template below macOS's argument limit.
         guard data.count <= 96 * 1_024 else { throw InvalidModes() }
         let directory = "/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-\(String(vendor, radix: 16))"
         let destination = "\(directory)/DisplayProductID-\(String(product, radix: 16))"
@@ -25,7 +25,7 @@ enum HiDPIOverrideCommand {
         """
     }
 
-    /// The existing authorization helper expects an already escaped AppleScript literal.
+    /// The authorization helper expects an already escaped AppleScript literal.
     static func appleScriptLiteral(_ command: String) -> String {
         command.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")

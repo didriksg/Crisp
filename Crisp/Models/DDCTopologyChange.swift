@@ -2,9 +2,9 @@ import CoreGraphics
 
 /// Which display IDs need their DDC transport invalidated after a reconfiguration.
 enum DDCTopologyChange {
-    /// IDs whose fingerprint (identity + channel location) changed since the last
-    /// refresh, plus ones that went away. An unchanged ID keeps its in-flight work,
-    /// so ID reuse across a reconnect and swaps between identical monitors are caught.
+    /// IDs whose fingerprint (identity + channel location) changed, plus ones that went away. An
+    /// unchanged ID keeps its in-flight work, so ID reuse across a reconnect and swaps between
+    /// identical monitors are caught.
     static func changedChannels(
         previous: [CGDirectDisplayID: String],
         current: [CGDirectDisplayID: String]

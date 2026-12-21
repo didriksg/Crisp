@@ -1,10 +1,9 @@
 import Foundation
 
-/// Pure absolute-luminance mapping for the combined brightness control.
-/// Display slider percentages are not comparable: Apple panels use a strongly
-/// perceptual curve while DDC exposes the monitor's luminance control directly.
+/// Absolute-luminance mapping for the combined brightness control. Slider percentages aren't
+/// comparable: Apple panels use a strongly perceptual curve, DDC exposes luminance directly.
 enum CombinedBrightnessMath {
-    /// Fine tuning after the nits-based match. 1.0 means equal estimated nits.
+    /// Fine tuning after the nits match; 1.0 means equal estimated nits.
     static let builtinAdjustmentRange: ClosedRange<Double> = 0.1...1.5
     static let defaultBuiltinAdjustment = 1.0
     /// Must stay aligned with BrightnessService's DDC + gamma blend boundary.
@@ -22,9 +21,8 @@ enum CombinedBrightnessMath {
         referenceMaxNits: Double?
     ) -> Double {
         guard maxBrightness.isFinite, maxBrightness > 0, combined.isFinite else { return 0 }
-        // Combined 0...100% stays within the normal SDR range even when Extra Brightness
-        // expands display.maxBrightness past 100%, leaving the boost region to the
-        // display's own slider.
+        // Combined 0...100% stays in the SDR range even when Extra Brightness raises
+        // display.maxBrightness; the boost region is the display's own slider.
         let sdrMax = min(maxBrightness, 100.0)
         guard let displayMaxNits, displayMaxNits.isFinite, displayMaxNits > 0,
               let referenceMaxNits, referenceMaxNits.isFinite, referenceMaxNits > 0 else {
@@ -54,13 +52,10 @@ enum CombinedBrightnessMath {
         return min(100.0, max(0.0, nits / referenceMaxNits * 100.0))
     }
 
-    /// Forced-software counterpart of `targetBrightness`: the whole range goes
-    /// through the gamma table, whose linear factors the panel curves into
-    /// luminance ∝ factor², so the percent for a desired luminance fraction is
-    /// its square root; the DDC-linear mapping leaves such a display far
-    /// darker than the combined handle asks for. Without nits metadata the
-    /// square root stays on a 1:1 scale (the curve belongs to the route, not
-    /// to the metadata).
+    /// Forced-software counterpart of `targetBrightness`: the whole range goes through the gamma
+    /// table, whose factors the panel curves into luminance ∝ factor², so the percent for a
+    /// luminance fraction is its square root (DDC-linear leaves such a display far darker).
+    /// Without nits metadata the root stays 1:1 (the curve belongs to the route).
     static func forcedSoftwareTargetBrightness(
         combined: Double,
         maxBrightness: Double,
@@ -75,16 +70,13 @@ enum CombinedBrightnessMath {
             let percent = sqrt(min(1.0, max(0.0, fraction))) * 100.0
             return min(sdrMax, max(0.0, percent))
         }
-        // No nits metadata: keep the route's curve on the display's own SDR scale,
-        // like targetBrightness's proportional fallback.
         let proportional = combined.isFinite ? combined / 100.0 : 0
         let percent = sqrt(min(1.0, max(0.0, proportional))) * sdrMax
         return min(sdrMax, max(0.0, percent))
     }
 
-    /// Forced-software counterpart of `controlValue`: brightness percent back
-    /// to the combined scale through the gamma square instead of the DDC-
-    /// linear percent. Without nits metadata the square stays on a 1:1 scale.
+    /// Forced-software counterpart of `controlValue`: percent back to the combined scale through
+    /// the gamma square. Without nits metadata the square stays 1:1.
     static func forcedSoftwareControlValue(
         brightness: Double,
         displayMaxNits: Double?,
@@ -100,9 +92,8 @@ enum CombinedBrightnessMath {
         return min(100.0, max(0.0, nits / referenceMaxNits * 100.0))
     }
 
-    /// Linear native-panel level (0...1) for the same absolute target. This is
-    /// passed to DisplayServicesSetLinearBrightness so macOS performs its own
-    /// nonlinear user-slider conversion instead of Crisp guessing the curve.
+    /// Linear native-panel level (0...1) for the same target, passed to
+    /// DisplayServicesSetLinearBrightness so macOS does its own nonlinear slider conversion.
     static func builtinLinearTarget(
         combined: Double,
         referenceMaxNits: Double,
@@ -117,17 +108,14 @@ enum CombinedBrightnessMath {
         return min(1.0, max(0.0, nits / builtinMaxNits))
     }
 
-    /// Estimated user-slider percent (0...100) for a built-in linear luminance
-    /// value (0...1). Used for HUD previews and in-flight key handoffs while
-    /// `DisplayServicesSetLinearBrightness` is still fading, so callers in
-    /// 0...200 percent space never step from a raw 0...1 linear target.
+    /// Estimated slider percent (0...100) for a built-in linear luminance (0...1), for HUD
+    /// previews and key handoffs while DisplayServicesSetLinearBrightness still fades, so callers
+    /// in 0...200 space never step from a raw 0...1 target.
     static func estimatedBuiltinPercent(forLinear linear: Double) -> Double {
         guard linear.isFinite else { return 0 }
         return sqrt(min(1.0, max(0.0, linear))) * 100.0
     }
 
-    /// Absolute-mode auto brightness runs in the opposite direction: derive
-    /// the external target from the built-in panel's current linear level.
     static func externalBrightnessMatchingBuiltin(
         builtinLinear: Double,
         builtinMaxNits: Double,
@@ -143,14 +131,12 @@ enum CombinedBrightnessMath {
             : defaultBuiltinAdjustment
         let externalNits = builtinLinear * builtinMaxNits / safeAdjustment
         let fraction = externalNits / externalMaxNits
-        // The whole range goes through gamma on the Software route: the forced-software curve.
         guard !softwareRoute else { return sqrt(min(1.0, max(0.0, fraction))) * 100.0 }
         return externalBrightness(forLuminanceFraction: fraction)
     }
 
-    /// Below 15%, Crisp layers gamma dimming on top of DDC backlight dimming.
-    /// The two factors multiply, so this inverse square root is required for
-    /// the requested nits instead of treating the low range as linear.
+    /// Below 15% Crisp layers gamma dimming on DDC backlight dimming. The factors multiply, so
+    /// this inverse square root is needed for the requested nits.
     private static func externalBrightness(forLuminanceFraction fraction: Double) -> Double {
         let clamped = min(1.0, max(0.0, fraction))
         let thresholdFraction = externalGammaBlendThreshold / 100.0
@@ -168,8 +154,6 @@ enum CombinedBrightnessMath {
 // MARK: - Multi-Display Group Mapping
 
 extension CombinedBrightnessMath {
-    /// Snapshot of one display's brightness state and route for combined control
-    /// (shared by the Combined slider and multi-display brightness keys).
     struct DisplayState: Equatable {
         let isBuiltin: Bool
         let brightness: Double
@@ -178,21 +162,19 @@ extension CombinedBrightnessMath {
         let usesGammaCurve: Bool
     }
 
-    /// Computed brightness command for one display at a given combined position (0...100).
     enum DisplayTarget: Equatable {
         case brightness(Double)
         case builtinLinear(Double)
     }
 
-    /// Externals define the shared scale when present; unlike the built-in panel,
-    /// their DDC percentage is already the combined control's reference.
+    /// Externals define the shared scale when present: their DDC percentage is the reference.
     static func referenceDisplays(in states: [DisplayState]) -> [DisplayState] {
         let externals = states.filter { !$0.isBuiltin }
         return externals.isEmpty ? states : externals
     }
 
-    /// Average rated nits across reference displays when luminance matching is on,
-    /// or nil so every display takes the same percentage.
+    /// Average rated nits across reference displays when luminance matching is on, else nil
+    /// (every display takes the same percentage).
     static func referenceMaxNits(
         for states: [DisplayState],
         matchByLuminance: Bool
@@ -205,7 +187,6 @@ extension CombinedBrightnessMath {
         return values.reduce(0, +) / Double(values.count)
     }
 
-    /// Current combined position (0...100) for a group of displays.
     static func groupControlValue(
         for states: [DisplayState],
         matchByLuminance: Bool
@@ -231,22 +212,15 @@ extension CombinedBrightnessMath {
         return min(100.0, max(0.0, total / Double(refs.count)))
     }
 
-    /// How a multi-display brightness key press should be dispatched.
     enum MultiDisplayKeyMode: Equatable {
-        /// Move all displays together on the 0...100 combined scale.
         case combined
-        /// Step every display independently (e.g. a display is boosted while the
-        /// group is below 100%, or every display is already at its maximum).
+        /// Each display on its own (one is boosted while the group is below 100%, or all are at max).
         case stepAll
-        /// Step only the displays at these indices (rising past Combined 100%
-        /// without hammering displays already at max, or stepping excess displays
-        /// back down to Combined 100% before dimming the rest of the group).
+        /// Only the displays at these indices (rising past Combined 100% without hammering displays
+        /// at max, or stepping excess displays back to Combined 100% before dimming the rest).
         case stepSubset([Int])
     }
 
-    /// Chooses whether a multi-display key press runs on the combined scale,
-    /// steps all displays individually, or steps only the displays with headroom
-    /// above Combined 100%.
     static func multiDisplayKeyMode(
         levels: [Double],
         maxLevels: [Double],
@@ -279,9 +253,6 @@ extension CombinedBrightnessMath {
         return levels.contains { $0 > 100.0 } ? .stepAll : .combined
     }
 
-    /// Target brightness command for `state` at `combined` (0...100).
-    /// Matched by luminance when `matchByLuminance` is on; same SDR percentage
-    /// on every display when off.
     static func groupTarget(
         combined: Double,
         for state: DisplayState,

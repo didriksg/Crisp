@@ -12,12 +12,10 @@ enum KeepAwakeDuration: Int, CaseIterable, Identifiable {
 
     var id: Int { rawValue }
 
-    /// nil for `untilTurnedOff`.
     var seconds: TimeInterval? {
         self == .untilTurnedOff ? nil : TimeInterval(rawValue * 60)
     }
 
-    /// "Until turned off", "15 minutes", "1 hour" in the app's language.
     var label: String {
         guard let seconds else { return String(localized: "Until turned off") }
         let formatter = DateComponentsFormatter()

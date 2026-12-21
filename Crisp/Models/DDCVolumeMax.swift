@@ -1,8 +1,7 @@
 import Foundation
 
-/// The speaker volume maximum DDC volume writes scale by: take only the low byte
-/// of a VCP 0x62 reply. Some firmware fills the high byte wrongly, which would
-/// otherwise put every level past the monitor's true top (#162).
+/// The speaker volume maximum DDC writes scale by: only the low byte of a VCP 0x62 reply. Some
+/// firmware fills the high byte wrongly, which would put every level past the top (#162).
 enum DDCVolumeMax {
     static func from(_ reported: UInt16) -> UInt16 {
         let low = reported & 0xFF

@@ -1,14 +1,13 @@
 import Foundation
 
-/// Input select over DDC (VCP 0x60, #196): the inputs a monitor lists in its
-/// capabilities string, their MCCS names, and the text a person types for one.
-/// Measured behaviour (bad reply rate, what macOS does while the monitor shows
-/// another source) is in docs/ddc-notes.md (input switching).
+/// Input select over DDC (VCP 0x60, #196): the inputs a monitor lists in its capabilities
+/// string, their MCCS names, and the text a person types. Measured behaviour (bad reply rate,
+/// what macOS does while the monitor shows another source): docs/ddc-notes.md (input switching).
 enum DDCInputSource {
     static let vcp: UInt8 = 0x60
 
-    /// Offered when the monitor lists no inputs of its own: DisplayPort 1 and 2,
-    /// HDMI 1 and 2, and USB-C (0x1B, outside MCCS but what most monitors use).
+    /// Offered when the monitor lists none: DisplayPort 1 and 2, HDMI 1 and 2, USB-C (0x1B,
+    /// outside MCCS but what most monitors use).
     static let standard: [UInt16] = [0x0F, 0x10, 0x11, 0x12, 0x1B]
 
     private static let names: [UInt16: String] = [
@@ -17,18 +16,14 @@ enum DDCInputSource {
         0x11: "HDMI 1", 0x12: "HDMI 2", 0x1B: "USB-C"
     ]
 
-    /// The connector name for a value, or nil for one without a common name. The
-    /// names are connector trademarks, the same in every language.
     static func name(for value: UInt16) -> String? { names[value] }
 
-    /// The value a monitor reports for its current input. MCCS puts it in the low
-    /// byte; some monitors set flags in the high byte.
+    /// The current input as reported: MCCS puts it in the low byte; some monitors set flags in the high byte.
     static func current(fromReply value: UInt16) -> UInt16 { value & 0xFF }
 
-    /// The values in the `60(...)` entry of a capabilities string's `vcp(...)` list,
-    /// in the monitor's order, or nil when the string has no such entry.
-    /// Tolerates what real strings do: spaces inside the parentheses, codes run
-    /// together without spaces, lower-case hex, and odd tokens like `E2A020(000204)`.
+    /// The values in the `60(...)` entry of a capabilities string's `vcp(...)` list, in monitor
+    /// order, or nil. Tolerates real strings: spaces in the parentheses, codes run together,
+    /// lower-case hex, odd tokens like `E2A020(000204)`.
     static func values(inCapabilities capabilities: String) -> [UInt16]? {
         let chars = Array(capabilities.uppercased())
         guard let start = vcpListStart(in: chars) else { return nil }
@@ -42,7 +37,6 @@ enum DDCInputSource {
             case "(":
                 let code = String(token.suffix(2))
                 token = ""
-                // The value list runs to the matching parenthesis.
                 var inner = ""
                 var level = 1
                 while index < chars.count {
@@ -66,8 +60,6 @@ enum DDCInputSource {
         return nil
     }
 
-    /// Index just past `vcp(`, skipping names that only end in "vcp" (`vcpname(`
-    /// starts the same way, but a longer word before it is not the list).
     private static func vcpListStart(in chars: [Character]) -> Int? {
         let marker: [Character] = ["V", "C", "P", "("]
         guard chars.count >= marker.count else { return nil }
@@ -78,7 +70,6 @@ enum DDCInputSource {
         return nil
     }
 
-    /// Two-digit hex values, split on spaces and on every second digit of a run.
     private static func hexValues(_ text: String) -> [UInt16] {
         var values: [UInt16] = []
         for word in text.split(whereSeparator: \.isWhitespace) {
@@ -94,9 +85,8 @@ enum DDCInputSource {
         return values
     }
 
-    /// The value for what a person typed: a connector name in any case and spacing
-    /// ("HDMI 1", "hdmi1", "dp2", "usb-c"), a decimal number ("17", as m1ddc takes
-    /// it) or a hex number ("0x11"). nil for anything else or for 0.
+    /// The value for what a person typed: a connector name in any case and spacing ("HDMI 1",
+    /// "hdmi1", "dp2", "usb-c"), a decimal ("17", as m1ddc takes it) or hex ("0x11"). nil otherwise or for 0.
     static func value(from text: String) -> UInt16? {
         let compact = text.lowercased().filter { !" -_".contains($0) }
         if let named = aliases[compact] { return named }
@@ -112,21 +102,18 @@ enum DDCInputSource {
     }()
 }
 
-/// The capabilities string travels in chunks: a request names an offset, the reply
-/// carries up to 32 bytes from there, and an empty reply ends the string (DDC/CI 1.1,
-/// Capabilities Request 0xF3 and Reply 0xE3).
+/// The capabilities string travels in chunks: a request names an offset, the reply carries up
+/// to 32 bytes, an empty reply ends it (DDC/CI 1.1, request 0xF3, reply 0xE3).
 enum DDCCapabilities {
-    /// The request bytes after the 0x51 sub-address, checksum included.
     static func request(offset: Int) -> [UInt8] {
         let payload: [UInt8] = [0x83, 0xF3, UInt8((offset >> 8) & 0xFF), UInt8(offset & 0xFF)]
         return payload + [payload.reduce(UInt8(0x6E ^ 0x51), ^)]
     }
 
-    /// Bytes to read for one reply: header, offset, 32 data bytes and the checksum.
     static let replyLength = 38
 
-    /// The data in one reply, empty at the end of the string, or nil for a reply that
-    /// fails the header, the offset echo, the length or the checksum.
+    /// The data in one reply, empty at the end of the string, or nil when the header, offset
+    /// echo, length or checksum fails.
     static func data(fromReply reply: [UInt8], offset: Int) -> [UInt8]? {
         guard reply.count >= 6, reply[0] == 0x6E, reply[2] == 0xE3 else { return nil }
         let length = Int(reply[1] & 0x7F)
@@ -138,25 +125,19 @@ enum DDCCapabilities {
     }
 }
 
-/// Stored "which input this Mac is on" state by display UUID. A user mark always
-/// wins over subsequent or in-flight DDC reads, and forgetting a stored value
-/// blocks automatic reads until the user picks again so a monitor that reports the
-/// wrong input cannot overwrite the user's choice.
+/// Which input this Mac is on, by display UUID. A user mark always wins over later or
+/// in-flight DDC reads, and a forgotten value blocks automatic reads until the user picks
+/// again, so a monitor that reports the wrong input can't overwrite the choice.
 struct MacInputStore: Equatable, Sendable {
     var inputs: [String: UInt16] = [:]
     var marked: Set<String> = []
 
-    /// Whether automatic VCP 0x60 reads are allowed for this display.
     func shouldRead(_ uuid: String) -> Bool { !marked.contains(uuid) }
 
-    /// Whether the UI should offer Choose Again (whenever an input is stored).
     func canChooseAgain(_ uuid: String) -> Bool { inputs[uuid] != nil }
 
-    /// Whether InputSwitchService still holds state for this display (either a
-    /// known input or an active user override awaiting a pick).
     func hasState(_ uuid: String) -> Bool { inputs[uuid] != nil || marked.contains(uuid) }
 
-    /// Stores a value read from DDC unless the user has marked or reset this display.
     @discardableResult
     mutating func recordRead(_ value: UInt16, for uuid: String) -> Bool {
         guard !marked.contains(uuid), inputs[uuid] != value else { return false }
@@ -164,7 +145,6 @@ struct MacInputStore: Equatable, Sendable {
         return true
     }
 
-    /// Stores a user-chosen input and locks out DDC reads for this display.
     @discardableResult
     mutating func mark(_ value: UInt16, for uuid: String) -> Bool {
         guard inputs[uuid] != value || !marked.contains(uuid) else { return false }
@@ -173,7 +153,6 @@ struct MacInputStore: Equatable, Sendable {
         return true
     }
 
-    /// Clears the stored input and locks out DDC reads until the user picks again.
     @discardableResult
     mutating func forget(_ uuid: String) -> Bool {
         let removed = inputs.removeValue(forKey: uuid) != nil

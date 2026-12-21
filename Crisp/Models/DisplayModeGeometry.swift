@@ -25,17 +25,16 @@ struct DisplayModeGeometry: Equatable {
         return (width > height) == (referenceWidth > referenceHeight)
     }
 
-    /// A notch narrows the native aspect (~1.54) well below the 16:10 every other Mac
-    /// panel meets or exceeds, using the resolution list's 2% tolerance. The lower bound
-    /// excludes portrait aspects, where rotated dims make the notch check meaningless.
+    /// A notch narrows the native aspect (~1.54) well below the 16:10 every other Mac panel meets,
+    /// using the resolution list's 2% tolerance. The lower bound excludes portrait, where rotated
+    /// dims make the notch check meaningless.
     static func isNotchedPanelAspect(_ nativeAspect: Double) -> Bool {
         let sixteenTen = 16.0 / 10.0
         return nativeAspect > 1 && (sixteenTen - nativeAspect) / sixteenTen >= 0.02
     }
 
-    /// Whether a mode size belongs to the panel's native-aspect family: on a
-    /// notched panel these are the notch-including sizes (1512×982, ...), as
-    /// opposed to the 16:10 letterboxed twins (1512×945, ...) that hide it.
+    /// Whether a size is in the panel's native-aspect family: on a notched panel the
+    /// notch-including sizes (1512×982), not the 16:10 letterboxed twins (1512×945) that hide it.
     static func matchesNativeAspect(width: Int, height: Int, nativeAspect: Double) -> Bool {
         guard height > 0, nativeAspect > 0 else { return false }
         return abs(Double(width) / Double(height) - nativeAspect) / nativeAspect < 0.02

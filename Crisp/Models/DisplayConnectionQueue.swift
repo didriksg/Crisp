@@ -1,6 +1,5 @@
-/// Runs display connection changes one at a time, in call order. Each operation starts only
-/// after the one before it has returned, so a check inside it (the last-screen guard) sees
-/// what the earlier change did.
+/// Runs display connection changes one at a time, in call order, so a check inside one (the
+/// last-screen guard) sees what the earlier change did.
 @MainActor
 final class DisplayConnectionQueue {
     private var tail: Task<Void, Never>?

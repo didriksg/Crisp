@@ -1,15 +1,12 @@
 import AppKit
 
 enum MenuBarIcon {
-    /// A template SF Symbol, centred on a canvas of even whole points, with a 2x bitmap
-    /// and a 1x bitmap scaled down from it. The menu bar centres the canvas on a whole
-    /// point, and the 2x bitmap puts the symbol at its exact centre (a half point is a
-    /// whole pixel there). The menu bar of the screen without focus shows a copy drawn
-    /// for the focused screen, so a 1x screen shows the 2x bitmap scaled down while the
-    /// other screen has the focus, and its own 1x bitmap while it has it. Rendered on
-    /// its own, the 1x bitmap put the symbol's edges on other pixels, so the icon moved
-    /// or changed width whenever the focus changed screens; scaled down from the 2x one,
-    /// it is the same picture as the copy.
+    /// A template SF Symbol centred on a canvas of even whole points, with a 2x bitmap and a 1x
+    /// scaled down from it. The menu bar centres the canvas on a whole point; the 2x bitmap puts
+    /// the symbol at its exact centre. The bar of a screen without focus shows a copy drawn for
+    /// the focused screen, so a 1x screen shows the 2x bitmap scaled down while another screen
+    /// has focus. A separately rendered 1x bitmap put edges on other pixels and the icon moved
+    /// when focus changed; scaled from the 2x one it is the same picture as the copy.
     static func symbol(_ name: String, description: String) -> NSImage? {
         guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: description),
               let big = bitmap(width: Int((symbol.size.width / 2).rounded(.up)) * 4,
