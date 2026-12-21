@@ -109,6 +109,16 @@ final class ResolutionService: @unchecked Sendable {
 
     /// Mirror-aware: applies to the mirror source. See docs/display-notes.md (ResolutionService).
     func setDisplayMode(_ mode: DisplayMode, for displayID: CGDirectDisplayID) async -> Bool {
+        let applied = await applyDisplayMode(mode, for: displayID)
+        // A mode set after wake is the one to keep: the later wake passes must not put the pre-sleep mode back.
+        if applied, let key = CGHelpers.uuidString(for: displayID), sleepModes?[key] != nil {
+            sleepModes?[key] = SavedMode(width: mode.width, height: mode.height,
+                                         refresh: mode.refreshRate, hidpi: mode.isHiDPI)
+        }
+        return applied
+    }
+
+    private func applyDisplayMode(_ mode: DisplayMode, for displayID: CGDirectDisplayID) async -> Bool {
         PresetService.shared.noteManualChange()
         let (targetID, isMirrorRedirect) = resolvedTargetDisplayID(for: displayID)
         let scope = DisplayModeCommitScope.forUserSelection(
@@ -241,7 +251,8 @@ final class ResolutionService: @unchecked Sendable {
         on displayID: CGDirectDisplayID,
         scope: CGConfigureOption
     ) async -> Bool {
-        let committed = await Task.detached(priority: .userInitiated) {
+        // The commit can block while a link retrains: same cap as applyModeSync.
+        let committed = await CGHelpers.runWithTimeout(seconds: 10, fallback: false) {
             var config: CGDisplayConfigRef?
             guard CGBeginDisplayConfiguration(&config) == .success, let cfg = config else {
                 return false
@@ -254,7 +265,7 @@ final class ResolutionService: @unchecked Sendable {
             }
 
             return CGCompleteDisplayConfiguration(cfg, scope) == .success
-        }.value
+        }
         guard committed else { return false }
         // Commit propagates async; wait for mode-change events (not a blind sleep) then verify.
         // Right after a disconnect the mode lands about 1.3 s after the commit, behind an

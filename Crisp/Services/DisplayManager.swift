@@ -69,7 +69,7 @@ final class ReconfigEvents {
             let token = UUID()
             waiters[token] = Waiter(displayID: displayID, flags: flags, continuation: continuation)
             Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                try? await Task.sleep(nanoseconds: UInt64(max(0, timeout) * 1_000_000_000))
                 guard let waiter = self?.waiters.removeValue(forKey: token) else { return }
                 waiter.continuation.resume(returning: false)
             }

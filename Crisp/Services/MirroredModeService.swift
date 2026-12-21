@@ -43,9 +43,11 @@ final class MirroredModeService: ObservableObject {
             // Re-arm if a wake or WindowServer reset collapsed the mirror set without telling us.
             if CGDisplayMirrorsDisplay(physicalID) != vdID {
                 Self.log.info("apply \(width)x\(height): reused virtual \(vdID), re-arming mirror")
-                return await MirrorService.shared.enableMirror(source: vdID, target: physicalID)
+                guard await MirrorService.shared.enableMirror(source: vdID, target: physicalID) else { return false }
+            } else {
+                Self.log.info("apply \(width)x\(height): reused virtual \(vdID)")
             }
-            Self.log.info("apply \(width)x\(height): reused virtual \(vdID)")
+            remember(width: width, height: height, for: display)
             return true
         }
 

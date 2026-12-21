@@ -8,7 +8,7 @@ final class HiDPIService: @unchecked Sendable {
     static let shared = HiDPIService()
     private init() {}
 
-    private var refreshTask: Task<Void, Never>?
+    private var refreshTasks: [CGDirectDisplayID: Task<Void, Never>] = [:]
 
     private let overridesBase = URL(fileURLWithPath: "/Library/Displays/Contents/Resources/Overrides")
 
@@ -24,11 +24,12 @@ final class HiDPIService: @unchecked Sendable {
     }
 
     func refreshModes(for display: DisplayInfo) {
-        refreshTask?.cancel()
         let physicalID = display.displayID
+        refreshTasks[physicalID]?.cancel()
 
-        refreshTask = Task {
-            try? await Task.sleep(nanoseconds: 500_000_000)
+        refreshTasks[physicalID] = Task {
+            // A newer call for this display takes over; `try?` alone would run this one early.
+            guard (try? await Task.sleep(nanoseconds: 500_000_000)) != nil else { return }
             async let modes = Task.detached(priority: .userInitiated) {
                 DisplayMode.availableModes(for: physicalID)
             }.value
