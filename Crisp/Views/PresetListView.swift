@@ -139,6 +139,7 @@ struct PresetRow: View {
 
             Spacer()
 
+            // Right-aligned like a native menu key equivalent (#61).
             if let combo = preset.shortcut?.display {
                 Text(verbatim: combo)
                     .font(.callout)

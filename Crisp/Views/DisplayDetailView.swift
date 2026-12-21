@@ -121,6 +121,7 @@ struct GroupHeaderBlock: View {
             if divider { SectionDivider() }
             SectionHeader(title: title)
         }
+        // Alone in a block it would be centered like any narrow block content.
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

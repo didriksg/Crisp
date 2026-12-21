@@ -597,7 +597,9 @@ struct ResolutionSliderBlock: View {
     }
 }
 
-/// Full exact-mode list behind "Show all resolutions" (slider case only).
+/// The full exact-mode list behind "Show all resolutions". Rendered only in the
+/// slider case; the fallback (too few stops) shows the list inline in
+/// ResolutionSliderBlock instead.
 struct ResolutionFullListBlock: View {
     @ObservedObject var controller: DisplayModeController
 

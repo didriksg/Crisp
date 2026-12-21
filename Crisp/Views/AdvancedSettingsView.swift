@@ -477,8 +477,11 @@ func advancedSettingsDisplays(_ displays: [DisplayInfo]) -> [DisplayInfo] {
     displays.filter { !VirtualDisplayService.shared.isVirtualDisplay($0.displayID) }
 }
 
-/// One display's settings, grouped as System Settings > Displays groups them. Panel only: applying a preset,
-/// the volume slider, and settings that belong with a panel control (Smooth Scaling, Image Adjustment).
+/// The settings of one display, grouped by topic as System Settings > Displays groups
+/// them. The card in the panel repeats the ones changed often; a row only in this window
+/// sits in its topic's section like any other (Volume Control). Panel only: applying a
+/// preset, the volume slider, and settings that belong with a panel control (Smooth
+/// Scaling with the resolution slider, Image Adjustment).
 private struct AdvancedDisplayPage: View {
     @ObservedObject var display: DisplayInfo
     @EnvironmentObject var displayManager: DisplayManager
@@ -590,6 +593,7 @@ private struct AdvancedDisplayPage: View {
                     ))
                 }
                 AdvancedInputPicker(display: display)
+                // A display stops being main only when another one becomes main.
                 Toggle("Main Display", isOn: Binding(get: { display.isMain }, set: { if $0 { makeMain() } }))
                     .disabled(display.isMain)
                 if !display.isBuiltin, !display.ddcOff {
@@ -677,8 +681,9 @@ private struct AdvancedDisplayPage: View {
     }
 }
 
-/// The card's Input row as a menu (#196). Choosing another input switches the monitor and disconnects it, so
-/// it leaves this tab; the way back is the panel's Reconnect row.
+/// The card's Input row as a menu (#196). Choosing another input switches the monitor
+/// and disconnects it, so the display leaves this tab; the way back is the Reconnect
+/// row in the panel. Until Crisp knows this Mac's input, a choice only marks it.
 private struct AdvancedInputPicker: View {
     @ObservedObject var display: DisplayInfo
     @EnvironmentObject var displayManager: DisplayManager

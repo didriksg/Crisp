@@ -5,6 +5,7 @@ import AppKit
 /// (built-in XDR, HDR externals). On an external in SDR, enabling also switches it to HDR.
 struct ExtraBrightnessView: View {
     @ObservedObject var display: DisplayInfo
+    /// Plain form switch for Advanced Settings instead of the panel row.
     var inForm = false
     @State private var isOn: Bool = false
 

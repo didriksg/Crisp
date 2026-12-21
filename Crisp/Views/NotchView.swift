@@ -5,6 +5,7 @@ import SwiftUI
 /// built-in mirroring a virtual display has none.
 struct NotchView: View {
     @ObservedObject var display: DisplayInfo
+    /// Plain form switch for Advanced Settings instead of the panel row.
     var inForm = false
     @State private var isSwitching = false
 

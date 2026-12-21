@@ -56,6 +56,7 @@ struct OSDSegmentedBannerView: View {
         }
     }
 
+    /// The pointer turns the segments into the live slider, as on 27.0.
     @ViewBuilder private var bar: some View {
         if model.hovering {
             Slider(value: Binding(get: { model.level },

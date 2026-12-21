@@ -18,6 +18,7 @@ struct VolumeSliderView: View {
                     VolumeService.shared.setVolume(localVolume, for: display)
                 }
             }
+            // Same size as the brightness slider above it (docs/ui-notes.md).
             .controlSize(SystemLook.isMacOS27OrLater ? .regular : .small)
             .accessibilityLabel("Speaker volume")
             .accessibilityValue("\(Int(localVolume))%")

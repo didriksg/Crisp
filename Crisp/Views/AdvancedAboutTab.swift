@@ -110,6 +110,7 @@ private enum DebugInfo {
                                    vendor: display.vendorNumber, model: display.modelNumber, mode: mode)
     }
 
+    /// The model identifier and chip, as the bug template asks: "Mac16,1, Apple M4 Pro".
     static func macModel() -> String {
         [sysctl("hw.model"), sysctl("machdep.cpu.brand_string")].compactMap { $0 }.joined(separator: ", ")
     }

@@ -657,6 +657,7 @@ struct DisplayRowView: View {
     let isExpanded: Bool
     let onToggleExpand: () -> Void
 
+    /// Same rule as the Disconnect row: never offered for the last viewable screen.
     private var showsSwitch: Bool {
         settings.showConnectionSwitches && toggleService.isSupported
             && !toggleService.wouldLeaveNoActiveDisplay(display.displayID)

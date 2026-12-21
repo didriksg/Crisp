@@ -284,6 +284,7 @@ struct SavePresetForm: View {
             ShortcutRecorderRow(label: "Shortcut", shortcut: $recordedShortcut)
                 .padding(.horizontal, -12)  // recorder row pads itself; cancel the form's inset
 
+            // Edit mode only; new presets always capture fresh values.
             if editing != nil {
                 Toggle(isOn: $recaptureValues) {
                     VStack(alignment: .leading, spacing: 1) {

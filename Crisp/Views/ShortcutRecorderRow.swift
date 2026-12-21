@@ -68,6 +68,7 @@ struct ShortcutRecorderRow: View {
             // own takeover post: SwiftUI can deliver it back after the monitor is installed.
             if note.object as? UUID != rowID { stopRecording() }
         }
+        // The preset form unmounts on Save/Cancel; don't leak the monitor.
         .onDisappear { stopRecording() }
     }
 

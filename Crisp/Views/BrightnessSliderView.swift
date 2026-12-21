@@ -6,8 +6,9 @@ struct BrightnessStepButton: View {
     let action: () -> Void
 
     var body: some View {
-        // A Button, not a raw DragGesture: the panel's ScrollView steals a DragGesture, so onEnded never
-        // fires and "pressed" sticks.
+        // A Button, not a raw DragGesture: the panel's ScrollView steals a
+        // DragGesture, so onEnded never fires and "pressed" sticks on.
+        // ButtonStyle.isPressed always resets on release instead.
         Button(action: {}) {
             Image(systemName: systemName)
                 .font(.system(size: 15))
@@ -58,6 +59,7 @@ private struct HoldRepeatButtonStyle: ButtonStyle {
 struct BrightnessSliderView: View {
     @ObservedObject var display: DisplayInfo
     var compact: Bool = false  // Compact mode: hides the mode label row (used for top-level inline sliders)
+    /// Advanced Settings: never the mode row, not even with the debug switch.
     var inForm = false
     @State private var localBrightness: Double = 50
     @State private var isDragging: Bool = false

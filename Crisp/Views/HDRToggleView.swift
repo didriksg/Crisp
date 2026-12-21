@@ -5,6 +5,7 @@ import AppKit
 /// the built-in never shows it, as in System Settings.
 struct HDRToggleView: View {
     @ObservedObject var display: DisplayInfo
+    /// Plain form switch for Advanced Settings instead of the panel row.
     var inForm = false
     @State private var isOn: Bool = false
     /// A user HDR request not yet settled by setHDRPreference. Resyncs skip while it's in flight so a
