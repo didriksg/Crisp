@@ -9,20 +9,6 @@ import os.log
 @_silgen_name("CGDisplayIOServicePort")
 private func CGDisplayIOServicePort(_ display: CGDirectDisplayID) -> io_service_t
 
-private let coreDisplayCreateInfoDictionary:
-    (@convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?)? = {
-        guard let handle = dlopen(
-            "/System/Library/Frameworks/CoreDisplay.framework/CoreDisplay",
-            RTLD_LAZY
-        ), let symbol = dlsym(handle, "CoreDisplay_DisplayCreateInfoDictionary") else {
-            return nil
-        }
-        return unsafeBitCast(
-            symbol,
-            to: (@convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?).self
-        )
-    }()
-
 /// DDC/CI over I2C: IOAVService (Apple Silicon) or IOFramebuffer (Intel). Each display has its own
 /// queue, so one blocked channel cannot stall another (docs/ddc-notes.md).
 final class DDCService: @unchecked Sendable {
@@ -74,7 +60,7 @@ final class DDCService: @unchecked Sendable {
 
     /// Stable channel location, so callers can tell a renumber from a moved panel.
     func channelLocation(for displayID: CGDirectDisplayID) -> String? {
-        guard let dictionary = coreDisplayCreateInfoDictionary?(displayID)?.takeRetainedValue()
+        guard let dictionary = _CoreDisplayCreateInfoDictionary?(displayID)?.takeRetainedValue()
                 as NSDictionary? else { return nil }
         return dictionary[kIODisplayLocationKey] as? String
     }
@@ -174,12 +160,7 @@ final class DDCService: @unchecked Sendable {
             }
         }
 
-        var map: [CGDirectDisplayID: IOAVService] = [:]
-        for (displayID, serviceIndex) in result.byDisplayID {
-            map[displayID] = ordered[serviceIndex]
-        }
-
-        return (map, ordered)
+        return (result.byDisplayID.mapValues { ordered[$0] }, ordered)
     }
 
     private func ioRegistryPath(for entry: io_service_t) -> String? {
@@ -270,7 +251,7 @@ final class DDCService: @unchecked Sendable {
         return ret
     }
 
-    /// Set VCP. Checksum is XOR from 0x50 (0x6E dest ^ 0x51 sub-address) over the payload.
+    /// Set VCP.
     private func arm64Write(displayID: CGDirectDisplayID, command: UInt8, value: UInt16) -> Bool {
         guard let avService = findAVService(for: displayID) else {
             Self.log.debug("write \(Self.hex(command), privacy: .public) display \(displayID, privacy: .public): no DDC channel")
@@ -279,11 +260,8 @@ final class DDCService: @unchecked Sendable {
 
         let valueHigh = UInt8((value >> 8) & 0xFF)
         let valueLow  = UInt8(value & 0xFF)
-        var checksum  = UInt8(0x6E ^ 0x51)
         let payload: [UInt8] = [0x84, 0x03, command, valueHigh, valueLow]
-        for b in payload { checksum ^= b }
-
-        var buf: [UInt8] = payload + [checksum]
+        var buf = payload + [ddcChecksum(destAddress: 0x6E, bytes: [0x51] + payload)]
         let ret = arm64Send(avService, &buf)
         if ret != kIOReturnSuccess {
             Self.log.debug("write \(Self.hex(command), privacy: .public)=\(value, privacy: .public) display \(displayID, privacy: .public): I2C error \(String(format: "0x%08X", ret), privacy: .public)")
@@ -302,10 +280,8 @@ final class DDCService: @unchecked Sendable {
             return nil
         }
 
-        var requestChecksum = UInt8(0x6E ^ 0x51)
         let requestPayload: [UInt8] = [0x82, 0x01, command]
-        for b in requestPayload { requestChecksum ^= b }
-        var requestBuf: [UInt8] = requestPayload + [requestChecksum]
+        var requestBuf = requestPayload + [ddcChecksum(destAddress: 0x6E, bytes: [0x51] + requestPayload)]
 
         let writeRet = arm64Send(avService, &requestBuf)
         guard writeRet == kIOReturnSuccess else {
@@ -335,9 +311,7 @@ final class DDCService: @unchecked Sendable {
 
         // Header alone is weak: a wedged controller (docs/ddc-notes.md) can pass it with
         // garbage values. The checksum (0x50 seed over bytes 0-9) must match byte 10 too.
-        var expectedChecksum = UInt8(0x50)
-        for i in 0...9 { expectedChecksum ^= replyBuf[i] }
-        guard expectedChecksum == replyBuf[10] else {
+        guard ddcChecksum(destAddress: 0x50, bytes: Array(replyBuf[0...9])) == replyBuf[10] else {
             return fail("bad reply checksum")
         }
 
@@ -440,7 +414,7 @@ final class DDCService: @unchecked Sendable {
         return nil
     }
 
-    // MARK: - DDC Checksum (Intel path)
+    // MARK: - DDC Checksum
 
     private func ddcChecksum(destAddress: UInt8, bytes: [UInt8]) -> UInt8 {
         var cs: UInt8 = destAddress
@@ -460,10 +434,7 @@ final class DDCService: @unchecked Sendable {
             }
         }
 #if arch(arm64)
-        if arm64Write(displayID: displayID, command: command, value: value) {
-            return true
-        }
-        return false
+        return arm64Write(displayID: displayID, command: command, value: value)
 #else
         return intelWriteSynchronous(displayID: displayID, command: command, value: value)
 #endif
@@ -853,8 +824,7 @@ extension DDCService {
             for attempt in 0..<3 {
                 if let r = self.readSynchronous(displayID: displayID, command: command) {
                     self.cacheLock.lock()
-                    if self.vcpCache[displayID] == nil { self.vcpCache[displayID] = [:] }
-                    self.vcpCache[displayID]![command] = VCPCacheEntry(
+                    self.vcpCache[displayID, default: [:]][command] = VCPCacheEntry(
                         current: r.current, max: r.max, timestamp: Date()
                     )
                     self.cacheLock.unlock()

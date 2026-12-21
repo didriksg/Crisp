@@ -10,31 +10,16 @@ import os.log
 private func CGDisplayIOServicePort(_ display: CGDirectDisplayID) -> io_service_t
 
 // DisplayServices private framework, via dlsym: built-in brightness on Apple Silicon (no IODisplayConnect).
-private let _DSSetBrightness: (@convention(c) (CGDirectDisplayID, Float) -> Int32)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
-          let sym = dlsym(h, "DisplayServicesSetBrightness") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, Float) -> Int32).self)
-}()
-private let _DSGetBrightness: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
-          let sym = dlsym(h, "DisplayServicesGetBrightness") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32).self)
-}()
-private let _DSSetLinearBrightness: (@convention(c) (CGDirectDisplayID, Float) -> Int32)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
-          let sym = dlsym(h, "DisplayServicesSetLinearBrightness") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, Float) -> Int32).self)
-}()
-private let _DSGetLinearBrightness: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
-          let sym = dlsym(h, "DisplayServicesGetLinearBrightness") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32).self)
-}()
-private let _DSCanChangeBrightness: (@convention(c) (CGDirectDisplayID) -> Bool)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
-          let sym = dlsym(h, "DisplayServicesCanChangeBrightness") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID) -> Bool).self)
-}()
+private let _DSSetBrightness = privateSymbol(PrivateFramework.displayServices, "DisplayServicesSetBrightness",
+    as: (@convention(c) (CGDirectDisplayID, Float) -> Int32).self)
+let displayServicesGetBrightness = privateSymbol(PrivateFramework.displayServices, "DisplayServicesGetBrightness",
+    as: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32).self)
+private let _DSSetLinearBrightness = privateSymbol(PrivateFramework.displayServices, "DisplayServicesSetLinearBrightness",
+    as: (@convention(c) (CGDirectDisplayID, Float) -> Int32).self)
+private let _DSGetLinearBrightness = privateSymbol(PrivateFramework.displayServices, "DisplayServicesGetLinearBrightness",
+    as: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32).self)
+private let _DSCanChangeBrightness = privateSymbol(PrivateFramework.displayServices, "DisplayServicesCanChangeBrightness",
+    as: (@convention(c) (CGDirectDisplayID) -> Bool).self)
 
 // DisplayServices change notifications keep the UI live: register(did, passthrough, callback) plus a
 // 5-arg callback. The callback gets no value: read it back with DisplayServicesGetBrightness.
@@ -43,16 +28,12 @@ private typealias DSBrightnessChangeHandler = @convention(c) (
     UnsafeMutableRawPointer?, UnsafeRawPointer?, UnsafeRawPointer?
 ) -> Void
 
-private let _DSRegisterBrightnessChange: (@convention(c) (CGDirectDisplayID, UInt32, DSBrightnessChangeHandler) -> Int32)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
-          let sym = dlsym(h, "DisplayServicesRegisterForBrightnessChangeNotifications") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, UInt32, DSBrightnessChangeHandler) -> Int32).self)
-}()
-private let _DSUnregisterBrightnessChange: (@convention(c) (CGDirectDisplayID, UInt32) -> Int32)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
-          let sym = dlsym(h, "DisplayServicesUnregisterForBrightnessChangeNotifications") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, UInt32) -> Int32).self)
-}()
+private let _DSRegisterBrightnessChange = privateSymbol(
+    PrivateFramework.displayServices, "DisplayServicesRegisterForBrightnessChangeNotifications",
+    as: (@convention(c) (CGDirectDisplayID, UInt32, DSBrightnessChangeHandler) -> Int32).self)
+private let _DSUnregisterBrightnessChange = privateSymbol(
+    PrivateFramework.displayServices, "DisplayServicesUnregisterForBrightnessChangeNotifications",
+    as: (@convention(c) (CGDirectDisplayID, UInt32) -> Int32).self)
 
 /// Fires when a display's brightness changes from any source. Must be a capture-free top-level function (@convention(c)).
 private func _crispNativeBrightnessChanged(
@@ -62,7 +43,7 @@ private func _crispNativeBrightnessChanged(
     _ sender: UnsafeRawPointer?,
     _ info: UnsafeRawPointer?
 ) {
-    guard let get = _DSGetBrightness else { return }
+    guard let get = displayServicesGetBrightness else { return }
     var v: Float = 0
     guard get(did, &v) == 0 else { return }
     let value = Double(v) * 100.0
@@ -390,7 +371,7 @@ final class BrightnessService: @unchecked Sendable {
 
         let userBrightness: Double? = await withCheckedContinuation { continuation in
             queue.async {
-                guard set(displayID, Float(target)) == 0, let get = _DSGetBrightness else {
+                guard set(displayID, Float(target)) == 0, let get = displayServicesGetBrightness else {
                     continuation.resume(returning: nil)
                     return
                 }
@@ -437,7 +418,7 @@ final class BrightnessService: @unchecked Sendable {
             let animGen = anim.currentGeneration
             // DisplayServices calls are IPC: off main, publish the read-back on main.
             self?.queue.async {
-                guard set(displayID, Float(value)) == 0, let get = _DSGetBrightness else { return }
+                guard set(displayID, Float(value)) == 0, let get = displayServicesGetBrightness else { return }
                 var user: Float = 0
                 guard get(displayID, &user) == 0 else { return }
                 let brightness = Double(user) * 100.0
@@ -870,7 +851,7 @@ final class BrightnessService: @unchecked Sendable {
 
     private func getInternalBrightness() -> Double? {
         // Primary: DisplayServices (works on Apple Silicon, where IODisplayConnect is gone)
-        if let get = _DSGetBrightness, let id = builtinDisplayID() {
+        if let get = displayServicesGetBrightness, let id = builtinDisplayID() {
             var v: Float = 0
             if get(id, &v) == 0 {
                 return Double(v) * 100.0
@@ -1188,7 +1169,7 @@ extension BrightnessService {
     fileprivate func nativeBrightness(for displayID: CGDirectDisplayID) -> Double? {
         if CGDisplayIsBuiltin(displayID) != 0 { return getInternalBrightness() }
         var value: Float = 0
-        guard _DSGetBrightness?(displayID, &value) == 0 else { return nil }
+        guard displayServicesGetBrightness?(displayID, &value) == 0 else { return nil }
         return Double(value) * 100.0
     }
 

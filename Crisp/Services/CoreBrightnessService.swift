@@ -1,21 +1,12 @@
 import Foundation
 
-private let _SLSGetAppearanceTheme: (@convention(c) () -> Bool)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-          let sym = dlsym(h, "SLSGetAppearanceThemeLegacy") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) () -> Bool).self)
-}()
-private let _SLSSetAppearanceTheme: (@convention(c) (Bool) -> Void)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-          let sym = dlsym(h, "SLSSetAppearanceThemeLegacy") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (Bool) -> Void).self)
-}()
+private let _SLSGetAppearanceTheme = privateSymbol(PrivateFramework.skyLight, "SLSGetAppearanceThemeLegacy",
+    as: (@convention(c) () -> Bool).self)
+private let _SLSSetAppearanceTheme = privateSymbol(PrivateFramework.skyLight, "SLSSetAppearanceThemeLegacy",
+    as: (@convention(c) (Bool) -> Void).self)
 // Animated variant: notify=true uses the crossfade Control Center uses, not the instant Legacy flip.
-private let _SLSSetAppearanceThemeNotifying: (@convention(c) (Bool, Bool) -> Void)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-          let sym = dlsym(h, "SLSSetAppearanceThemeNotifying") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (Bool, Bool) -> Void).self)
-}()
+private let _SLSSetAppearanceThemeNotifying = privateSymbol(PrivateFramework.skyLight, "SLSSetAppearanceThemeNotifying",
+    as: (@convention(c) (Bool, Bool) -> Void).self)
 
 /// System Night Shift / True Tone / Dark Mode switches through private frameworks (CoreBrightness's
 /// CBBlueLightClient / CBTrueToneClient, SkyLight), loaded at runtime, never linked.
@@ -44,7 +35,7 @@ final class CoreBrightnessService: ObservableObject {
         if let cls = NSClassFromString("CBTrueToneClient") as? NSObject.Type {
             let client = cls.init()
             trueToneClient = client
-            trueToneAvailable = Self.boolCall(client, "supported") && Self.boolCall(client, "available")
+            trueToneAvailable = Self.isTrueToneAvailable(client)
         }
         refresh()
         observeSystemChanges()
@@ -93,7 +84,7 @@ final class CoreBrightnessService: ObservableObject {
             var ttAvailable = false
             if let c = ttBox.value {
                 // Re-checked every refresh: availability flips with the lid, and init may have run lid-closed.
-                ttAvailable = Self.boolCall(c, "supported") && Self.boolCall(c, "available")
+                ttAvailable = Self.isTrueToneAvailable(c)
                 if ttAvailable { trueTone = Self.boolCall(c, "enabled") }
             }
             let dark = _SLSGetAppearanceTheme?()
@@ -151,7 +142,7 @@ final class CoreBrightnessService: ObservableObject {
     /// docs/brightness-notes.md). Reads live, so a stale value cannot switch it on for someone who has it off.
     @discardableResult
     func reassertTrueTone() -> Bool {
-        guard let c = trueToneClient, Self.boolCall(c, "supported"), Self.boolCall(c, "available"),
+        guard let c = trueToneClient, Self.isTrueToneAvailable(c),
               Self.boolCall(c, "enabled") else { return false }
         Self.setBoolCall(c, "setEnabled:", false)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -162,6 +153,10 @@ final class CoreBrightnessService: ObservableObject {
     }
 
     // MARK: - ObjC runtime call helpers
+
+    private nonisolated static func isTrueToneAvailable(_ client: NSObject) -> Bool {
+        boolCall(client, "supported") && boolCall(client, "available")
+    }
 
     private nonisolated static func boolCall(_ obj: NSObject, _ name: String) -> Bool {
         let sel = NSSelectorFromString(name)

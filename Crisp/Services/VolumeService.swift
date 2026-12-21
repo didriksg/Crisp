@@ -3,7 +3,6 @@ import CoreGraphics
 import CoreAudio
 import AudioToolbox
 import IOKit
-import AppKit
 import os.log
 
 /// DDC/CI speaker volume (VCP 0x62) for externals (#23): probing, a coalesced writer, mute, and
@@ -33,15 +32,15 @@ final class VolumeService: ObservableObject {
 
     /// UUIDs the user forced volume-capable (#57): some monitors accept 0x62 writes but never answer a read.
     /// Forced displays run write-only at an assumed max of 100.
-    private let forcedKey = "crisp.volumeForcedDisplays"
+    private static let forcedKey = "crisp.volumeForcedDisplays"
     private var forcedCapable: Set<String> =
-        Set(UserDefaults.standard.stringArray(forKey: "crisp.volumeForcedDisplays") ?? [])
+        Set(UserDefaults.standard.stringArray(forKey: forcedKey) ?? [])
 
     /// UUIDs the user turned volume off for: some monitors stop answering DDC after repeated Set VCP writes
     /// (two Alienwares, #245), which also takes input switching until a replug.
-    private let disabledKey = "crisp.volumeDisabledDisplays"
+    private static let disabledKey = "crisp.volumeDisabledDisplays"
     private var disabled: Set<String> =
-        Set(UserDefaults.standard.stringArray(forKey: "crisp.volumeDisabledDisplays") ?? [])
+        Set(UserDefaults.standard.stringArray(forKey: disabledKey) ?? [])
 
     /// The card's Volume Control switch. On forces write-only volume for a monitor that never answered the
     /// probe (#57); off stops every volume read and write, and the keys pass through.
@@ -55,8 +54,8 @@ final class VolumeService: ObservableObject {
             forcedCapable.remove(uuid)
             pending.removeValue(forKey: display.displayID)
         }
-        UserDefaults.standard.set(Array(forcedCapable), forKey: forcedKey)
-        UserDefaults.standard.set(Array(disabled), forKey: disabledKey)
+        UserDefaults.standard.set(Array(forcedCapable), forKey: Self.forcedKey)
+        UserDefaults.standard.set(Array(disabled), forKey: Self.disabledKey)
         display.volumeSupported = on
         if on { refreshVolume(for: display) }
     }
@@ -230,15 +229,23 @@ final class VolumeService: ObservableObject {
     }
 
     private func audioDeviceUID(_ deviceID: AudioDeviceID) -> String? {
+        audioString(deviceID, kAudioDevicePropertyDeviceUID)
+    }
+
+    private func audioDeviceName(_ deviceID: AudioDeviceID) -> String? {
+        audioString(deviceID, kAudioObjectPropertyName)
+    }
+
+    private func audioString(_ deviceID: AudioDeviceID, _ selector: AudioObjectPropertySelector) -> String? {
         var address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyDeviceUID,
+            mSelector: selector,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        var uid: Unmanaged<CFString>?
+        var value: Unmanaged<CFString>?
         var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &uid) == noErr,
-              let cf = uid?.takeRetainedValue() else { return nil }
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &value) == noErr,
+              let cf = value?.takeRetainedValue() else { return nil }
         return cf as String
     }
 
@@ -252,19 +259,6 @@ final class VolumeService: ObservableObject {
         guard AudioObjectHasProperty(deviceID, &address) else { return false }
         var settable: DarwinBoolean = false
         return AudioObjectIsPropertySettable(deviceID, &address, &settable) == noErr && settable.boolValue
-    }
-
-    private func audioDeviceName(_ deviceID: AudioDeviceID) -> String? {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioObjectPropertyName,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var name: Unmanaged<CFString>?
-        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &name) == noErr,
-              let cf = name?.takeRetainedValue() else { return nil }
-        return cf as String
     }
 
     private func audioTransportType(_ deviceID: AudioDeviceID) -> UInt32? {
