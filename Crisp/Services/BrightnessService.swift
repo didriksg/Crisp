@@ -1098,6 +1098,15 @@ extension BrightnessService {
         applyLatestSoftwareBrightness(100, for: displayID)
     }
 
+    /// Puts a software dim back after macOS reset the table (a profile change, an HDR switch). Dim only: a
+    /// boost table is BrightnessBoostService's to restore. On the queue, so the table keeps one writer.
+    func reapplySoftwareDim(for displayID: CGDirectDisplayID) {
+        queue.async { [weak self] in
+            guard let self, let factor = self.currentSoftwareBrightness(for: displayID), factor < 1.0 else { return }
+            self.setSoftwareBrightness(factor * 100.0, for: displayID)
+        }
+    }
+
     func resetSoftwareBrightness(for displayID: CGDirectDisplayID) {
         let size = 256
         let values = (0..<size).map { CGGammaValue($0) / CGGammaValue(size - 1) }
