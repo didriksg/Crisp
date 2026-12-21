@@ -1,8 +1,9 @@
 import SwiftUI
 import CoreGraphics
 
-/// Per-display "Disconnect Display" (Apple Silicon only), hidden when it would leave no active screen. The
-/// display then appears in ReconnectDisplaysSection.
+/// Per-display "Disconnect Display" (Apple Silicon only). On the last viewable screen the row stays, dimmed,
+/// and says why (it was hidden before, with nothing to say so). The display then appears in
+/// ReconnectDisplaysSection.
 struct DisconnectDisplayRow: View {
     @ObservedObject var display: DisplayInfo
     @EnvironmentObject var displayManager: DisplayManager
@@ -12,7 +13,9 @@ struct DisconnectDisplayRow: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        if service.isSupported, !service.wouldLeaveNoActiveDisplay(display.displayID) {
+        let refused = service.wouldLeaveNoActiveDisplay(display.displayID)
+        // A virtual display is not the "only active display" the line names, so its row hides as before.
+        if service.isSupported, !(refused && VirtualDisplayService.shared.isVirtualDisplay(display.displayID)) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     MenuItemIcon(systemName: "rectangle.slash", color: .orange, active: false)
@@ -25,15 +28,18 @@ struct DisconnectDisplayRow: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 3)
-                .menuRowHover(isHovered)
+                .menuRowHover(isHovered && !refused)
                 .onHover { isHovered = $0 }
                 .contentShape(Rectangle())
                 .onTapGesture(perform: disconnect)
                 .rowButton(disconnect)
+                .disabled(refused)
+                .opacity(refused ? 0.4 : 1)
 
                 // Outlives a replug and reboot (PhysicalDisplayToggleService.reconcile); nothing else shows
                 // the state, so say it here.
-                Text("Stays disconnected until you reconnect it here.")
+                Text(refused ? "The only active display can't be disconnected." as LocalizedStringKey
+                     : "Stays disconnected until you reconnect it here.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .padding(.horizontal, 12)
