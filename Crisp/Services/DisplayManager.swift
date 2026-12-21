@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import AppKit
+import os.log
 
 // Must be a top-level function, not a closure, to be used as a C function pointer.
 private func displayReconfigCallback(
@@ -79,6 +80,8 @@ final class ReconfigEvents {
 
 @MainActor
 class DisplayManager: ObservableObject {
+    private static let log = Logger(subsystem: "com.crisp.app", category: "display")
+
     @Published var displays: [DisplayInfo] = []
     @Published var activePanelDisplayID: CGDirectDisplayID?
 
@@ -157,7 +160,22 @@ class DisplayManager: ObservableObject {
         let newIDSet = Set(displayIDs)
         invalidateDDCTopologyForChangedChannels(online: newIDSet)
 
-        let removedIDs = currentIDs.subtracting(newIDSet)
+        // An entry kept by ID would show the new monitor with the old one's name, modes and nits: treat a
+        // swapped ID as removed and added.
+        let swappedIDs = Set(displays.filter { display in
+            newIDSet.contains(display.displayID) && DDCTopologyChange.isSwap(
+                stored: .init(vendor: display.vendorNumber, model: display.modelNumber,
+                              serial: display.serialNumber, uuid: display.uuidAtInit),
+                live: .init(vendor: CGDisplayVendorNumber(display.displayID),
+                            model: CGDisplayModelNumber(display.displayID),
+                            serial: CGDisplaySerialNumber(display.displayID),
+                            uuid: CGHelpers.uuidString(for: display.displayID)))
+        }.map(\.displayID))
+        if !swappedIDs.isEmpty {
+            Self.log.notice("display ID(s) \(swappedIDs.sorted(), privacy: .public) now front another monitor: entries rebuilt")
+        }
+
+        let removedIDs = currentIDs.subtracting(newIDSet).union(swappedIDs)
         removedIDs.forEach {
             DDCService.shared.clearCache(for: $0)
             BrightnessService.shared.invalidateDDCState(for: $0)
@@ -169,7 +187,8 @@ class DisplayManager: ObservableObject {
         // `displays`, so its death wouldn't show up there otherwise.
         MirroredModeService.shared.reconcile(online: newIDSet)
 
-        let existingByID = Dictionary(uniqueKeysWithValues: displays.map { ($0.displayID, $0) })
+        let existingByID = Dictionary(uniqueKeysWithValues: displays
+            .filter { !swappedIDs.contains($0.displayID) }.map { ($0.displayID, $0) })
 
         var updatedDisplays: [DisplayInfo] = []
         var addedDisplays: [DisplayInfo] = []
@@ -220,7 +239,7 @@ class DisplayManager: ObservableObject {
             }
         }
 
-        let keptIDs = currentIDs.intersection(newIDSet)
+        let keptIDs = currentIDs.intersection(newIDSet).subtracting(swappedIDs)
         for display in updatedDisplays where keptIDs.contains(display.displayID) {
             display.bounds = CGDisplayBounds(display.displayID)
             display.isMain = CGDisplayIsMain(display.displayID) != 0

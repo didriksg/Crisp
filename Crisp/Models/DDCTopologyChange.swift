@@ -13,4 +13,23 @@ enum DDCTopologyChange {
         changed.formUnion(previous.keys.filter { current[$0] == nil })
         return changed
     }
+
+    struct Identity {
+        let vendor: UInt32
+        let model: UInt32
+        let serial: UInt32
+        let uuid: String?
+    }
+
+    /// A display ID that stayed online but now reports another real monitor: macOS can hand an ID over with
+    /// no ID leaving the list. The UUID tells two of the same monitor apart; a missing one decides nothing.
+    /// A placeholder identity (a wake phantom, #91) is not a swap, so a monitor that reports nothing for a
+    /// moment keeps its entry.
+    static func isSwap(stored: Identity, live: Identity) -> Bool {
+        guard ScreenCount.hasPanel(vendor: stored.vendor, model: stored.model),
+              ScreenCount.hasPanel(vendor: live.vendor, model: live.model) else { return false }
+        if (stored.vendor, stored.model, stored.serial) != (live.vendor, live.model, live.serial) { return true }
+        if let was = stored.uuid, let now = live.uuid { return was != now }
+        return false
+    }
 }

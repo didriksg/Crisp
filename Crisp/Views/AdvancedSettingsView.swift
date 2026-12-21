@@ -375,7 +375,8 @@ struct AdvancedDisplaysTab: View {
             Divider()
             if let selected {
                 AdvancedDisplayPage(display: selected, displayManager: displayManager)
-                    .id(selected.displayID)  // fresh controllers per display
+                    // Fresh controllers per display. The object, not the ID: a swapped ID gets a new entry.
+                    .id(ObjectIdentifier(selected))
             }
         }
         .frame(maxWidth: .infinity)  // the window sets the width, scroll bar included
