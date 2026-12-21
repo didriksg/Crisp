@@ -18,7 +18,7 @@ The DDC-write-failure latch to software gamma waits for three consecutive failur
 
 Gamma adjustments and the software brightness factor are both persisted under the display's stable UUID, not its `CGDirectDisplayID` (issue #32): macOS can reassign the ID across reboots and reconnects, and a raw-ID key would hand one physical display's saved state to whatever display inherits its old ID next.
 
-`GammaService` also reapplies every active adjustment in direct response to ColorSync's distributed profile-change notifications, because the post-wake ICC restore is the prime suspect for the gamma table getting clobbered (issue #25); this is the event-driven complement to periodic wake passes elsewhere.
+`GammaService` also reapplies every active adjustment in direct response to ColorSync's distributed profile-change notifications, because the post-wake ICC restore is the prime suspect for the gamma table getting clobbered (issue #25); this is the event-driven complement to periodic wake passes elsewhere. Measured on macOS 27.3 (2026-12-21, display 2, a profile set through `ColorSyncDeviceSetCustomProfiles`): the profile change resets the table within 20 ms and posts neither ColorSync notification, only `NSScreen.colorSpaceDidChangeNotification` (twice) and the screen-parameters change, both after the reset. So `GammaService` listens for the color space change too, and that pass also puts back the software dim, which is in the same table. A table write does not post it, so there is no loop.
 
 ## Extra Brightness (EDR boost)
 
