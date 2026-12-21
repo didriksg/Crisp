@@ -112,7 +112,7 @@ final class DisplayModeController: ObservableObject {
             // hides); keep the active mode.
             // ponytail: 2% tolerance cleanly splits 1.60 (16:10) from ~1.54 (notched).
             if display.isBuiltin {
-                let nativeAR = Double(nativeW) / Double(nativeH)
+                let nativeAR = display.nativeAspect
                 let ar = Double(group.width) / Double(group.height)
                 return abs(ar - nativeAR) / nativeAR < 0.02
                     || group.modes.contains { $0.id == currentMode?.id }
@@ -133,7 +133,7 @@ final class DisplayModeController: ObservableObject {
             if group.width > maxEligibleHiDPIWidth,
                DisplayModeGeometry.matchesNativeAspect(
                    width: group.width, height: group.height,
-                   nativeAspect: Double(nativeW) / Double(nativeH)) {
+                   nativeAspect: display.nativeAspect) {
                 return true
             }
             return group.modes.contains { $0.id == currentMode?.id }
@@ -222,10 +222,7 @@ final class DisplayModeController: ObservableObject {
                 withAnimation {
                     errorMessage = String(localized: "Unable to switch to \(mode.resolutionString), please try again")
                 }
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    withAnimation { self.errorMessage = nil }
-                }
+                clearErrorLater { withAnimation { self.errorMessage = nil } }
             }
             done()
             isSwitching = false
@@ -243,8 +240,7 @@ final class DisplayModeController: ObservableObject {
 
     /// Native-aspect HiDPI stops, one per size, ascending (same 2% aspect test as resolutionGroups).
     private var builtinLooksLikeModes: [DisplayMode] {
-        let (nativeW, nativeH) = display.nativeResolution
-        let nativeAR = Double(nativeW) / Double(nativeH)
+        let nativeAR = display.nativeAspect
         var seen = Set<String>()
         return display.availableModes
             .filter { $0.isHiDPI && abs(Double($0.width) / Double($0.height) - nativeAR) / nativeAR < 0.02 }
@@ -398,10 +394,7 @@ final class DisplayModeController: ObservableObject {
             if let err {
                 withAnimation { errorMessage = err }
                 smoothOn = smoothModesPresent   // failed: snap back to reality
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    withAnimation { self.errorMessage = nil }
-                }
+                clearErrorLater { withAnimation { self.errorMessage = nil } }
             } else {
                 // Before the soft-reconnect, whose arrival would put a saved mirror size back.
                 if !on { MirroredModeService.shared.forgetSaved(for: display) }

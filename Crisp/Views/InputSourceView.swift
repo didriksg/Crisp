@@ -111,10 +111,7 @@ struct InputBodyBlock: View {
 
     private func show(_ text: String) {
         message = text
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            if message == text { message = nil }
-        }
+        clearErrorLater { if message == text { message = nil } }
     }
 }
 
