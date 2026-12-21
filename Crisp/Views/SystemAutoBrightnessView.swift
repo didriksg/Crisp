@@ -3,16 +3,10 @@ import CoreGraphics
 
 // macOS "Automatically adjust brightness" through the DisplayServices private framework (same dlopen as
 // BrightnessService); see supported().
-private let _DSAmbientEnabled: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<UInt8>) -> Int32)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
-          let sym = dlsym(h, "DisplayServicesAmbientLightCompensationEnabled") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<UInt8>) -> Int32).self)
-}()
-private let _DSAmbientSet: (@convention(c) (CGDirectDisplayID, UInt8) -> Int32)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
-          let sym = dlsym(h, "DisplayServicesEnableAmbientLightCompensation") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, UInt8) -> Int32).self)
-}()
+private let _DSAmbientEnabled = privateSymbol(PrivateFramework.displayServices, "DisplayServicesAmbientLightCompensationEnabled",
+    as: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<UInt8>) -> Int32).self)
+private let _DSAmbientSet = privateSymbol(PrivateFramework.displayServices, "DisplayServicesEnableAmbientLightCompensation",
+    as: (@convention(c) (CGDirectDisplayID, UInt8) -> Int32).self)
 
 enum SystemAutoBrightness {
     /// Supported only where the OS ambient-light setting applies (built-in, ALS panels like Studio Display):

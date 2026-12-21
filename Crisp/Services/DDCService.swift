@@ -9,20 +9,6 @@ import os.log
 @_silgen_name("CGDisplayIOServicePort")
 private func CGDisplayIOServicePort(_ display: CGDirectDisplayID) -> io_service_t
 
-private let coreDisplayCreateInfoDictionary:
-    (@convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?)? = {
-        guard let handle = dlopen(
-            "/System/Library/Frameworks/CoreDisplay.framework/CoreDisplay",
-            RTLD_LAZY
-        ), let symbol = dlsym(handle, "CoreDisplay_DisplayCreateInfoDictionary") else {
-            return nil
-        }
-        return unsafeBitCast(
-            symbol,
-            to: (@convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?).self
-        )
-    }()
-
 /// DDC/CI over I2C: IOAVService (Apple Silicon) or IOFramebuffer (Intel). Each display has its own
 /// queue, so one blocked channel cannot stall another (docs/ddc-notes.md).
 final class DDCService: @unchecked Sendable {
@@ -74,7 +60,7 @@ final class DDCService: @unchecked Sendable {
 
     /// Stable channel location, so callers can tell a renumber from a moved panel.
     func channelLocation(for displayID: CGDirectDisplayID) -> String? {
-        guard let dictionary = coreDisplayCreateInfoDictionary?(displayID)?.takeRetainedValue()
+        guard let dictionary = _CoreDisplayCreateInfoDictionary?(displayID)?.takeRetainedValue()
                 as NSDictionary? else { return nil }
         return dictionary[kIODisplayLocationKey] as? String
     }

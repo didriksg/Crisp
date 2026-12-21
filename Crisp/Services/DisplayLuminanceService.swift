@@ -4,14 +4,8 @@ import IOKit
 import os
 
 /// CoreDisplay's per-display info dictionary. Also read by PhysicalDisplayToggleService (kCGDisplayIsVirtualDevice).
-let _CoreDisplayCreateInfoDictionary: (@convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?)? = {
-    guard let handle = dlopen("/System/Library/Frameworks/CoreDisplay.framework/CoreDisplay", RTLD_LAZY),
-          let symbol = dlsym(handle, "CoreDisplay_DisplayCreateInfoDictionary") else { return nil }
-    return unsafeBitCast(
-        symbol,
-        to: (@convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?).self
-    )
-}()
+let _CoreDisplayCreateInfoDictionary = privateSymbol(PrivateFramework.coreDisplay, "CoreDisplay_DisplayCreateInfoDictionary",
+    as: (@convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?).self)
 
 /// The display's absolute-luminance ceiling, to put built-in and DDC brightness on one scale. Apple publishes
 /// SDR nits through CoreDisplay; an external publishes CTA/EDID max luminance in IORegistry as 16.16.

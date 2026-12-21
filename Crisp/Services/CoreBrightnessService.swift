@@ -1,21 +1,12 @@
 import Foundation
 
-private let _SLSGetAppearanceTheme: (@convention(c) () -> Bool)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-          let sym = dlsym(h, "SLSGetAppearanceThemeLegacy") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) () -> Bool).self)
-}()
-private let _SLSSetAppearanceTheme: (@convention(c) (Bool) -> Void)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-          let sym = dlsym(h, "SLSSetAppearanceThemeLegacy") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (Bool) -> Void).self)
-}()
+private let _SLSGetAppearanceTheme = privateSymbol(PrivateFramework.skyLight, "SLSGetAppearanceThemeLegacy",
+    as: (@convention(c) () -> Bool).self)
+private let _SLSSetAppearanceTheme = privateSymbol(PrivateFramework.skyLight, "SLSSetAppearanceThemeLegacy",
+    as: (@convention(c) (Bool) -> Void).self)
 // Animated variant: notify=true uses the crossfade Control Center uses, not the instant Legacy flip.
-private let _SLSSetAppearanceThemeNotifying: (@convention(c) (Bool, Bool) -> Void)? = {
-    guard let h = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-          let sym = dlsym(h, "SLSSetAppearanceThemeNotifying") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (Bool, Bool) -> Void).self)
-}()
+private let _SLSSetAppearanceThemeNotifying = privateSymbol(PrivateFramework.skyLight, "SLSSetAppearanceThemeNotifying",
+    as: (@convention(c) (Bool, Bool) -> Void).self)
 
 /// System Night Shift / True Tone / Dark Mode switches through private frameworks (CoreBrightness's
 /// CBBlueLightClient / CBTrueToneClient, SkyLight), loaded at runtime, never linked.
