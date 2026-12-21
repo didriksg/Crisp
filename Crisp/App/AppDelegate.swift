@@ -1072,6 +1072,9 @@ extension AppDelegate {
                 content()
             }
             .environmentObject(displayManager)
+            // The panel never activates Crisp, so on macOS 15 switches drew in the
+            // inactive grey. Same fix as the OSD banner's slider.
+            .environment(\.controlActiveState, .key)
         )
         let h = CountedHostingView(rootView: eager ? root : AnyView(EmptyView()))
         if !eager { h.pending = root }
