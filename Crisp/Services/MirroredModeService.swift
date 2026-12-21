@@ -31,7 +31,9 @@ final class MirroredModeService: ObservableObject {
     /// The slider stop a mirrored display is on, read from its virtual. The panel's own mode says something
     /// else under the mirror (800x600 on a 2560x1440 panel), so a read of the current mode asks here first.
     func stopMode(for physicalID: CGDirectDisplayID) -> DisplayMode? {
-        guard let virtualID = active[physicalID]?.displayID,
+        // A wake or a WindowServer reset can end the mirror with the virtual still here (see `apply`); the
+        // panel then shows its own mode.
+        guard let virtualID = active[physicalID]?.displayID, CGDisplayMirrorsDisplay(physicalID) == virtualID,
               let shown = DisplayMode.currentMode(for: virtualID) else { return nil }
         return Self.stopMode(width: shown.width, height: shown.height)
     }
