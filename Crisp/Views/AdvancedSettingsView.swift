@@ -521,7 +521,7 @@ private struct AdvancedDisplayPage: View {
                     }
                     .disabled(rotation.pending != nil)
                 }
-                NotchView(display: display, inForm: true)
+                NotchView(controller: modes, inForm: true)
                 if let message = modes.errorMessage ?? rotation.errorMessage ?? errorText {
                     Text(message).font(.caption).foregroundStyle(.secondary)
                 }

@@ -4,7 +4,8 @@ import SwiftUI
 /// stock chooser's hidden 16:10 sizes (#63). Shown whenever the panel is notched, independent of NSScreen: a
 /// built-in mirroring a virtual display has none.
 struct NotchView: View {
-    @ObservedObject var display: DisplayInfo
+    @ObservedObject var controller: DisplayModeController
+    private var display: DisplayInfo { controller.display }
     /// Plain form switch for Advanced Settings instead of the panel row.
     var inForm = false
     @State private var isSwitching = false
@@ -57,19 +58,7 @@ struct NotchView: View {
             }
         guard let target, target.id != current.id else { return }
         isSwitching = true
-        Task { @MainActor in
-            // One retry like DisplayModeController.switchTo: a transient CG failure right after another
-            // reconfig is common.
-            var success = await ResolutionService.shared.setDisplayMode(target, for: display.displayID)
-            if !success {
-                try? await Task.sleep(nanoseconds: 200_000_000)
-                success = await ResolutionService.shared.setDisplayMode(target, for: display.displayID)
-            }
-            if success {
-                // Optimistic: the reconfig callback re-reads the real mode.
-                display.currentDisplayMode = target
-            }
-            isSwitching = false
-        }
+        // Through the controller, so it is serialised with the resolution rows and leaves a mirrored size first.
+        controller.switchTo(target) { isSwitching = false }
     }
 }

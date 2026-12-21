@@ -183,7 +183,7 @@ final class DisplayModeController: ObservableObject {
         switchTo(mode) { self.pendingRefreshID = nil }
     }
 
-    private func switchTo(_ mode: DisplayMode, done: @escaping () -> Void) {
+    func switchTo(_ mode: DisplayMode, done: @escaping () -> Void) {
         // Serialize resolution row, refresh row and slider: concurrent display-config transactions race in
         // WindowServer.
         guard !isSwitching else { done(); return }
@@ -707,11 +707,10 @@ struct RefreshListBlock: View {
 /// Trailing rows: Hide Notch, switch-failure message, reconnect hint, divider.
 struct ModeTailBlock: View {
     @ObservedObject var controller: DisplayModeController
-    private var display: DisplayInfo { controller.display }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            NotchView(display: display)
+            NotchView(controller: controller)
 
             if let msg = controller.errorMessage {
                 HStack(spacing: 6) {
