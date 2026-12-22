@@ -600,8 +600,10 @@ final class BrightnessService: @unchecked Sendable {
             let firstSuccess = ddcAvailableLock.withLock { () -> Bool in
                 let was = ddcAvailable[displayID]
                 ddcAvailable[displayID] = true
-                ddcAnswered.insert(displayID)
-                if was != true, let uuid = CGHelpers.uuidString(for: displayID) { ddcAnsweredUUIDs.insert(uuid) }
+                // Not `was != true`: a good read sets `ddcAvailable` before the first write does.
+                if ddcAnswered.insert(displayID).inserted, let uuid = CGHelpers.uuidString(for: displayID) {
+                    ddcAnsweredUUIDs.insert(uuid)
+                }
                 return was != true
             }
             ddcFailStreak[displayID] = 0
