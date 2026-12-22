@@ -139,7 +139,6 @@ class DisplayManager: ObservableObject {
         changed.forEach { DDCService.shared.clearCache(for: $0) }
         BrightnessService.shared.invalidateDDCTopology(for: changed)
         for display in displays where changed.contains(display.displayID) && newIDSet.contains(display.displayID) {
-            DDCService.shared.clearCache(for: display.displayID)
             display.ddcOff = DDCService.isOff(display.displayID)
             VolumeService.shared.invalidate(for: display.displayID)
             display.volumeBackend = nil

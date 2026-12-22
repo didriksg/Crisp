@@ -15,13 +15,13 @@ final class CECAux: CECVolume.Registers {
         let put: Write
 
         init?() {
-            guard let handle = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY),
-                  let make = dlsym(handle, "IODPDeviceCreateWithService"),
-                  let read = dlsym(handle, "IODPDeviceReadDPCD"),
-                  let write = dlsym(handle, "IODPDeviceWriteDPCD") else { return nil }
-            create = unsafeBitCast(make, to: Create.self)
-            get = unsafeBitCast(read, to: Read.self)
-            put = unsafeBitCast(write, to: Write.self)
+            let ioKit = "/System/Library/Frameworks/IOKit.framework/IOKit"
+            guard let create = privateSymbol(ioKit, "IODPDeviceCreateWithService", as: Create.self),
+                  let get = privateSymbol(ioKit, "IODPDeviceReadDPCD", as: Read.self),
+                  let put = privateSymbol(ioKit, "IODPDeviceWriteDPCD", as: Write.self) else { return nil }
+            self.create = create
+            self.get = get
+            self.put = put
         }
     }
     private static let functions = API()
