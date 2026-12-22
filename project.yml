@@ -105,6 +105,7 @@ targets:
       - path: Crisp/Models/KeepAwakeDuration.swift
       - path: Crisp/Models/OSDSegmentedLevel.swift
       - path: Crisp/Models/KeyAccess.swift
+      - path: Crisp/Models/KeyPressAnswer.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.crisp.tests

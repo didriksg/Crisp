@@ -5,7 +5,7 @@ import os.log
 
 // MARK: - C Event Tap Callback
 
-/// C callback for the CGEventTap; `userInfo` is an Unmanaged<BrightnessKeyService>. The tap runs on the main run loop.
+/// C callback for the CGEventTap; `userInfo` is an Unmanaged<BrightnessKeyService>. Runs on the tap's own thread.
 private func brightnessKeyEventCallback(
     proxy: CGEventTapProxy,
     type: CGEventType,
@@ -36,8 +36,52 @@ final class BrightnessKeyService: @unchecked Sendable {
     /// systemUptime of the last tap disable. retryUntilArmed waits rearmSettleDelay past it, since a re-arm
     /// during an unresolved revoke freezes input.
     private var disabledAt: TimeInterval = 0
-    /// The current tap has received an event. On macOS 27.3 a tap made under "Choose Apps" never does (KeyAccess).
-    private var heardEvent = false
+    /// What the tap thread and the main thread share.
+    private struct TapState {
+        /// The current tap has received an event. On macOS 27.3 a tap made under "Choose Apps" never does (KeyAccess).
+        var heardEvent = false
+        /// The main thread did not start on a press in time. Until it runs again, a press gets the answer
+        /// its kind got last, with no wait.
+        var mainIsLate = false
+        /// Presses taken since then that the main thread has still to act on.
+        var latePresses = 0
+        /// Whether Crisp took the last brightness press, and the last volume or mute press.
+        var tookBrightness = false
+        var tookVolume = false
+    }
+    private nonisolated let tapState = OSAllocatedUnfairLock(initialState: TapState())
+
+    /// A brightness, volume or mute key-down, read on the tap thread. `fine` is Option+Shift, a quarter stop.
+    private enum KeyPress: Sendable {
+        case brightness(up: Bool, fine: Bool)
+        case volume(keyCode: Int, fine: Bool)
+    }
+
+    /// The tap's own thread, kept for the life of the process. Every key press on the Mac waits for the tap's
+    /// callback, so it must not wait behind work on the main thread
+    /// (docs/best-practice/event-tap-threading.md).
+    private nonisolated(unsafe) static let tapRunLoop: CFRunLoop = {
+        let started = OSAllocatedUnfairLock<CFRunLoop?>(uncheckedState: nil)
+        let ready = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            started.withLockUnchecked { $0 = CFRunLoopGetCurrent() }
+            // A port of its own keeps the loop running while no tap is installed.
+            RunLoop.current.add(NSMachPort(), forMode: .common)
+            ready.signal()
+            while true { CFRunLoopRun() }
+        }
+        thread.name = "com.crisp.app.key-tap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+        return started.withLockUnchecked { $0 }!
+    }()
+
+    /// How long a brightness or volume key waits for the main thread to start on it.
+    private nonisolated static let mainAnswerTimeout: TimeInterval = 0.2
+    /// The most presses that are kept for a busy main thread. A held key repeats, and without a limit a
+    /// stall of some seconds would end in dozens of steps at once. Further presses are taken and dropped.
+    private nonisolated static let maxLatePresses = 4
     /// Read at launch; false once trust drops, so a later grant is not judged by a stale answer.
     private(set) var trustedSinceLaunch = AXIsProcessTrusted()
     /// The user turned the keys switch on this session, so on macOS 27.3 the steps show until the keys work.
@@ -49,7 +93,7 @@ final class BrightnessKeyService: @unchecked Sendable {
         return .resolve(
             splitPermissions: split, axTrusted: AXIsProcessTrusted(),
             postAccess: split && CGPreflightPostEventAccess(),
-            heardEvent: heardEvent, trustedSinceLaunch: trustedSinceLaunch)
+            heardEvent: tapState.withLock { $0.heardEvent }, trustedSinceLaunch: trustedSinceLaunch)
     }
 
     // MARK: - NX Media Key Constants
@@ -109,12 +153,18 @@ final class BrightnessKeyService: @unchecked Sendable {
         }
 
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        // What each kind of press got last is kept: a new tap routes the same way.
+        tapState.withLock {
+            $0.heardEvent = false
+            $0.mainIsLate = false
+            $0.latePresses = 0
+        }
+        CFRunLoopAddSource(Self.tapRunLoop, source, .commonModes)
+        CFRunLoopWakeUp(Self.tapRunLoop)
         CGEvent.tapEnable(tap: tap, enable: true)
 
         self.eventTap = tap
         self.runLoopSource = source
-        heardEvent = false
         stopRetrying()
         startTrustWatchdog()
         Self.log.notice("key tap armed")
@@ -126,7 +176,7 @@ final class BrightnessKeyService: @unchecked Sendable {
             Self.log.notice("key tap removed")
             CGEvent.tapEnable(tap: tap, enable: false)
             if let source = runLoopSource {
-                CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+                CFRunLoopRemoveSource(Self.tapRunLoop, source, .commonModes)
             }
         }
         eventTap = nil
@@ -218,7 +268,9 @@ final class BrightnessKeyService: @unchecked Sendable {
     }
 
     // MARK: - Event Handling
-    // nonisolated so Swift 6 accepts CGEvent (non-Sendable) crossing actors; all state access is synchronous on main.
+    // The callback runs on the tap's thread. Only a brightness, volume or mute key-down is answered on the
+    // main thread, where the displays, the settings and the pointer are, and the tap thread waits for that
+    // answer for a short time only. Every other event returns at once.
 
     /// Returns nil to consume the event, or a passthrough of it.
     nonisolated func handleEventFromCallback(
@@ -242,85 +294,140 @@ final class BrightnessKeyService: @unchecked Sendable {
         }
 
         // Any event proves the tap is live, which a "Choose Apps" grant on 27.3 never gives.
-        MainActor.assumeIsolated {
-            if !self.heardEvent {
-                self.heardEvent = true
-                Self.log.notice("key tap heard its first event")
-            }
+        let first = tapState.withLock { state in
+            defer { state.heardEvent = true }
+            return !state.heardEvent
         }
+        if first { Self.log.notice("key tap heard its first event") }
 
+        guard let press = Self.press(type: type, event: event), consumes(press) else {
+            return Unmanaged.passUnretained(event)
+        }
+        return nil
+    }
+
+    /// The brightness, volume or mute key-down in `event`, if it is one.
+    nonisolated private static func press(type: CGEventType, event: CGEvent) -> KeyPress? {
+        let fine = event.flags.contains([.maskAlternate, .maskShift])
         // Raw keyDown fallback (144/145): in clamshell macOS can suppress the NX_SYSDEFINED event (#21).
         // Third-party keyboards in media-key mode send F14/F15 (107/113) with no SYSDEFINED event (#69).
         if type.rawValue == CGEventType.keyDown.rawValue {
-            let kc = event.getIntegerValueField(.keyboardEventKeycode)
-            switch kc {
-            case 144, 113:
-                return routeBrightnessPress(up: true, event: event)
-            case 145, 107:
-                return routeBrightnessPress(up: false, event: event)
-            default:
-                return Unmanaged.passUnretained(event)
+            switch event.getIntegerValueField(.keyboardEventKeycode) {
+            case 144, 113: return .brightness(up: true, fine: fine)
+            case 145, 107: return .brightness(up: false, fine: fine)
+            default: return nil
             }
         }
-
-        guard type.rawValue == Self.cgEventTypeSystemDefinedRaw else {
-            return Unmanaged.passUnretained(event)
-        }
-
-        guard let nsEvent = NSEvent(cgEvent: event) else { return Unmanaged.passUnretained(event) }
-        guard nsEvent.subtype.rawValue == Self.nxSubtypeAuxControlButtons else {
-            return Unmanaged.passUnretained(event)
-        }
-
+        // NSEvent is made only from a system-defined event, never from a key event, which would read the
+        // keyboard layout off the main thread.
+        guard type.rawValue == cgEventTypeSystemDefinedRaw,
+              let nsEvent = NSEvent(cgEvent: event),
+              nsEvent.subtype.rawValue == nxSubtypeAuxControlButtons
+        else { return nil }
         let data1 = nsEvent.data1
+        // Bit 8 clear is key-down. A key-up always passes through.
+        guard (data1 & 0x0100) == 0 else { return nil }
         let keyCode = (data1 >> 16) & 0xFF
-        let isKeyDown = (data1 & 0x0100) == 0   // bit 8 clear → key down
-
         switch keyCode {
-        case Self.nxKeytypeBrightnessUp, Self.nxKeytypeBrightnessDown:
-            // For key-up events always pass through, only consume key-down on external displays.
-            guard isKeyDown else { return Unmanaged.passUnretained(event) }
-            return routeBrightnessPress(up: keyCode == Self.nxKeytypeBrightnessUp, event: event)
-        case Self.nxKeytypeSoundUp, Self.nxKeytypeSoundDown, Self.nxKeytypeMute:
-            guard isKeyDown else { return Unmanaged.passUnretained(event) }
-            return routeVolumePress(keyCode: keyCode, event: event)
+        case nxKeytypeBrightnessUp, nxKeytypeBrightnessDown:
+            return .brightness(up: keyCode == nxKeytypeBrightnessUp, fine: fine)
+        case nxKeytypeSoundUp, nxKeytypeSoundDown, nxKeytypeMute:
+            return .volume(keyCode: keyCode, fine: fine)
         default:
-            return Unmanaged.passUnretained(event)
+            return nil
         }
     }
 
-    /// Brightness key-down routing from both the media-key and raw-keyDown paths. nil consumes the event.
-    nonisolated private func routeBrightnessPress(up: Bool, event: CGEvent) -> Unmanaged<CGEvent>? {
-        let fine = event.flags.contains([.maskAlternate, .maskShift])
+    /// Whether Crisp takes `press`. Asks the main thread and waits at most `mainAnswerTimeout` for it to
+    /// start. If it does not, the press gets the answer its kind got last: taken, and the main thread
+    /// steps when it is free, or left to macOS. Later presses get that answer with no wait until the main
+    /// thread runs again, so one stall costs one wait, and at most `maxLatePresses` of them are kept.
+    nonisolated private func consumes(_ press: KeyPress) -> Bool {
+        let isVolume = if case .volume = press { true } else { false }
+        let (late, last, room) = tapState.withLock { state in
+            let last = isVolume ? state.tookVolume : state.tookBrightness
+            let room = state.mainIsLate && last && state.latePresses < Self.maxLatePresses
+            if room { state.latePresses += 1 }
+            return (state.mainIsLate, last, room)
+        }
+        if late {
+            if room { DispatchQueue.main.async { MainActor.assumeIsolated { self.act(on: press) } } }
+            return last
+        }
+        let answer = KeyPressAnswer()
+        DispatchQueue.main.async {
+            let start = answer.begin()
+            self.tapState.withLock {
+                $0.mainIsLate = false
+                $0.latePresses = 0
+            }
+            MainActor.assumeIsolated {
+                switch start {
+                case .answer: answer.finish(consumed: self.route(press))
+                case .act: self.act(on: press)
+                case .nothing: break
+                }
+            }
+        }
+        var wasLate = false
+        let consumed = answer.wait(timeout: Self.mainAnswerTimeout, lateAnswer: last) {
+            wasLate = true
+            tapState.withLock {
+                $0.mainIsLate = true
+                $0.latePresses = last ? 1 : 0
+            }
+        }
+        if wasLate {
+            Self.log.notice("main thread busy, key \(consumed ? "taken as last time" : "left to macOS", privacy: .public)")
+        } else {
+            tapState.withLock { if isVolume { $0.tookVolume = consumed } else { $0.tookBrightness = consumed } }
+        }
+        return consumed
+    }
+
+    /// True when Crisp takes the press; it then steps the displays.
+    private func route(_ press: KeyPress) -> Bool {
+        switch press {
+        case .brightness(let up, let fine): routeBrightnessPress(up: up, fine: fine)
+        case .volume(let keyCode, let fine): routeVolumePress(keyCode: keyCode, fine: fine)
+        }
+    }
+
+    /// A press the tap thread took while the main thread was busy. The event is gone, so a brightness press
+    /// steps the display under the pointer itself, the built-in too.
+    private func act(on press: KeyPress) {
+        switch press {
+        case .brightness(let up, let fine): adjustFromShortcut(up: up, fine: fine)
+        case .volume(let keyCode, let fine): _ = routeVolumePress(keyCode: keyCode, fine: fine)
+        }
+    }
+
+    /// Brightness key-down routing from both the media-key and raw-keyDown paths. True consumes the event.
+    private func routeBrightnessPress(up: Bool, fine: Bool) -> Bool {
         // Explicit targets (allDisplays/selected) win; underCursor, or a selected set with nothing attached,
-        // falls through. The tap is on the main run loop, so assumeIsolated is safe.
-        let hasExplicitTargets = MainActor.assumeIsolated { self.explicitTargets() != nil }
-        if hasExplicitTargets {
+        // falls through.
+        if explicitTargets() != nil {
             Task { @MainActor in
                 if let targets = self.explicitTargets() { self.adjustDisplays(targets, up: up, fine: fine) }
             }
             // Consume: macOS must not also bump the built-in.
-            return nil
+            return true
         }
 
         let mouseLocation = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) }),
-              let screenNumber = screen.displayIDIfKnown
+              let displayID = screen.displayIDIfKnown
         else {
-            return Unmanaged.passUnretained(event)
+            return false
         }
 
         // Consume only when the cursor is on a live, controllable external: leaving clamshell leaves NSScreen
         // reporting a stale external, and consuming there swallowed the press (built-in dead ~30s). Fail safe:
         // pass through when unsure (#12).
-        let displayID = screenNumber
-        let isControllableExternal = MainActor.assumeIsolated {
-            guard let display = DisplayManagerAccessor.shared.displays.first(where: { $0.displayID == displayID })
-            else { return false }
-            return !display.isBuiltin
-        }
-        guard isControllableExternal else {
-            return Unmanaged.passUnretained(event)
+        guard let display = DisplayManagerAccessor.shared.displays.first(where: { $0.displayID == displayID }),
+              !display.isBuiltin
+        else {
+            return false
         }
 
         Task { @MainActor in
@@ -329,20 +436,16 @@ final class BrightnessKeyService: @unchecked Sendable {
             self.adjustDisplays([display], up: up, fine: fine)
         }
 
-        return nil
+        return true
     }
 
     /// Routes volume/mute to DDC speaker volume only when the default audio output is that monitor (#23):
     /// HDMI/DP audio has no macOS volume control otherwise. Other routes pass through.
-    nonisolated private func routeVolumePress(keyCode: Int, event: CGEvent) -> Unmanaged<CGEvent>? {
-        // Resolved synchronously on main: consume only when a live DDC-volume display owns the audio output.
-        let targets = MainActor.assumeIsolated {
-            VolumeService.shared.volumeKeyTargets(in: DisplayManagerAccessor.shared.displays)
-        }
-        guard let primary = targets.first else { return Unmanaged.passUnretained(event) }
+    private func routeVolumePress(keyCode: Int, fine: Bool) -> Bool {
+        // Consume only when a live DDC-volume display owns the audio output.
+        let targets = VolumeService.shared.volumeKeyTargets(in: DisplayManagerAccessor.shared.displays)
+        guard let primary = targets.first else { return false }
 
-        // Option+Shift moves a quarter stop, as the brightness keys do. Read here, where the flags still are.
-        let fine = event.flags.contains([.maskAlternate, .maskShift])
         Task { @MainActor in
             let service = VolumeService.shared
             // Several targets (identical monitors, a selection) each step from their own level.
@@ -365,7 +468,7 @@ final class BrightnessKeyService: @unchecked Sendable {
             }
         }
         // Consume: macOS must not also show its "no volume control" OSD.
-        return nil
+        return true
     }
 
     /// The Brightness Keys target setting's displays, or nil to leave it to the pointer (also a selected set
@@ -386,9 +489,9 @@ final class BrightnessKeyService: @unchecked Sendable {
 
     /// Steps brightness for a shortcut from Settings > Keyboard Shortcuts (#160). Same stops, fades, banner
     /// and targets as the keys, but it moves the built-in itself: a shortcut has no event to pass through.
-    func adjustFromShortcut(up: Bool) {
+    func adjustFromShortcut(up: Bool, fine: Bool = false) {
         if let targets = explicitTargets() {
-            adjustDisplays(targets, up: up)
+            adjustDisplays(targets, up: up, fine: fine)
             return
         }
         let mouse = NSEvent.mouseLocation
@@ -396,7 +499,7 @@ final class BrightnessKeyService: @unchecked Sendable {
               let displayID = screen.displayIDIfKnown,
               let display = DisplayManagerAccessor.shared.displays.first(where: { $0.displayID == displayID })
         else { return }
-        adjustDisplays([display], up: up)
+        adjustDisplays([display], up: up, fine: fine)
     }
 
     /// Volume shortcuts (#23, #160) press the real volume keys, so macOS steps the selected output and the
