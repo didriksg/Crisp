@@ -69,6 +69,8 @@ struct BrightnessSliderView: View {
     @State private var localBrightness: Double = 50
     @State private var isDragging: Bool = false
     @State private var ddcStatus: Bool? = nil  // nil=unknown, true=DDC, false=Software
+    /// The monitor had hardware control and stopped answering (BrightnessControlRoute.Row.lostHardware).
+    @State private var lostHardware = false
     // Click vs drag: defer the first change of an editing session. A click gives one change (glide on
     // release); a drag gives a stream (write live).
     @State private var dragConfirmed: Bool = false
@@ -191,6 +193,25 @@ struct BrightnessSliderView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
+
+            // In the panel only: Advanced Settings has the Brightness Control row right below.
+            if lostHardware, !inForm {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("The monitor stopped answering. Brightness is dimmed in software.")
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Try Hardware Again") {
+                        BrightnessService.shared.setBrightnessControl(.hardware, for: display)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundColor(.accentColor)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 2)
+            }
         }
         .task(id: display.displayID) {
             localBrightness = display.brightness
@@ -240,9 +261,11 @@ struct BrightnessSliderView: View {
     }
 
     private func updateDDCStatus() {
+        let row = BrightnessService.shared.brightnessControlRow(for: display)
+        if row.lostHardware != lostHardware { withAnimation(.panelResize) { lostHardware = row.lostHardware } }
         // Software by choice or in HDR: writes still ack, so the latch alone would say "DDC" while brightness
         // goes through gamma.
-        if BrightnessService.shared.brightnessControlRow(for: display).shown == .software {
+        if row.shown == .software {
             ddcStatus = .some(false)
             return
         }

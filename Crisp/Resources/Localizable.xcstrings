@@ -1085,6 +1085,22 @@
         }
       }
     },
+    "The monitor stopped answering. Brightness is dimmed in software." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示器已停止响应。亮度改用软件调节。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示器已停止回應。亮度改以軟體調整。"
+          }
+        }
+      }
+    },
     "The only active display can't be disconnected." : {
       "localizations" : {
         "zh-Hans" : {
@@ -5363,6 +5379,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "原彩"
+          }
+        }
+      }
+    },
+    "Try Hardware Again" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再次尝试硬件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再次嘗試硬體"
           }
         }
       }

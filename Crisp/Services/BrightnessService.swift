@@ -176,6 +176,10 @@ final class BrightnessService: @unchecked Sendable {
     /// A successful brightness write since the display came online: tells a monitor that lost DDC from one
     /// that never had it (BrightnessControlRoute). Same lock.
     private var ddcAnswered: Set<CGDirectDisplayID> = []
+    /// Monitors (by UUID) that took a brightness write this session. Kept across a topology change, which
+    /// clears `ddcAnswered` with the latch: a monitor that went deaf then latches again, and the panel's
+    /// line (Row.lostHardware) must come back. Same lock.
+    private var ddcAnsweredUUIDs: Set<String> = []
 
     // MARK: - Public API
 
@@ -597,6 +601,7 @@ final class BrightnessService: @unchecked Sendable {
                 let was = ddcAvailable[displayID]
                 ddcAvailable[displayID] = true
                 ddcAnswered.insert(displayID)
+                if was != true, let uuid = CGHelpers.uuidString(for: displayID) { ddcAnsweredUUIDs.insert(uuid) }
                 return was != true
             }
             ddcFailStreak[displayID] = 0
@@ -1030,22 +1035,26 @@ extension BrightnessService {
                 ddcOff: display.ddcOff,
                 hdr: hdrDimmedDisplays.contains(id),
                 ddcAvailable: ddcAvailable[id],
-                ddcReachable: hasChannel || ddcAnswered.contains(id)
+                ddcReachable: hasChannel || ddcAnswered.contains(id),
+                ddcAnswered: ddcAnswered.contains(id) || ddcAnsweredUUIDs.contains(display.displayUUID)
             )
         }
     }
 
-    /// Hardware also clears a fallback latch, so the next write tries the monitor again; three more failures latch it back.
+    /// Hardware also clears a fallback latch, so the next write tries the monitor again. After a latch one more
+    /// failure latches it back (the monitor already failed three), so the panel's line returns at once.
     @MainActor
     func setBrightnessControl(_ route: BrightnessControlRoute, for display: DisplayInfo) {
         if route == .hardware {
             let id = display.displayID
             DDCService.shared.clearDeafWrites(for: id)
             InputSwitchService.shared.invalidate(for: id)
-            ddcPumpLock.withLock { ddcFailStreak[id] = 0 }
-            ddcAvailableLock.withLock {
-                if ddcAvailable[id] == false { ddcAvailable.removeValue(forKey: id) }
+            let latched = ddcAvailableLock.withLock { () -> Bool in
+                guard ddcAvailable[id] == false else { return false }
+                ddcAvailable.removeValue(forKey: id)
+                return true
             }
+            ddcPumpLock.withLock { ddcFailStreak[id] = latched ? 2 : 0 }
         }
         setSoftwareBrightnessForced(route == .software, for: display)
     }
