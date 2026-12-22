@@ -265,7 +265,8 @@ final class CrispControlServer {
             brightnessBackend: BrightnessService.shared.brightnessBackend(for: display),
             connected: true,
             // The level is raw / max * 100, which gives 28.999999999999996 for 29.
-            volume: display.volumeSupported ? (display.volume * 10).rounded() / 10 : nil
+            // A TV on CEC has no level to read or set, so crispctl treats it as no volume control.
+            volume: display.hasVolumeSlider ? (display.volume * 10).rounded() / 10 : nil
         )
     }
 
