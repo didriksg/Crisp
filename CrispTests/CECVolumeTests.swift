@@ -133,4 +133,17 @@ extension CECVolumeTests {
         queue.finished(success: true, now: now + .seconds(1))
         XCTAssertNil(queue.active)
     }
+
+    func testProbeHoldLetsTheConnectRetryThroughThenWaitsTenMinutes() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        var hold = CECProbeHold()
+        XCTAssertTrue(hold.allowsProbe(now: start))
+        hold.missed(now: start)
+        XCTAssertTrue(hold.allowsProbe(now: start + 3))
+        hold.missed(now: start + 3)
+        XCTAssertFalse(hold.allowsProbe(now: start + 60))
+        XCTAssertTrue(hold.allowsProbe(now: start + 603))
+        hold.missed(now: start + 603)
+        XCTAssertFalse(hold.allowsProbe(now: start + 660))
+    }
 }

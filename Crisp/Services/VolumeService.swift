@@ -64,6 +64,7 @@ final class VolumeService: ObservableObject {
     func invalidate(for displayID: CGDirectDisplayID) {
         probes.invalidate(displayID: displayID)
         cec.removeValue(forKey: displayID)?.invalidate()
+        cecUnanswered.removeValue(forKey: displayID)
         pending.removeValue(forKey: displayID)
         ddcMax.removeValue(forKey: displayID)
         preMuteVolume.removeValue(forKey: displayID)
@@ -75,6 +76,8 @@ final class VolumeService: ObservableObject {
     private var probes = DDCOperationGeneration()
     private var sleeping = false
     private var wakeProbes: Set<String> = []
+    /// Displays that gave no answer over CEC; a display change clears the entry.
+    private var cecUnanswered: [CGDirectDisplayID: CECProbeHold] = [:]
 
     func screensWillSleep() {
         sleeping = true
@@ -111,6 +114,11 @@ final class VolumeService: ObservableObject {
         let id = display.displayID
         let uuid = display.displayUUID
         guard !sleeping, !rememberedCapable.contains(uuid), cec[id] == nil else { return }
+        // A TV that answered before this sleep is asked at every wake pass: it can come back late.
+        if !wakeProbes.contains(uuid), let hold = cecUnanswered[id], !hold.allowsProbe() {
+            if forcedCapable.contains(uuid) { display.volumeBackend = .ddc }
+            return
+        }
         #if arch(arm64)
         if let path = DDCService.shared.channelLocation(for: id),
            let controller = VolumeKeyRouting.displayController(inRegistryPath: path) {
@@ -124,6 +132,7 @@ final class VolumeService: ObservableObject {
                 guard let self, let display, display.displayUUID == uuid else { return }
                 guard let status else {
                     self.cec.removeValue(forKey: id)?.invalidate()
+                    self.cecUnanswered[id, default: CECProbeHold()].missed()
                     if self.forcedCapable.contains(uuid) { display.volumeBackend = .ddc }
                     return
                 }
@@ -132,6 +141,7 @@ final class VolumeService: ObservableObject {
                     UserDefaults.standard.set(Array(self.forcedCapable), forKey: Self.forcedKey)
                 }
                 Self.log.notice("display \(id, privacy: .public): TV answered Give Audio Status, using CEC keys")
+                self.cecUnanswered.removeValue(forKey: id)
                 display.volumeBackend = .cec
                 display.tvMuted = status.muted
             }
