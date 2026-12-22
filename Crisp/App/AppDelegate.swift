@@ -791,9 +791,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NotificationCenter.default.post(name: .crispPanelDidOpen, object: nil)
         BrightnessKeyService.shared.startIfTrusted()
 
-        // Re-probes DDC volume for externals that haven't answered: the connect-time probe can land in
-        // the post-link-training garbage window.
-        for display in visibleDisplays() where !display.isBuiltin && !display.volumeSupported {
+        // Re-probes DDC volume for externals that haven't answered, or didn't at their last read: the
+        // connect-time probe can land in the post-link-training garbage window.
+        for display in visibleDisplays() where !display.isBuiltin && VolumeService.shared.needsRead(display) {
             VolumeService.shared.refreshVolume(for: display)
         }
 
