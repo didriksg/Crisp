@@ -62,13 +62,24 @@ final class InputSwitchService: ObservableObject {
 
     // MARK: - Reads
 
+    private var refreshTasks: [String: Task<Void, Never>] = [:]
+
     func refreshInput(_ display: DisplayInfo) async {
         guard !display.isBuiltin, !display.hasNativeBrightness, !display.ddcOff else { return }
         let uuid = display.displayUUID
+        let displayID = display.displayID
         guard store.shouldRead(uuid) else { return }
-        if let current = await DDCService.shared.readInput(displayID: display.displayID) {
-            if store.recordRead(current, for: uuid) { saveMacInput() }
+        // A new display's row and the panel can both ask in the same moment: one read on the wire, and
+        // the second caller waits for it.
+        if let task = refreshTasks[uuid] { return await task.value }
+        let task = Task {
+            defer { refreshTasks[uuid] = nil }
+            if let current = await DDCService.shared.readInput(displayID: displayID) {
+                if store.recordRead(current, for: uuid) { saveMacInput() }
+            }
         }
+        refreshTasks[uuid] = task
+        await task.value
     }
 
     /// Once per monitor, when the list first opens, so an unused monitor sees no traffic. A second caller waits.

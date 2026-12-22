@@ -433,8 +433,10 @@ final class DDCService: @unchecked Sendable {
 #endif
     }
 
-    /// Past this many consecutive read failures reads are quarantined; writes are not (docs/ddc-notes.md).
-    private var readFailStreak: [CGDirectDisplayID: Int] = [:]
+    /// Past this many consecutive failed reads of one value, reads are quarantined; writes are not
+    /// (docs/ddc-notes.md). Per VCP code, so the limit means the same number of rounds on a monitor with
+    /// brightness only and on one with brightness, volume and input. A good read of any value clears all.
+    private var readFailStreak: [CGDirectDisplayID: [UInt8: Int]] = [:]
     private let readStateLock = NSLock()
     private let readQuarantineThreshold = 6
     /// After expiry one fresh probe window opens, so a transient burst cannot kill reads for the session.
@@ -466,7 +468,7 @@ final class DDCService: @unchecked Sendable {
             guard let until = readQuarantineUntil[displayID] else { return false }
             guard Date() >= until else { return true }
             readQuarantineUntil.removeValue(forKey: displayID)
-            readFailStreak[displayID] = 0
+            readFailStreak[displayID] = nil
             quarantineExpired = true
             return false
         }
@@ -486,25 +488,41 @@ final class DDCService: @unchecked Sendable {
             Self.log.notice("slow read \(Self.hex(command), privacy: .public) display \(displayID, privacy: .public): \(Int(ms), privacy: .public) ms")
         }
 
-        var quarantinedAt: Int?
-        readStateLock.withLock {
-            if result == nil {
-                var streak = readFailStreak[displayID, default: 0] + 1
-                if ms >= Self.deafAttemptMs { streak = max(streak, readQuarantineThreshold) }
-                readFailStreak[displayID] = streak
-                if streak >= readQuarantineThreshold {
-                    readQuarantineUntil[displayID] = Date().addingTimeInterval(readQuarantineInterval)
-                    quarantinedAt = streak
-                }
-            } else {
-                readFailStreak[displayID] = 0
+        // An attempt this slow is a deaf channel: stop at once, the other attempts would wait as long.
+        if result == nil, ms >= Self.deafAttemptMs {
+            readStateLock.withLock {
+                readQuarantineUntil[displayID] = Date().addingTimeInterval(readQuarantineInterval)
             }
-        }
-        if let streak = quarantinedAt {
-            let why = ms >= Self.deafAttemptMs ? "a read timed out" : "\(streak) consecutive read failures"
-            Self.log.notice("display \(displayID, privacy: .public): \(why, privacy: .public), reads quarantined for \(Int(self.readQuarantineInterval), privacy: .public) s")
+            Self.log.notice("display \(displayID, privacy: .public): a read timed out, reads quarantined for \(Int(self.readQuarantineInterval), privacy: .public) s")
         }
         return result
+    }
+
+    /// One strike per read, whatever number of attempts it made. The attempts are 50 ms apart, so a strike per
+    /// attempt let two reads in a monitor's first second after a wake use the whole allowance, and the hold
+    /// then blocked the re-read 3 s later (docs/ddc-notes.md, "Reads right after a wake").
+    private func noteRead(_ displayID: CGDirectDisplayID, command: UInt8, answered: Bool) {
+        let quarantinedAt: Int? = readStateLock.withLock {
+            guard !answered else { readFailStreak[displayID] = nil; return nil }
+            guard readQuarantineUntil[displayID] == nil else { return nil }
+            let streak = readFailStreak[displayID, default: [:]][command, default: 0] + 1
+            readFailStreak[displayID, default: [:]][command] = streak
+            guard streak >= readQuarantineThreshold else { return nil }
+            readQuarantineUntil[displayID] = Date().addingTimeInterval(readQuarantineInterval)
+            return streak
+        }
+        if let quarantinedAt {
+            Self.log.notice("display \(displayID, privacy: .public): \(quarantinedAt, privacy: .public) consecutive failed reads of \(Self.hex(command), privacy: .public), reads quarantined for \(Int(self.readQuarantineInterval), privacy: .public) s")
+        }
+    }
+
+    /// False for a display with no DDC channel (a virtual display): nothing is sent, so nothing counts.
+    private func hasChannel(_ displayID: CGDirectDisplayID) -> Bool {
+#if arch(arm64)
+        return findAVService(for: displayID) != nil
+#else
+        return true
+#endif
     }
 
     // MARK: - Intel Write/Read
@@ -819,6 +837,7 @@ extension DDCService {
         cacheLock.unlock()
 
         operationQueues.queue(for: displayID).async {
+            guard self.hasChannel(displayID) else { completion(nil); return }
             for attempt in 0..<3 {
                 if let r = self.readSynchronous(displayID: displayID, command: command) {
                     self.cacheLock.lock()
@@ -826,11 +845,13 @@ extension DDCService {
                         current: r.current, max: r.max, timestamp: Date()
                     )
                     self.cacheLock.unlock()
+                    self.noteRead(displayID, command: command, answered: true)
                     completion(r)
                     return
                 }
                 if attempt < 2 { Thread.sleep(forTimeInterval: 0.05) }
             }
+            self.noteRead(displayID, command: command, answered: false)
             Self.log.notice("read \(Self.hex(command), privacy: .public) display \(displayID, privacy: .public): no valid reply in 3 attempts")
             completion(nil)
         }
