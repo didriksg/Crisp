@@ -24,6 +24,8 @@ struct ShortcutRecorderRow: View {
         HStack(spacing: 6) {
             Text(LocalizedStringKey(label))
                 .font(.body)
+                // The name, not the row: Remove Shortcut stays its own element.
+                .rowButton(toggleRecording)
             Spacer()
             if isRecording {
                 Text("Type shortcut… (Esc to cancel)")
@@ -55,10 +57,9 @@ struct ShortcutRecorderRow: View {
         .contentShape(Rectangle())
         .onTapGesture {
             guard PanelOpenGuard.allowsActivation else { return }
-            if isRecording { stopRecording() } else { startRecording() }
+            toggleRecording()
         }
         .onHover { isHovered = $0 }
-        .accessibilityAddTraits(.isButton)
         .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidClose)) { _ in
             // The panel resigns key on close; an in-flight recording can't finish.
             if stopsOnPanelClose { stopRecording() }
@@ -68,8 +69,16 @@ struct ShortcutRecorderRow: View {
             // own takeover post: SwiftUI can deliver it back after the monitor is installed.
             if note.object as? UUID != rowID { stopRecording() }
         }
+        // An inactive app gets no key events, so the recording could not end and every hotkey stayed suspended.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            stopRecording()
+        }
         // The preset form unmounts on Save/Cancel; don't leak the monitor.
         .onDisappear { stopRecording() }
+    }
+
+    private func toggleRecording() {
+        if isRecording { stopRecording() } else { startRecording() }
     }
 
     private func startRecording() {

@@ -305,7 +305,7 @@ final class BrightnessKeyService: @unchecked Sendable {
 
         let mouseLocation = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) }),
-              let screenNumber = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+              let screenNumber = screen.displayIDIfKnown
         else {
             return Unmanaged.passUnretained(event)
         }
@@ -354,9 +354,7 @@ final class BrightnessKeyService: @unchecked Sendable {
                     service.stepVolume(for: target, up: keyCode == Self.nxKeytypeSoundUp, fine: fine)
                 }
             }
-            if let screen = NSScreen.screens.first(where: {
-                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == primary.displayID
-            }) {
+            if let screen = NSScreen.screen(for: primary.displayID) {
                 let hud = BrightnessHUDService.shared
                 if primary.volumeBackend == .cec {
                     // Show what the key requested. The TV owns the level and mute state.
@@ -402,7 +400,7 @@ final class BrightnessKeyService: @unchecked Sendable {
         }
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }),
-              let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+              let displayID = screen.displayIDIfKnown,
               let display = DisplayManagerAccessor.shared.displays.first(where: { $0.displayID == displayID })
         else { return }
         adjustDisplays([display], up: up)
@@ -479,9 +477,7 @@ final class BrightnessKeyService: @unchecked Sendable {
             let newBrightness = max(0.0, min(display.maxBrightness,
                                              BrightnessKeySteps.next(from: from, up: up, fine: fine)))
             BrightnessService.shared.setBrightnessSmooth(newBrightness, for: display)
-            if let screen = screens.first(where: {
-                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == display.displayID
-            }) {
+            if let screen = screens.first(where: { $0.displayIDIfKnown == display.displayID }) {
                 BrightnessHUDService.shared.show(brightness: newBrightness / display.maxBrightness * 100.0, on: screen)
             }
         }
@@ -576,14 +572,10 @@ final class BrightnessKeyService: @unchecked Sendable {
                 matchByLuminance: matchByLuminance
             ) { settled in
                 guard #available(macOS 26.0, *),
-                      let liveScreen = NSScreen.screens.first(where: {
-                          ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == displayID
-                      }) else { return }
+                      let liveScreen = NSScreen.screen(for: displayID) else { return }
                 BrightnessHUDService.shared.show(brightness: settled / displayMax * 100.0, on: liveScreen)
             }
-            if let screen = screens.first(where: {
-                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == displayID
-            }) {
+            if let screen = screens.first(where: { $0.displayIDIfKnown == displayID }) {
                 BrightnessHUDService.shared.show(brightness: hudLevel, on: screen)
             }
         }

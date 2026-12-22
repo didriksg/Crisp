@@ -45,8 +45,7 @@ struct VirtualDisplayView: View {
                 openManager()
             }
             .onHover { manageHovered = $0 }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
+            .rowButton(openManager)
         }
     }
 
@@ -59,8 +58,7 @@ struct VirtualDisplayView: View {
             activatingID = nil
             if !ok {
                 activateError = String(localized: "Failed to activate virtual display. Please try again.")
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                activateError = nil
+                clearErrorLater { [shown = activateError] in if activateError == shown { activateError = nil } }
             }
         }
     }
@@ -205,16 +203,15 @@ struct AdvancedVirtualDisplaysTab: View {
 
     private func showError(_ text: String) {
         errorText = text
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            errorText = nil
-        }
+        clearErrorLater { [shown = errorText] in if errorText == shown { errorText = nil } }
     }
 }
 
 /// One virtual display's settings. Saved (`onCreate` nil): changes apply at once. New (`onCreate` set, in a
 /// sheet): nothing happens until Create.
 private struct VirtualDisplayEditor: View {
+    /// The saved display as the service has it now; the fields below are the editor's working copy.
+    let config: VirtualDisplayService.VirtualDisplayConfig
     let onError: (String) -> Void
     let onCreate: ((VirtualDisplayService.VirtualDisplayConfig) async -> Bool)?
     @Environment(\.dismiss) private var dismiss
@@ -227,6 +224,7 @@ private struct VirtualDisplayEditor: View {
 
     init(config: VirtualDisplayService.VirtualDisplayConfig, onError: @escaping (String) -> Void,
          onCreate: ((VirtualDisplayService.VirtualDisplayConfig) async -> Bool)? = nil) {
+        self.config = config
         self.onError = onError
         self.onCreate = onCreate
         _draft = State(initialValue: config)
@@ -263,6 +261,16 @@ private struct VirtualDisplayEditor: View {
                 guard VirtualDisplayService.shared.configs.contains(where: { $0.id == draft.id }) else { return }
                 commitName()
                 if custom { commitCustomSize() }
+            }
+            // A change from outside the editor (crispctl): take it, or the next edit here writes the old
+            // copy back over it. The editor's own saves already match.
+            .onChange(of: config) { _, saved in
+                guard saved != draft else { return }
+                draft = saved
+                name = saved.name
+                custom = !AdvancedVirtualDisplaysTab.sizes.contains { $0.width == saved.width && $0.height == saved.height }
+                customWidth = String(saved.width)
+                customHeight = String(saved.height)
             }
         }
     }

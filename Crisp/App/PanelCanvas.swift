@@ -156,6 +156,14 @@ final class CountedHostingView: NSHostingView<AnyView> {
     }
 }
 
+/// A block's clip. A closed block keeps its content, clipped to height 0, and VoiceOver would still reach
+/// those controls, so a clip with no height reports no children.
+final class BlockClip: FlippedView {
+    override func accessibilityChildren() -> [Any]? {
+        bounds.height < 0.5 ? [] : super.accessibilityChildren()
+    }
+}
+
 @MainActor
 final class PanelBlock {
     let id: String
@@ -176,7 +184,7 @@ final class PanelBlock {
         self.id = id
         self.host = host
         self.isOpen = isOpen
-        clip = FlippedView(frame: .zero)
+        clip = BlockClip(frame: .zero)
         clip.addSubview(host)
     }
 }

@@ -2,19 +2,9 @@ import Foundation
 import IOKit
 import CoreGraphics
 
-// DisplayServices private API: the built-in's real brightness (0.0-1.0). Primary read; CoreDisplay cannot
-// substitute (docs/brightness-notes.md, Auto brightness).
-private let _DisplayServices_GetBrightness: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32)? = {
-    guard let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY) else { return nil }
-    guard let sym = dlsym(handle, "DisplayServicesGetBrightness") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32).self)
-}()
 // CoreDisplay private API: the user-set brightness (0.0-1.0).
-private let _CoreDisplay_GetBrightness: (@convention(c) (CGDirectDisplayID) -> Double)? = {
-    guard let handle = dlopen("/System/Library/Frameworks/CoreDisplay.framework/CoreDisplay", RTLD_LAZY) else { return nil }
-    guard let sym = dlsym(handle, "CoreDisplay_Display_GetUserBrightness") else { return nil }
-    return unsafeBitCast(sym, to: (@convention(c) (CGDirectDisplayID) -> Double).self)
-}()
+private let _CoreDisplay_GetBrightness = privateSymbol(PrivateFramework.coreDisplay, "CoreDisplay_Display_GetUserBrightness",
+    as: (@convention(c) (CGDirectDisplayID) -> Double).self)
 
 /// Reads the built-in's brightness (macOS auto-adjusts it from ambient light) and syncs it to externals,
 /// with no Intel-only LMU access.
@@ -31,6 +21,10 @@ final class AutoBrightnessService: ObservableObject, @unchecked Sendable {
         didSet {
             if isEnabled {
                 needsRebaseline = true
+                // Turning it on syncs now: without this the first apply waits for the built-in to move 2%
+                // from the level of the last time it was on, or for 30 s after a manual change.
+                lastAppliedBrightness = -1
+                lastExternalManualAdjust = nil
                 startPolling()
             } else {
                 stopPolling()
@@ -87,20 +81,13 @@ final class AutoBrightnessService: ObservableObject, @unchecked Sendable {
 
     /// 0.0-1.0, nil without a built-in. Safe off the main thread.
     nonisolated func readBuiltinBrightness() -> Double? {
-        var displayCount: UInt32 = 0
-        CGGetActiveDisplayList(0, nil, &displayCount)
-        guard displayCount > 0 else { return nil }
-
-        var displays = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-        CGGetActiveDisplayList(displayCount, &displays, &displayCount)
-
-        guard let builtinID = displays.first(where: { CGDisplayIsBuiltin($0) != 0 }) else {
+        guard let builtinID = CGHelpers.activeDisplays().first(where: { CGDisplayIsBuiltin($0) != 0 }) else {
             return nil
         }
 
         // DisplayServices first: the only API that tracks the real brightness here. Accept 0 as genuinely dark; do
         // not fall through to CoreDisplay on a dark-but-successful read (the bogus-100% bug, docs/brightness-notes.md).
-        if let getBrightness = _DisplayServices_GetBrightness {
+        if let getBrightness = displayServicesGetBrightness {
             var dsValue: Float = 0
             guard getBrightness(builtinID, &dsValue) == 0 else { return nil }
             return min(1.0, max(0.0, Double(dsValue)))

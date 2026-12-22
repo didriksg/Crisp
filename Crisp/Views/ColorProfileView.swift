@@ -86,10 +86,7 @@ struct ColorProfileView: View {
         if !success {
             selectedPath = previous
             applyError = String(localized: "Failed to apply. Please try again.")
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                applyError = nil
-            }
+            clearErrorLater { [shown = applyError] in if applyError == shown { applyError = nil } }
         } else if activeProfileName != profile.name {
             activeProfileName = profile.name
         }

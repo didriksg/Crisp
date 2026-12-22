@@ -56,6 +56,7 @@ targets:
     sources:
       - path: Sources/crispctl
       - path: Crisp/Models/CrispControlModel.swift
+      - path: Crisp/Models/CrispControlModes.swift
       - path: Crisp/Models/BrightnessKeySteps.swift
     settings:
       base:
@@ -87,6 +88,7 @@ targets:
       - path: Crisp/Models/CrispVirtualDisplayIdentity.swift
       - path: Crisp/Models/GammaAdjustment.swift
       - path: Crisp/Models/CrispControlModel.swift
+      - path: Crisp/Models/CrispControlModes.swift
       - path: Crisp/Models/BrightnessKeySteps.swift
       - path: Crisp/Models/ScreenCount.swift
       - path: Crisp/Models/ReconnectableDisplays.swift

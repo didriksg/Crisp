@@ -193,6 +193,9 @@ struct KeepAwakeRow: View {
                         .foregroundColor(.secondaryReadable)
                 }
             }
+            // The title, not the row: the switch stays its own element.
+            .rowButton { withAnimation(.panelResize) { state.showKeepAwakeTimes.toggle() } }
+            .accessibilityHint("Click to expand or collapse this section")
             Spacer()
             Image(systemName: "chevron.right")
                 .font(.system(size: 12, weight: .regular))
@@ -275,6 +278,7 @@ struct EdgeCrossingRow: View {
         }
         .toggleStyle(.switch)
         .controlSize(.small)
+        .accessibilityElement(children: .combine)
         .padding(.horizontal, 12)
         .padding(.vertical, 3)
     }
@@ -309,6 +313,7 @@ struct PanelFooterBlock: View {
                 NSApplication.shared.terminate(nil)
             }
             .onHover { quitHovered = $0 }
+            .rowButton { NSApplication.shared.terminate(nil) }
             .padding(.top, 4)
         }
         .padding(.bottom, 8)

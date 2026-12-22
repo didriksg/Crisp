@@ -40,12 +40,7 @@ final class MirrorService: @unchecked Sendable {
     // MARK: - Query (source perspective)
 
     func mirrorTargets(of sourceID: CGDirectDisplayID) -> CGDirectDisplayID? {
-        var count: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &count)
-        guard count > 0 else { return nil }
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetOnlineDisplayList(count, &ids, &count)
-        return ids.first { $0 != sourceID && CGDisplayMirrorsDisplay($0) == sourceID }
+        CGHelpers.onlineDisplays().first { $0 != sourceID && CGDisplayMirrorsDisplay($0) == sourceID }
     }
 
     // MARK: - Disable

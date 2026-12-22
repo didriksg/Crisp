@@ -13,6 +13,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
 
     /// Preset the user last applied; checked in the UI until a manual change invalidates it. Session-only.
     @Published var activePresetID: UUID? = nil
+    /// What the last apply could not do, for the red line under the preset (3 s) and crispctl's reply.
+    @Published private(set) var applyFailure: PresetApplyFailure?
 
     func noteManualChange() {
         guard !isApplying else { return }
@@ -42,7 +44,14 @@ final class PresetService: ObservableObject, @unchecked Sendable {
     // MARK: - Persistence
 
     func loadPresets() {
-        presets = SettingsService.shared.load([DisplayPreset].self, filename: filename) ?? []
+        guard let data = SettingsService.shared.data(filename: filename) else { return }
+        let decoded = DisplayPreset.decodeList(data)
+        presets = decoded?.presets ?? []
+        // The next save rewrites the file: keep a copy of what this build could not read.
+        if decoded == nil || decoded?.unreadable != 0 {
+            let copy = SettingsService.shared.keepCopy(of: filename)
+            Self.log.error("presets.json: \(decoded?.unreadable ?? -1, privacy: .public) unreadable entries (-1 = whole file), copy kept: \(copy, privacy: .public)")
+        }
     }
 
     func savePresets() {
@@ -87,7 +96,7 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             includeColor: existing.includesColor,
             includeNightShift: existing.includes(.nightShift)
         )
-        presets[index].displays = captured.displays
+        presets[index].displays = DisplayPreset.updatedEntries(old: existing.displays, captured: captured.displays)
         presets[index].nightShift = captured.nightShift
         savePresets()
         activePresetID = id
@@ -187,10 +196,19 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             applyingPresetID = nil
         }
 
+        applyFailure = nil
+        var refused: [PresetApplyFailure.Refusal] = []
+        defer {
+            if let failure = applyFailure {
+                clearErrorLater { [self] in if applyFailure == failure { applyFailure = nil } }
+            }
+        }
+
         await unmirrorBeforeReconfigure(of: preset)
 
         guard let displays = await applyConnection(of: preset) else {
             activePresetID = nil
+            applyFailure = .init(presetID: preset.id, refusals: [])
             return
         }
 
@@ -208,51 +226,9 @@ final class PresetService: ObservableObject, @unchecked Sendable {
 
             // Resolution applies only when included, and not for a display that will mirror another
             // (mirroring adopts the master's).
-            if !mirrorsAnother,
-               let w = entry.width, let h = entry.height, let route = entry.resolutionRoute(
-                modes: display.availableModes.map { ($0.width, $0.height, $0.isHiDPI) },
-                mirrorStops: MirroredModeService.beyondCapStops(for: display)
-            ) {
-                Self.log.info("display \(displayID): \(w)x\(h) hiDPI \(entry.isHiDPI ?? false), route \(String(describing: route), privacy: .public)")
-                switch route {
-                case .mode(let index):
-                    MirroredModeService.shared.forgetSaved(for: display)
-                    let candidate = display.availableModes[index]
-                    // The rate the preset saved, else the current one: the first mode of a size
-                    // can have another rate, and a monitor goes dark while it changes rate.
-                    let preferredRate = VirtualDisplayService.shared.configuredRefreshRate(for: displayID)
-                        ?? entry.refreshRate ?? display.currentDisplayMode?.refreshRate
-                    let mode = display.availableModes.first(where: { mode in
-                        mode.width == candidate.width && mode.height == candidate.height
-                            && mode.isHiDPI == candidate.isHiDPI
-                            && preferredRate.map { abs($0 - mode.refreshRate) < 0.5 } == true
-                    }) ?? candidate
-                    let currentMode = preferredRate == nil
-                        ? display.currentDisplayMode : DisplayMode.currentMode(for: displayID)
-                    let alreadyActive = currentMode?.width == mode.width
-                        && currentMode?.height == mode.height
-                        && currentMode?.isHiDPI == mode.isHiDPI
-                        && (preferredRate == nil || abs((currentMode?.refreshRate ?? 0) - mode.refreshRate) < 0.5)
-                    if !alreadyActive {
-                        // Unmirror first (#65) or WindowServer redirects the change to the
-                        // virtual source; a failed unmirror leaves the resolution alone.
-                        var unmirrored = true
-                        if MirroredModeService.shared.isActive(for: displayID) {
-                            unmirrored = await MirroredModeService.shared.restore(display: display)
-                        }
-                        if unmirrored, await ResolutionService.shared.setDisplayMode(mode, for: displayID) {
-                            // refreshDisplays() does not re-read the mode of present displays: write it
-                            // back (as the manual switch does) or the panel shows the old one.
-                            display.currentDisplayMode = mode
-                        }
-                    }
-                case .mirror:
-                    // A beyond-cap size (#65) never enumerates on the physical panel;
-                    // mirror mode is the only route there.
-                    await MirroredModeService.shared.apply(display: display, width: w, height: h)
-                case .unavailable:
-                    break
-                }
+            if !mirrorsAnother, let w = entry.width, let h = entry.height,
+               await !applyResolution(of: entry, width: w, height: h, to: display) {
+                refused.append(.init(display: display.name, width: w, height: h))
             }
 
             // Before brightness: a reference preset fixes the panel's brightness.
@@ -291,7 +267,59 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         await applyVirtualRefreshRates(of: preset, displays: displays)
         await applyMirroring(of: preset, displays: displays)
         applyNightShift(preset.nightShift)
-        activePresetID = preset.id
+        // A display that is not connected is skipped and is no failure; a size a display did not take is.
+        if refused.isEmpty {
+            activePresetID = preset.id
+        } else {
+            activePresetID = nil
+            applyFailure = .init(presetID: preset.id, refusals: refused)
+        }
+    }
+
+    /// False when the display did not take the size: no such mode, a failed mode set, or a mirror that failed.
+    private func applyResolution(of entry: DisplayPresetEntry, width w: Int, height h: Int, to display: DisplayInfo) async -> Bool {
+        let displayID = display.displayID
+        guard let route = entry.resolutionRoute(
+            modes: display.availableModes.map { ($0.width, $0.height, $0.isHiDPI) },
+            mirrorStops: MirroredModeService.beyondCapStops(for: display)
+        ) else { return true }
+        Self.log.info("display \(displayID): \(w)x\(h) hiDPI \(entry.isHiDPI ?? false), route \(String(describing: route), privacy: .public)")
+        switch route {
+        case .mode(let index):
+            MirroredModeService.shared.forgetSaved(for: display)
+            let candidate = display.availableModes[index]
+            // The rate the preset saved, else the current one: the first mode of a size
+            // can have another rate, and a monitor goes dark while it changes rate.
+            let preferredRate = VirtualDisplayService.shared.configuredRefreshRate(for: displayID)
+                ?? entry.refreshRate ?? display.currentDisplayMode?.refreshRate
+            let mode = display.availableModes.first(where: { mode in
+                mode.width == candidate.width && mode.height == candidate.height
+                    && mode.isHiDPI == candidate.isHiDPI
+                    && preferredRate.map { abs($0 - mode.refreshRate) < 0.5 } == true
+            }) ?? candidate
+            let currentMode = preferredRate == nil
+                ? display.currentDisplayMode : DisplayMode.currentMode(for: displayID)
+            let alreadyActive = currentMode?.width == mode.width
+                && currentMode?.height == mode.height
+                && currentMode?.isHiDPI == mode.isHiDPI
+                && (preferredRate == nil || abs((currentMode?.refreshRate ?? 0) - mode.refreshRate) < 0.5)
+            if alreadyActive { return true }
+            // Unmirror first (#65) or WindowServer redirects the change to the
+            // virtual source; a failed unmirror leaves the resolution alone.
+            if MirroredModeService.shared.isActive(for: displayID),
+               await !MirroredModeService.shared.restore(display: display) { return false }
+            guard await ResolutionService.shared.setDisplayMode(mode, for: displayID) else { return false }
+            // refreshDisplays() does not re-read the mode of present displays: write it
+            // back (as the manual switch does) or the panel shows the old one.
+            display.currentDisplayMode = mode
+            return true
+        case .mirror:
+            // A beyond-cap size (#65) never enumerates on the physical panel;
+            // mirror mode is the only route there.
+            return await MirroredModeService.shared.apply(display: display, width: w, height: h)
+        case .unavailable:
+            return false
+        }
     }
 
     /// Breaks hardware mirrors that would block a disconnect or mode change; skips Crisp's #65 beyond-cap
@@ -533,4 +561,29 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         DisplayManagerAccessor.shared.displays.contains { $0.isOnline && !imageAdjustment(of: $0).isNeutral }
     }
 
+}
+
+/// A preset apply that was not complete. No `refusals` means the display connections failed, and nothing
+/// after them was applied.
+struct PresetApplyFailure: Equatable {
+    struct Refusal: Equatable {
+        let display: String
+        let width: Int, height: Int
+    }
+    let presetID: UUID
+    let refusals: [Refusal]
+
+    var panelText: String {
+        guard !refusals.isEmpty else { return String(localized: "A display could not be turned on or off. The preset is not applied.") }
+        // The size as text: a number in a localized string gets a thousands separator.
+        return (refusals.map { String(localized: "\($0.display) did not take \("\($0.width) × \($0.height)").") }
+            + [String(localized: "The rest is applied.")]).joined(separator: " ")
+    }
+
+    /// crispctl's errors are English.
+    var controlText: String {
+        guard !refusals.isEmpty else { return "could not apply the preset's display connections" }
+        return refusals.map { "\($0.display) did not take \($0.width)x\($0.height)" }.joined(separator: "; ")
+            + "; the rest of the preset is applied"
+    }
 }

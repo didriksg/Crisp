@@ -9,21 +9,15 @@ extension Notification.Name {
 
 final class GammaService: @unchecked Sendable {
     static let shared = GammaService()
-    private var terminateObserver: NSObjectProtocol?
-    private var profileObservers: [NSObjectProtocol] = []
     private let adjustmentsLock = NSLock()
 
     private init() {
-        terminateObserver = NotificationCenter.default.addObserver(
+        _ = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: .main
         ) { _ in
-            var displayCount: UInt32 = 0
-            CGGetOnlineDisplayList(32, nil, &displayCount)
-            var displays = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-            CGGetOnlineDisplayList(displayCount, &displays, &displayCount)
-            for displayID in displays {
+            for displayID in CGHelpers.onlineDisplays() {
                 let size = 256
                 var r = (0..<size).map { CGGammaValue($0) / CGGammaValue(size - 1) }
                 var g = r; var b = r
@@ -33,15 +27,6 @@ final class GammaService: @unchecked Sendable {
         observeProfileChanges()
     }
 
-    deinit {
-        if let obs = terminateObserver {
-            NotificationCenter.default.removeObserver(obs)
-        }
-        for obs in profileObservers {
-            DistributedNotificationCenter.default().removeObserver(obs)
-        }
-    }
-
     /// Reapplies on ColorSync profile changes (#25; docs/brightness-notes.md). No feedback loop: it writes tables, never profiles.
     private func observeProfileChanges() {
         let names = [
@@ -49,17 +34,27 @@ final class GammaService: @unchecked Sendable {
             kColorSyncDisplayDeviceProfilesNotification
         ].compactMap { $0?.takeUnretainedValue() as String? }
         for name in names {
-            profileObservers.append(DistributedNotificationCenter.default().addObserver(
+            _ = DistributedNotificationCenter.default().addObserver(
                 forName: Notification.Name(name), object: nil, queue: .main
             ) { [weak self] _ in
                 self?.reapplyAllActive()
-            })
+            }
+        }
+        // A profile change on macOS 27.3 posts neither of those, only this one, after the table is reset.
+        _ = NotificationCenter.default.addObserver(
+            forName: NSScreen.colorSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.reapplyAllActive()
         }
     }
 
     private func reapplyAllActive() {
         let ids = adjustmentsLock.withLock { Array(activeAdjustments.keys) }
         for id in ids { reapply(for: id) }
+        // The software dim is in the same table, so the profile change reset it too.
+        for id in CGHelpers.onlineDisplays() where !hasActiveAdjustment(for: id) {
+            BrightnessService.shared.reapplySoftwareDim(for: id)
+        }
     }
 
     // MARK: - Active Adjustment Tracking
@@ -103,6 +98,11 @@ final class GammaService: @unchecked Sendable {
                 activeAdjustments[displayID] = adj
             }
         }
+        // Software dimming shares the table: a dimmed display gets its ramp back (as resetSingleDisplay).
+        if let factor = BrightnessService.shared.currentSoftwareBrightness(for: displayID) {
+            BrightnessService.shared.setSoftwareBrightness(factor * 100, for: displayID)
+            return
+        }
         CGSetDisplayTransferByFormula(displayID,
             0.0, 1.0, 1.0,
             0.0, 1.0, 1.0,
@@ -114,15 +114,12 @@ final class GammaService: @unchecked Sendable {
     /// persisted copy is untouched; reapplyIfNeeded restores it on reconnect.
     func invalidate(for displayID: CGDirectDisplayID) {
         _ = adjustmentsLock.withLock { activeAdjustments.removeValue(forKey: displayID) }
+        fades.removeValue(forKey: displayID)?.cancel()
     }
 
     func restoreColorSync() {
         adjustmentsLock.withLock { activeAdjustments.removeAll() }
-        var displayCount: UInt32 = 0
-        CGGetOnlineDisplayList(32, nil, &displayCount)
-        var displays = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-        CGGetOnlineDisplayList(displayCount, &displays, &displayCount)
-        for displayID in displays {
+        for displayID in CGHelpers.onlineDisplays() {
             resetSingleDisplay(displayID)
         }
     }
@@ -268,14 +265,11 @@ final class GammaService: @unchecked Sendable {
     }
 
     private func applyFormula(_ adj: GammaAdjustment, for displayID: CGDirectDisplayID) {
-        var p = channelParams(for: adj)
-        // Include the software brightness factor so the two services do not overwrite each other's table.
+        let p = channelParams(for: adj)
+        // Include the software brightness factor so the two services do not overwrite each other's table. It
+        // scales the finished value, not one end of the ramp: Invert swaps the ends, and a dim on the high end
+        // alone then did nothing. Above 1 (external boost in HDR) entries rise to the boosted top.
         let brightnessFactor = max(0.05, BrightnessService.shared.currentSoftwareBrightness(for: displayID) ?? 1.0)
-        p.rHi *= brightnessFactor
-        p.gHi *= brightnessFactor
-        p.bHi *= brightnessFactor
-        // Boost region (factor > 1, external in HDR): entries may rise to the boosted top.
-        let cap = max(1.0, brightnessFactor)
 
         // Built by hand, not via CGSetDisplayTransferByFormula (docs/brightness-notes.md, gamma and software brightness).
         let capacity = 256
@@ -285,7 +279,7 @@ final class GammaService: @unchecked Sendable {
         for i in 0..<capacity {
             let input = Double(i) / Double(capacity - 1)
             func tableValue(lo: Double, hi: Double, gam: Double) -> CGGammaValue {
-                CGGammaValue(max(0.0, min(cap, lo + (hi - lo) * pow(input, gam))))
+                CGGammaValue(max(0.0, min(1.0, lo + (hi - lo) * pow(input, gam))) * brightnessFactor)
             }
             redTable[i]   = tableValue(lo: p.rLo, hi: p.rHi, gam: p.rGam)
             greenTable[i] = tableValue(lo: p.gLo, hi: p.gHi, gam: p.gGam)
@@ -398,21 +392,17 @@ final class GammaService: @unchecked Sendable {
         var greenTable = [CGGammaValue](repeating: 0, count: capacity)
         var blueTable  = [CGGammaValue](repeating: 0, count: capacity)
 
-        var p = channelParams(for: adj)
+        let p = channelParams(for: adj)
         let brightnessFactor = max(0.05, BrightnessService.shared.currentSoftwareBrightness(for: displayID) ?? 1.0)
-        p.rHi *= brightnessFactor
-        p.gHi *= brightnessFactor
-        p.bHi *= brightnessFactor
-        let cap = max(1.0, brightnessFactor)
 
         for i in 0..<capacity {
             let input = Double(i) / Double(capacity - 1)
 
             func tableValue(lo: Double, hi: Double, gam: Double) -> CGGammaValue {
                 let raw = lo + (hi - lo) * pow(input, gam)
-                let clamped = max(0.0, min(cap, raw))
+                let clamped = max(0.0, min(1.0, raw))
                 let stepped = floor(clamped * Double(levels)) / Double(levels)
-                return CGGammaValue(stepped)
+                return CGGammaValue(stepped * brightnessFactor)
             }
 
             redTable[i]   = tableValue(lo: p.rLo, hi: p.rHi, gam: p.rGam)

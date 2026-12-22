@@ -35,6 +35,19 @@ final class BrightnessControlRouteTests: XCTestCase {
                        .init(visible: true, shown: .software, hardwareSelectable: true, fallback: true))
     }
 
+    /// The panel's line is only for a monitor that took a write and then stopped answering.
+    func testOnlyAMonitorThatAnsweredHasLostHardware() {
+        func lost(choseSoftware: Bool = false, hdr: Bool = false, ddcAvailable: Bool?, answered: Bool) -> Bool {
+            BrightnessControlRoute.row(choseSoftware: choseSoftware, hdr: hdr, ddcAvailable: ddcAvailable,
+                                       ddcReachable: true, ddcAnswered: answered).lostHardware
+        }
+        XCTAssertTrue(lost(ddcAvailable: false, answered: true))
+        XCTAssertFalse(lost(ddcAvailable: false, answered: false), "a channel that never took a write")
+        XCTAssertFalse(lost(ddcAvailable: nil, answered: true), "Hardware chosen again, no failure yet")
+        XCTAssertFalse(lost(choseSoftware: true, ddcAvailable: false, answered: true), "kept in software by choice")
+        XCTAssertFalse(lost(hdr: true, ddcAvailable: false, answered: true))
+    }
+
     /// Saved by a click on Software during a fallback: no longer a fallback.
     func testSavedChoiceIsNotAFallback() {
         XCTAssertFalse(row(choseSoftware: true, ddcAvailable: false, ddcReachable: true).fallback)

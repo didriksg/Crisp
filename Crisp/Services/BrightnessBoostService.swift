@@ -145,6 +145,8 @@ final class BrightnessBoostService {
     @discardableResult
     func setEnabled(_ enabled: Bool, for display: DisplayInfo, revertOwnHDR: Bool = true) async -> Bool {
         let uuid = display.displayUUID
+        let request = UUID()
+        toggleRequests[display.displayID] = (request, enabled)
         if enabled {
             // Cancel a disable-collapse from a rapid off/on flip and clear its marker.
             BrightnessService.shared.cancelAnimation(for: display.displayID)
@@ -163,6 +165,14 @@ final class BrightnessBoostService {
                 switchedHDRForThisAttempt = (targetUUID, requestToken)
                 // Let WindowServer re-sync the display in HDR mode.
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
+                // Switched again during the settle: this attempt is stale. An off undoes its HDR switch,
+                // unless a newer HDR request owns the mode (setHDRMode checks the token).
+                if let latest = toggleRequests[display.displayID], latest.id != request {
+                    if !latest.enabled {
+                        _ = setHDRMode(false, for: display, expectedUUID: targetUUID, requestToken: requestToken)
+                    }
+                    return latest.enabled
+                }
             }
             let potential = potentialHeadroom(for: display.displayID)
             let newMax = BrightnessBoostMath.sliderMax(potentialHeadroom: potential)
@@ -285,7 +295,7 @@ final class BrightnessBoostService {
                 brightness: display.brightness, sliderMax: display.maxBrightness)
             BrightnessService.shared.setBoostFactor(factor, for: display.displayID)
         }
-        if display.maxBrightness > 100 { startHeadroomPollIfNeeded() }
+        startHeadroomPollIfNeeded()
     }
 
     // MARK: - Lifecycle
@@ -322,8 +332,10 @@ final class BrightnessBoostService {
         lastHDRState.removeValue(forKey: displayID)
         headroomLossSince.removeValue(forKey: displayID)
         hdrRequestTokens.removeValue(forKey: displayID)
+        toggleRequests.removeValue(forKey: displayID)
         collapsingDisplays.remove(displayID)
         hdrSupportCache.removeValue(forKey: displayID)
+        activeBoostDisplays.remove(displayID)
     }
 
     @objc private func screenParametersChanged() {
@@ -371,14 +383,14 @@ final class BrightnessBoostService {
 
     func uniqueDisplayUUID(for display: DisplayInfo) -> String? {
         let displayID = display.displayID
-        guard CGDisplayIsOnline(displayID) != 0,
-              let uuid = CGDisplayCreateUUIDFromDisplayID(displayID),
-              let uuidString = CFUUIDCreateString(nil, uuid.takeRetainedValue()) else { return nil }
-        return uuidString as String
+        guard CGDisplayIsOnline(displayID) != 0 else { return nil }
+        return CGHelpers.uuidString(for: displayID)
     }
 
     /// Guards a stale mode switch from firing after a newer request supersedes it mid-wait.
     private var hdrRequestTokens: [CGDirectDisplayID: UUID] = [:]
+    /// The latest setEnabled call per display, so an enable that slept through the HDR settle can tell it is stale.
+    private var toggleRequests: [CGDirectDisplayID: (id: UUID, enabled: Bool)] = [:]
 
     /// Turning off while boost is on first runs the disable-collapse to completion, so brightness is at 100
     /// before the mode switch.

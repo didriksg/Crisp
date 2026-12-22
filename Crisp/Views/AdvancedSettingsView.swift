@@ -253,17 +253,7 @@ struct AdvancedKeyboardTab: View {
                         )
                     )
                     if splitPermissions && (requesting || keyAccess == .pending) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("To finish in System Settings:")
-                            Text("1. Click +, then choose Crisp under Recently Requested.")
-                            Text("2. Click Override System Protections, then OK on each row.")
-                            Text("Choose Apps does not work for the keys.")
-                                .foregroundStyle(.secondary)
-                            Button("Open System Settings") { BrightnessKeyService.openSettings() }
-                                .padding(.top, 2)
-                        }
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
+                        KeyPermissionSteps(inForm: true)
                     }
                 }
             }
@@ -361,6 +351,7 @@ struct AdvancedDisplaysTab: View {
                 ForEach(displays) { display in
                     DisplayPicture(display: display, isSelected: display.displayID == selected?.displayID)
                         .onTapGesture { selection = display.displayID }
+                        .accessibilityAction { selection = display.displayID }
                 }
             }
             .padding(.horizontal, 20)
@@ -385,7 +376,8 @@ struct AdvancedDisplaysTab: View {
             Divider()
             if let selected {
                 AdvancedDisplayPage(display: selected, displayManager: displayManager)
-                    .id(selected.displayID)  // fresh controllers per display
+                    // Fresh controllers per display. The object, not the ID: a swapped ID gets a new entry.
+                    .id(ObjectIdentifier(selected))
             }
         }
         .frame(maxWidth: .infinity)  // the window sets the width, scroll bar included
@@ -674,10 +666,7 @@ private struct AdvancedDisplayPage: View {
 
     private func showError(_ text: String) {
         errorText = text
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            errorText = nil
-        }
+        clearErrorLater { [shown = errorText] in if errorText == shown { errorText = nil } }
     }
 }
 
@@ -754,8 +743,7 @@ private struct AdvancedInputPicker: View {
             displayManager.refreshDisplays()
             if case .failure(let error) = result {
                 message = error.description
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                message = nil
+                clearErrorLater { [shown = message] in if message == shown { message = nil } }
             }
         }
     }
@@ -810,7 +798,9 @@ private struct CenteredToggle: View {
 
     var body: some View {
         CenteredRow(title: title, detail: detail) {
-            Toggle(title, isOn: $isOn).labelsHidden()
+            // In this row the switch has its name but no press action for VoiceOver (a press reported
+            // success and did nothing, measured 2026-12-21), so it gets one.
+            Toggle(title, isOn: $isOn).labelsHidden().accessibilityAction { isOn.toggle() }
         }
     }
 }

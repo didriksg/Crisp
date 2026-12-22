@@ -49,4 +49,35 @@ final class DDCTopologyChangeTests: XCTestCase {
             [1, 2]
         )
     }
+
+    private func identity(_ vendor: UInt32, _ model: UInt32, _ serial: UInt32, _ uuid: String?)
+        -> DDCTopologyChange.Identity {
+        .init(vendor: vendor, model: model, serial: serial, uuid: uuid)
+    }
+
+    func testAnotherRealMonitorOnAKeptIDIsASwap() {
+        let one = identity(1050, 12345, 0, "A")
+        let other = identity(4268, 16843, 9911, "B")
+        XCTAssertTrue(DDCTopologyChange.isSwap(stored: one, live: other))
+        XCTAssertFalse(DDCTopologyChange.isSwap(stored: one, live: one))
+        // Same model, another serial: two of the same monitor that carry serials.
+        XCTAssertTrue(DDCTopologyChange.isSwap(stored: other, live: identity(4268, 16843, 9912, "B")))
+    }
+
+    /// Two of the same monitor with serial 0 differ only by UUID. A UUID macOS can't give decides nothing.
+    func testTheUUIDTellsTwoOfTheSameMonitorApart() {
+        let first = identity(1050, 12345, 0, "A")
+        XCTAssertTrue(DDCTopologyChange.isSwap(stored: first, live: identity(1050, 12345, 0, "B")))
+        XCTAssertFalse(DDCTopologyChange.isSwap(stored: first, live: identity(1050, 12345, 0, nil)))
+        XCTAssertFalse(DDCTopologyChange.isSwap(stored: identity(1050, 12345, 0, nil), live: first))
+    }
+
+    /// A monitor that reports the wake placeholder or the 0/0 stub for a moment keeps its entry (#91).
+    func testAPlaceholderIdentityIsNotASwap() {
+        let real = identity(1050, 12345, 0, "A")
+        let placeholder = identity(0x756E_6B6E, 0x7669_7274, 0, "P")
+        XCTAssertFalse(DDCTopologyChange.isSwap(stored: real, live: placeholder))
+        XCTAssertFalse(DDCTopologyChange.isSwap(stored: real, live: identity(0, 0, 0, nil)))
+        XCTAssertFalse(DDCTopologyChange.isSwap(stored: placeholder, live: real))
+    }
 }

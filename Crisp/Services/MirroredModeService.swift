@@ -28,6 +28,22 @@ final class MirroredModeService: ObservableObject {
         active[physicalID] != nil
     }
 
+    /// The slider stop a mirrored display is on, read from its virtual. The panel's own mode says something
+    /// else under the mirror (800x600 on a 2560x1440 panel), so a read of the current mode asks here first.
+    func stopMode(for physicalID: CGDirectDisplayID) -> DisplayMode? {
+        // A wake or a WindowServer reset can end the mirror with the virtual still here (see `apply`); the
+        // panel then shows its own mode.
+        guard let virtualID = active[physicalID]?.displayID, CGDisplayMirrorsDisplay(physicalID) == virtualID,
+              let shown = DisplayMode.currentMode(for: virtualID) else { return nil }
+        return Self.stopMode(width: shown.width, height: shown.height)
+    }
+
+    /// A stop has no real mode: a negative id marks it, and `switchTo` routes it here.
+    static func stopMode(width: Int, height: Int) -> DisplayMode {
+        DisplayMode(id: -Int32(width), width: width, height: height, pixelWidth: width * 2, pixelHeight: height * 2,
+                    refreshRate: 0, isHiDPI: true, isNative: false)
+    }
+
     // MARK: - Apply / Restore
 
     @discardableResult
@@ -43,9 +59,11 @@ final class MirroredModeService: ObservableObject {
             // Re-arm if a wake or WindowServer reset collapsed the mirror set without telling us.
             if CGDisplayMirrorsDisplay(physicalID) != vdID {
                 Self.log.info("apply \(width)x\(height): reused virtual \(vdID), re-arming mirror")
-                return await MirrorService.shared.enableMirror(source: vdID, target: physicalID)
+                guard await MirrorService.shared.enableMirror(source: vdID, target: physicalID) else { return false }
+            } else {
+                Self.log.info("apply \(width)x\(height): reused virtual \(vdID)")
             }
-            Self.log.info("apply \(width)x\(height): reused virtual \(vdID)")
+            remember(width: width, height: height, for: display)
             return true
         }
 
@@ -103,7 +121,10 @@ final class MirroredModeService: ObservableObject {
             return
         }
         Self.log.info("reapply \(size, privacy: .public) on \(display.displayID)")
-        await apply(display: display, width: parts[0], height: parts[1])
+        if await apply(display: display, width: parts[0], height: parts[1]) {
+            // As the slider does after its own apply; else the panel still shows the size from before.
+            display.currentDisplayMode = Self.stopMode(width: parts[0], height: parts[1])
+        }
     }
 
     /// Unmirror first, then destroy: destroying the master of a live mirror is undefined.
@@ -163,12 +184,7 @@ final class MirroredModeService: ObservableObject {
     /// Frees a display left mirroring a stray mirror virtual (a crashed session's); unmirrors, we hold no
     /// object.
     func recoverStrandedMirrors() {
-        var count: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &count)
-        guard count > 0 else { return }
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetOnlineDisplayList(count, &ids, &count)
-        for id in ids where CGDisplayVendorNumber(id) == VirtualDisplayService.crispVirtualVendorID
+        for id in CGHelpers.onlineDisplays() where CGDisplayVendorNumber(id) == VirtualDisplayService.crispVirtualVendorID
             && CGDisplaySerialNumber(id) == Self.mirrorSerialMarker
             && !active.values.contains(where: { $0.displayID == id }) {
             guard let target = MirrorService.shared.mirrorTargets(of: id) else { continue }
@@ -299,11 +315,7 @@ final class MirroredModeService: ObservableObject {
     }
 
     private func waitForDisplayOffline(_ displayID: CGDirectDisplayID) async {
-        var count: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &count)
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetOnlineDisplayList(count, &ids, &count)
-        guard ids.contains(displayID) else { return }
+        guard CGHelpers.onlineDisplays().contains(displayID) else { return }
         await ReconfigEvents.shared.next(for: displayID, matching: .removeFlag, timeout: 1.5)
     }
 }

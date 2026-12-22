@@ -19,7 +19,11 @@ final class DisplayModeController: ObservableObject {
     @Published var smoothBusy: Bool = false
     @Published var smoothOn: Bool = false
     @Published var smoothWouldPrompt: Bool = true
-    private var isSwitching: Bool = false
+    /// Per display, not per controller: the panel and Advanced Settings each have a controller for it.
+    private static var switching: Set<CGDirectDisplayID> = []
+    /// The newest list pick made while a switch runs: it is applied when that switch ends, so the last click
+    /// wins. One per display; `cancel` takes the spinner off a pick that a newer one replaced.
+    private static var queued: [CGDirectDisplayID: (run: () -> Void, cancel: () -> Void)] = [:]
     private var cachedGroups: [ResolutionGroup]?
     private var cachedSliderModes: [DisplayMode]?
     /// Panel's adaptive-sync floor (48 on a 48-180Hz panel), for the Variable row label.
@@ -112,7 +116,7 @@ final class DisplayModeController: ObservableObject {
             // hides); keep the active mode.
             // ponytail: 2% tolerance cleanly splits 1.60 (16:10) from ~1.54 (notched).
             if display.isBuiltin {
-                let nativeAR = Double(nativeW) / Double(nativeH)
+                let nativeAR = display.nativeAspect
                 let ar = Double(group.width) / Double(group.height)
                 return abs(ar - nativeAR) / nativeAR < 0.02
                     || group.modes.contains { $0.id == currentMode?.id }
@@ -133,7 +137,7 @@ final class DisplayModeController: ObservableObject {
             if group.width > maxEligibleHiDPIWidth,
                DisplayModeGeometry.matchesNativeAspect(
                    width: group.width, height: group.height,
-                   nativeAspect: Double(nativeW) / Double(nativeH)) {
+                   nativeAspect: display.nativeAspect) {
                 return true
             }
             return group.modes.contains { $0.id == currentMode?.id }
@@ -167,28 +171,61 @@ final class DisplayModeController: ObservableObject {
 
     // MARK: - Actions
 
+    /// True while a mode switch runs on this display; a row with the checkmark can then be picked again.
+    var isSwitching: Bool { Self.switching.contains(display.displayID) }
+
     func selectResolution(_ group: ResolutionGroup) {
-        guard group.id != currentGroup?.id, pendingResolutionID == nil else { return }
+        let clear = { if self.pendingResolutionID == group.id { self.pendingResolutionID = nil } }
+        if isSwitching {
+            // The list is read again when the pick runs: the running switch can change it.
+            queue(run: {
+                if let fresh = self.resolutionGroups.first(where: { $0.id == group.id }) {
+                    self.selectResolution(fresh)
+                } else {
+                    clear()
+                }
+            }, cancel: clear)
+            pendingResolutionID = group.id
+            return
+        }
+        guard group.id != currentGroup?.id else { clear(); return }
         // Keep the current refresh rate when offered; CG reports 59.94 where CGS modes carry whole Hz.
         let target = currentMode.flatMap { cur in
             group.modes.first { ResolutionService.refreshMatches($0.refreshRate, cur.refreshRate) }
         } ?? group.bestMode
         pendingResolutionID = group.id
-        switchTo(target) { self.pendingResolutionID = nil }
+        switchTo(target, done: clear)
     }
 
     func selectRefresh(_ mode: DisplayMode) {
-        guard mode.id != currentMode?.id, pendingRefreshID == nil else { return }
+        let clear = { if self.pendingRefreshID == mode.id { self.pendingRefreshID = nil } }
+        if isSwitching {
+            // The same rate at the size the running switch ends on, which can be another size.
+            queue(run: {
+                clear()
+                let fresh = self.currentGroup?.modes.first {
+                    $0.isVariableRefresh == mode.isVariableRefresh
+                        && ResolutionService.refreshMatches($0.refreshRate, mode.refreshRate)
+                }
+                if let fresh { self.selectRefresh(fresh) }
+            }, cancel: clear)
+            pendingRefreshID = mode.id
+            return
+        }
+        guard mode.id != currentMode?.id else { clear(); return }
         pendingRefreshID = mode.id
-        switchTo(mode) { self.pendingRefreshID = nil }
+        switchTo(mode, done: clear)
+    }
+
+    private func queue(run: @escaping () -> Void, cancel: @escaping () -> Void) {
+        Self.queued.updateValue((run, cancel), forKey: display.displayID)?.cancel()
     }
 
     func switchTo(_ mode: DisplayMode, done: @escaping () -> Void) {
         // Serialize resolution row, refresh row and slider: concurrent display-config transactions race in
         // WindowServer.
-        guard !isSwitching else { done(); return }
-        isSwitching = true
         let displayID = display.displayID
+        guard Self.switching.insert(displayID).inserted else { done(); return }
         Task { @MainActor in
             var success: Bool
             if mode.id < 0 {
@@ -222,13 +259,13 @@ final class DisplayModeController: ObservableObject {
                 withAnimation {
                     errorMessage = String(localized: "Unable to switch to \(mode.resolutionString), please try again")
                 }
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    withAnimation { self.errorMessage = nil }
+                clearErrorLater { [shown = self.errorMessage] in
+                    if self.errorMessage == shown { withAnimation { self.errorMessage = nil } }
                 }
             }
             done()
-            isSwitching = false
+            Self.switching.remove(displayID)
+            Self.queued.removeValue(forKey: displayID)?.run()
         }
     }
 
@@ -243,8 +280,7 @@ final class DisplayModeController: ObservableObject {
 
     /// Native-aspect HiDPI stops, one per size, ascending (same 2% aspect test as resolutionGroups).
     private var builtinLooksLikeModes: [DisplayMode] {
-        let (nativeW, nativeH) = display.nativeResolution
-        let nativeAR = Double(nativeW) / Double(nativeH)
+        let nativeAR = display.nativeAspect
         var seen = Set<String>()
         return display.availableModes
             .filter { $0.isHiDPI && abs(Double($0.width) / Double($0.height) - nativeAR) / nativeAR < 0.02 }
@@ -282,9 +318,7 @@ final class DisplayModeController: ObservableObject {
         // Measured: see docs/ui-notes.md (DisplayModeListView: beyond-cap synthetic stops)
         if smoothModesPresent {
             ladder += MirroredModeService.beyondCapStops(for: display)
-                .map { DisplayMode(id: -Int32($0.width), width: $0.width, height: $0.height,
-                                   pixelWidth: $0.width * 2, pixelHeight: $0.height * 2,
-                                   refreshRate: 0, isHiDPI: true, isNative: false) }
+                .map { MirroredModeService.stopMode(width: $0.width, height: $0.height) }
         }
         return ladder.sorted { $0.width == $1.width ? $0.height < $1.height : $0.width < $1.width }
     }
@@ -398,9 +432,8 @@ final class DisplayModeController: ObservableObject {
             if let err {
                 withAnimation { errorMessage = err }
                 smoothOn = smoothModesPresent   // failed: snap back to reality
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    withAnimation { self.errorMessage = nil }
+                clearErrorLater { [shown = self.errorMessage] in
+                    if self.errorMessage == shown { withAnimation { self.errorMessage = nil } }
                 }
             } else {
                 // Before the soft-reconnect, whose arrival would put a saved mirror size back.
@@ -519,6 +552,7 @@ struct ResolutionSliderBlock: View {
         }
         .toggleStyle(.switch)
         .controlSize(.small)
+        .accessibilityElement(children: .combine)
         .disabled(!HiDPIService.smoothScalingSupported)
         .padding(.horizontal, 12)
         .padding(.vertical, 3)
@@ -538,7 +572,9 @@ struct ResolutionSliderBlock: View {
             let defaultIdx = controller.defaultSliderIndex(modes)
             VStack(alignment: .leading, spacing: 2) {
                 // Not stepped (a step swaps in a bar-style thumb): magnetic stops, nearest on release.
-                MagneticSlider(value: $controller.sliderIndex, maxValue: Double(modes.count - 1)) {
+                MagneticSlider(value: $controller.sliderIndex, maxValue: Double(modes.count - 1),
+                               label: String(localized: "Resolution"),
+                               valueText: controller.looksLikeLabel(modes)) {
                     controller.applySmooth(modes)
                 }
 
@@ -645,7 +681,8 @@ private struct ResolutionListView: View {
         CheckmarkRow(
             label: label,
             isSelected: group.id == controller.currentGroup?.id,
-            isPending: group.id == controller.pendingResolutionID
+            isPending: group.id == controller.pendingResolutionID,
+            pickableWhenSelected: controller.isSwitching
         ) {
             controller.selectResolution(group)
         }
@@ -694,7 +731,8 @@ struct RefreshListBlock: View {
                     CheckmarkRow(
                         label: controller.refreshLabel(mode),
                         isSelected: mode.id == controller.currentMode?.id,
-                        isPending: mode.id == controller.pendingRefreshID
+                        isPending: mode.id == controller.pendingRefreshID,
+                        pickableWhenSelected: controller.isSwitching
                     ) {
                         controller.selectRefresh(mode)
                     }
@@ -756,6 +794,8 @@ struct CheckmarkRow: View {
     let label: String
     let isSelected: Bool
     var isPending: Bool = false
+    /// While a switch away from the selected row runs, a click on it is a pick: go back to it.
+    var pickableWhenSelected = false
     let action: () -> Void
     @State private var isHovered = false
 
@@ -785,16 +825,19 @@ struct CheckmarkRow: View {
         .menuRowHover(isHovered)
         .contentShape(Rectangle())
         .onTapGesture {
-            guard PanelOpenGuard.allowsActivation, !isSelected, !isPending else { return }
+            guard PanelOpenGuard.allowsActivation, !isSelected || pickableWhenSelected, !isPending else { return }
             action()
         }
         .onHover { isHovered = $0 }
+        .rowButton {
+            guard !isSelected || pickableWhenSelected, !isPending else { return }
+            action()
+        }
         .accessibilityLabel(
             isSelected
                 ? "\(NSLocalizedString(label, comment: ""))\(NSLocalizedString(", selected", comment: ""))"
                 : NSLocalizedString(label, comment: "")
         )
-        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -826,7 +869,7 @@ private struct DisclosureSubRow: View {
             withAnimation(.panelResize) { isExpanded.toggle() }
         }
         .onHover { isHovered = $0 }
-        .accessibilityAddTraits(.isButton)
+        .rowButton { withAnimation(.panelResize) { isExpanded.toggle() } }
     }
 }
 

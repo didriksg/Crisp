@@ -8,15 +8,18 @@ final class HiDPIService: @unchecked Sendable {
     static let shared = HiDPIService()
     private init() {}
 
-    private var refreshTask: Task<Void, Never>?
+    private var refreshTasks: [CGDirectDisplayID: Task<Void, Never>] = [:]
 
     private let overridesBase = URL(fileURLWithPath: "/Library/Displays/Contents/Resources/Overrides")
 
     // MARK: - Public API
 
+    /// The override file has Crisp's key. The file alone is no sign: another tool's keys can be in it.
     func isHiDPIEnabled(vendor: UInt32, product: UInt32) -> Bool {
-        let plistURL = overridePlistURL(vendor: vendor, product: product)
-        return FileManager.default.fileExists(atPath: plistURL.path)
+        guard let data = try? Data(contentsOf: overridePlistURL(vendor: vendor, product: product)),
+              let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return false }
+        return dict["scale-resolutions"] != nil
     }
 
     func disableHiDPI(vendor: UInt32, product: UInt32) async -> String? {
@@ -24,11 +27,12 @@ final class HiDPIService: @unchecked Sendable {
     }
 
     func refreshModes(for display: DisplayInfo) {
-        refreshTask?.cancel()
         let physicalID = display.displayID
+        refreshTasks[physicalID]?.cancel()
 
-        refreshTask = Task {
-            try? await Task.sleep(nanoseconds: 500_000_000)
+        refreshTasks[physicalID] = Task {
+            // A newer call for this display takes over; `try?` alone would run this one early.
+            guard (try? await Task.sleep(nanoseconds: 500_000_000)) != nil else { return }
             async let modes = Task.detached(priority: .userInitiated) {
                 DisplayMode.availableModes(for: physicalID)
             }.value
@@ -95,13 +99,9 @@ final class HiDPIService: @unchecked Sendable {
     }
 
     private func disableHiDPIPlist(vendor: UInt32, product: UInt32) async -> String? {
-        let plistPath = overridePlistURL(vendor: vendor, product: product).path
-        guard FileManager.default.fileExists(atPath: plistPath) else { return nil }
-
-        if let err = await executePrivilegedCommand("rm -f '\(plistPath)'") {
-            return err
-        }
-        return nil
+        guard isHiDPIEnabled(vendor: vendor, product: product) else { return nil }
+        let command = HiDPIOverrideCommand.remove(vendor: vendor, product: product)
+        return await executePrivilegedCommand(HiDPIOverrideCommand.appleScriptLiteral(command))
     }
 
     // MARK: - Helpers
@@ -158,12 +158,10 @@ final class HiDPIService: @unchecked Sendable {
         guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else { return }
         defer { IOObjectRelease(iterator) }
 
-        var service = IOIteratorNext(iterator)
-        while service != 0 {
-            defer {
-                IOObjectRelease(service)
-                service = IOIteratorNext(iterator)
-            }
+        // Next in the loop head, not in a defer: a defer also runs on the break below and fetched one more
+        // service that nothing released.
+        while case let service = IOIteratorNext(iterator), service != 0 {
+            defer { IOObjectRelease(service) }
 
             guard let cfDict = IODisplayCreateInfoDictionary(service, IOOptionBits(kIODisplayOnlyPreferredName))?.takeRetainedValue() else {
                 continue
@@ -227,6 +225,8 @@ final class HiDPIService: @unchecked Sendable {
     /// they enumerated yet (only after a reconnect).
     func smoothScaledLogicalSizes(nativeWidth: Int, nativeHeight: Int,
                                   minScale: Double = 0.5) -> [(width: Int, height: Int)] {
+        // A display that reports no size yet: 0 / 0 below is NaN, and Int(NaN) traps.
+        guard nativeWidth > 0, nativeHeight > 0 else { return [] }
         let minW = Int((Double(nativeWidth) * minScale).rounded())
         var stops: [(width: Int, height: Int)] = []
         var w = nativeWidth

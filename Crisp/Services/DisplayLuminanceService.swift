@@ -4,14 +4,8 @@ import IOKit
 import os
 
 /// CoreDisplay's per-display info dictionary. Also read by PhysicalDisplayToggleService (kCGDisplayIsVirtualDevice).
-let _CoreDisplayCreateInfoDictionary: (@convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?)? = {
-    guard let handle = dlopen("/System/Library/Frameworks/CoreDisplay.framework/CoreDisplay", RTLD_LAZY),
-          let symbol = dlsym(handle, "CoreDisplay_DisplayCreateInfoDictionary") else { return nil }
-    return unsafeBitCast(
-        symbol,
-        to: (@convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?).self
-    )
-}()
+let _CoreDisplayCreateInfoDictionary = privateSymbol(PrivateFramework.coreDisplay, "CoreDisplay_DisplayCreateInfoDictionary",
+    as: (@convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?).self)
 
 /// The display's absolute-luminance ceiling, to put built-in and DDC brightness on one scale. Apple publishes
 /// SDR nits through CoreDisplay; an external publishes CTA/EDID max luminance in IORegistry as 16.16.
@@ -41,11 +35,7 @@ enum DisplayLuminanceService {
     private static func externalMaximumNits(displayID: CGDirectDisplayID) -> Double? {
         let nodes = registryNodes()
         guard !nodes.isEmpty else { return nil }
-        var count: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &count)
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetOnlineDisplayList(count, &ids, &count)
-        let displays = ids.prefix(Int(count)).filter { CGDisplayIsBuiltin($0) == 0 }.map {
+        let displays = CGHelpers.onlineDisplays().filter { CGDisplayIsBuiltin($0) == 0 }.map {
             (id: $0, identity: DDCServiceMatcher.Identity(
                 vendor: CGDisplayVendorNumber($0), product: CGDisplayModelNumber($0), serial: CGDisplaySerialNumber($0)))
         }
@@ -59,19 +49,22 @@ enum DisplayLuminanceService {
         let nits: Double?
     }
 
-    /// One walk per reconfiguration: loadDetails asks once per display within a second, and the walk takes
-    /// about half a second.
+    /// One walk per display set: loadDetails asks once per display within a second, and the walk takes
+    /// about half a second. A display that arrives later is not in an earlier walk, so the set is part of the key.
     private final class Cache: @unchecked Sendable {
         let lock = NSLock()
         var nodes: [Node] = []
         var at = Date.distantPast
+        var online: [CGDirectDisplayID] = []
     }
     private static let cache = Cache()
 
     private static func registryNodes() -> [Node] {
         cache.lock.lock()
         defer { cache.lock.unlock() }
-        if Date().timeIntervalSince(cache.at) < 5 { return cache.nodes }
+        let online = CGHelpers.onlineDisplays()
+        if online == cache.online, Date().timeIntervalSince(cache.at) < 5 { return cache.nodes }
+        cache.online = online
         var nodes: [Node] = []
         let root = IORegistryGetRootEntry(kIOMainPortDefault)
         defer { IOObjectRelease(root) }
@@ -105,9 +98,6 @@ enum DisplayLuminanceService {
     }
 
     private static func number(_ value: Any?) -> Double? {
-        if let value = value as? NSNumber { return value.doubleValue }
-        if let value = value as? Double { return value }
-        if let value = value as? Int { return Double(value) }
-        return nil
+        (value as? NSNumber)?.doubleValue
     }
 }

@@ -1,5 +1,4 @@
 import CoreGraphics
-import ColorSync
 import Foundation
 import ObjectiveC.runtime
 import QuartzCore
@@ -122,8 +121,8 @@ final class DisplayColorModeService {
     /// A queued wake/connection task must not target an ID reassigned to another monitor.
     private func isCurrentDisplay(_ display: DisplayInfo) -> Bool {
         guard CGDisplayIsOnline(display.displayID) != 0,
-              let uuid = CGDisplayCreateUUIDFromDisplayID(display.displayID) else { return false }
-        return CFUUIDCreateString(nil, uuid.takeRetainedValue()) as String == display.displayUUID
+              let uuid = CGHelpers.uuidString(for: display.displayID) else { return false }
+        return uuid == display.displayUUID
     }
 
     private func currentTiming(for displayID: CGDirectDisplayID) -> DisplayTiming? {

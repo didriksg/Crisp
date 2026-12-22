@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import AppKit
+import os.log
 
 // Must be a top-level function, not a closure, to be used as a C function pointer.
 private func displayReconfigCallback(
@@ -69,7 +70,7 @@ final class ReconfigEvents {
             let token = UUID()
             waiters[token] = Waiter(displayID: displayID, flags: flags, continuation: continuation)
             Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                try? await Task.sleep(nanoseconds: UInt64(max(0, timeout) * 1_000_000_000))
                 guard let waiter = self?.waiters.removeValue(forKey: token) else { return }
                 waiter.continuation.resume(returning: false)
             }
@@ -79,6 +80,8 @@ final class ReconfigEvents {
 
 @MainActor
 class DisplayManager: ObservableObject {
+    private static let log = Logger(subsystem: "com.crisp.app", category: "display")
+
     @Published var displays: [DisplayInfo] = []
     @Published var activePanelDisplayID: CGDirectDisplayID?
 
@@ -91,32 +94,18 @@ class DisplayManager: ObservableObject {
     /// DDC transport.
     private var externalChannelFingerprints: [CGDirectDisplayID: String] = [:]
 
-    // nonisolated(unsafe) so deinit (nonisolated in Swift 6) can access this.
-    nonisolated(unsafe) private var callbackContext: UnsafeMutableRawPointer?
-    nonisolated(unsafe) private var screenParamsObserver: NSObjectProtocol?
-
     init() {
         PhysicalDisplayToggleService.shared.displayManager = self
         refreshDisplays()
         setupReconfigCallback()
         // The CG callback fires before NSScreen.screens has a new display, so DisplayInfo.init can miss its
         // name; this notification is the first moment the screen list is current.
-        screenParamsObserver = NotificationCenter.default.addObserver(
+        _ = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in self?.refreshDisplayNames() }
-        }
-    }
-
-    deinit {
-        if let ctx = callbackContext {
-            CGDisplayRemoveReconfigurationCallback(displayReconfigCallback, ctx)
-            Unmanaged<DisplayManager>.fromOpaque(ctx).release()
-        }
-        if let obs = screenParamsObserver {
-            NotificationCenter.default.removeObserver(obs)
         }
     }
 
@@ -146,6 +135,8 @@ class DisplayManager: ObservableObject {
         externalChannelFingerprints = fingerprints
 
         guard !changed.isEmpty else { return }
+        // A panel that moved to another ID must not read the old one's cached values or quarantine.
+        changed.forEach { DDCService.shared.clearCache(for: $0) }
         BrightnessService.shared.invalidateDDCTopology(for: changed)
         for display in displays where changed.contains(display.displayID) && newIDSet.contains(display.displayID) {
             DDCService.shared.clearCache(for: display.displayID)
@@ -170,34 +161,47 @@ class DisplayManager: ObservableObject {
         DDCService.shared.invalidateAllChannelMappings()
         VolumeService.shared.forgetAudioOutputTies()
 
-        var displayCount: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &displayCount)
-        var displayIDs = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-        CGGetOnlineDisplayList(displayCount, &displayIDs, &displayCount)
+        let displayIDs = CGHelpers.onlineDisplays()
 
         let currentIDs = Set(displays.map { $0.displayID })
-        let newIDSet = Set((0..<Int(displayCount)).map { displayIDs[$0] })
+        let newIDSet = Set(displayIDs)
         invalidateDDCTopologyForChangedChannels(online: newIDSet)
 
-        let removedIDs = currentIDs.subtracting(newIDSet)
+        // An entry kept by ID would show the new monitor with the old one's name, modes and nits: treat a
+        // swapped ID as removed and added.
+        let swappedIDs = Set(displays.filter { display in
+            newIDSet.contains(display.displayID) && DDCTopologyChange.isSwap(
+                stored: .init(vendor: display.vendorNumber, model: display.modelNumber,
+                              serial: display.serialNumber, uuid: display.uuidAtInit),
+                live: .init(vendor: CGDisplayVendorNumber(display.displayID),
+                            model: CGDisplayModelNumber(display.displayID),
+                            serial: CGDisplaySerialNumber(display.displayID),
+                            uuid: CGHelpers.uuidString(for: display.displayID)))
+        }.map(\.displayID))
+        if !swappedIDs.isEmpty {
+            Self.log.notice("display ID(s) \(swappedIDs.sorted(), privacy: .public) now front another monitor: entries rebuilt")
+        }
+
+        let removedIDs = currentIDs.subtracting(newIDSet).union(swappedIDs)
         removedIDs.forEach {
             DDCService.shared.clearCache(for: $0)
             BrightnessService.shared.invalidateDDCState(for: $0)
             GammaService.shared.invalidate(for: $0)
             BrightnessBoostService.shared.invalidate(for: $0)
             VolumeService.shared.invalidate(for: $0)
+            InputSwitchService.shared.invalidate(for: $0)
         }
         // Checked against the online list, not removedIDs: the mirror virtual is never in
         // `displays`, so its death wouldn't show up there otherwise.
         MirroredModeService.shared.reconcile(online: newIDSet)
 
-        let existingByID = Dictionary(uniqueKeysWithValues: displays.map { ($0.displayID, $0) })
+        let existingByID = Dictionary(uniqueKeysWithValues: displays
+            .filter { !swappedIDs.contains($0.displayID) }.map { ($0.displayID, $0) })
 
         var updatedDisplays: [DisplayInfo] = []
         var addedDisplays: [DisplayInfo] = []
 
-        for i in 0..<Int(displayCount) {
-            let id = displayIDs[i]
+        for id in displayIDs {
             // A mirror virtual (#65) is a rendering trick, not a display: keep it out entirely.
             if MirroredModeService.isMirrorVirtual(id) { continue }
             if let existing = existingByID[id] {
@@ -244,7 +248,7 @@ class DisplayManager: ObservableObject {
             }
         }
 
-        let keptIDs = currentIDs.intersection(newIDSet)
+        let keptIDs = currentIDs.intersection(newIDSet).subtracting(swappedIDs)
         for display in updatedDisplays where keptIDs.contains(display.displayID) {
             display.bounds = CGDisplayBounds(display.displayID)
             display.isMain = CGDisplayIsMain(display.displayID) != 0
@@ -324,8 +328,8 @@ class DisplayManager: ObservableObject {
     }
 
     private func setupReconfigCallback() {
+        // Retained for good: the manager lives as long as the app, so the callback is never removed.
         let ctx = Unmanaged.passRetained(self).toOpaque()
-        callbackContext = ctx
         CGDisplayRegisterReconfigurationCallback(displayReconfigCallback, ctx)
     }
 
@@ -336,7 +340,7 @@ class DisplayManager: ObservableObject {
                 let newMode = await Task.detached(priority: .userInitiated) {
                     DisplayMode.currentMode(for: display.displayID)
                 }.value
-                display.currentDisplayMode = newMode
+                display.currentDisplayMode = MirroredModeService.shared.stopMode(for: display.displayID) ?? newMode
             }
         }
     }

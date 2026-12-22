@@ -255,15 +255,11 @@ final class VirtualDisplayService: ObservableObject, @unchecked Sendable {
             return false
         }
         guard let displayID = activeDisplayObjects[configID]?.displayID else { return true }
-        var count: UInt32 = 0
-        guard CGGetOnlineDisplayList(0, nil, &count) == .success else { return false }
-        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
         // Another lit display must stay: an active one, or one mirroring this virtual (online but not
         // active). Not every online display: a #91 zero-EDID stub is online and shows nothing.
-        guard CGGetOnlineDisplayList(count, &displays, &count) == .success,
-              displays.prefix(Int(count)).contains(where: {
-                  $0 != displayID && (CGDisplayIsActive($0) != 0 || CGDisplayMirrorsDisplay($0) == displayID)
-              }) else { return false }
+        guard CGHelpers.onlineDisplays().contains(where: {
+            $0 != displayID && (CGDisplayIsActive($0) != 0 || CGDisplayMirrorsDisplay($0) == displayID)
+        }) else { return false }
         destroy(configID: configID)
         await waitForDisplayOffline(displayID)
         return !isDisplayOnline(displayID)
@@ -330,11 +326,7 @@ final class VirtualDisplayService: ObservableObject, @unchecked Sendable {
     }
 
     private func isDisplayOnline(_ displayID: CGDirectDisplayID) -> Bool {
-        var count: UInt32 = 0
-        guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return false }
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        guard CGGetOnlineDisplayList(count, &ids, &count) == .success else { return false }
-        return ids.prefix(Int(count)).contains(displayID)
+        CGHelpers.onlineDisplays().contains(displayID)
     }
 
     /// Bounded wait for a torn-down virtual display to leave the online list: teardown is async, on
@@ -369,12 +361,7 @@ final class VirtualDisplayService: ObservableObject, @unchecked Sendable {
     }
 
     private func virtualDisplayAlreadyExists(config: VirtualDisplayConfig) -> Bool {
-        var displayCount: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &displayCount)
-        guard displayCount > 0 else { return false }
-        var displayIDs = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-        CGGetOnlineDisplayList(displayCount, &displayIDs, &displayCount)
-        for displayID in displayIDs.prefix(Int(displayCount)) {
+        for displayID in CGHelpers.onlineDisplays() {
             if CGDisplayVendorNumber(displayID) == Self.crispVirtualVendorID,
                CGDisplayModelNumber(displayID) == config.productID,
                CGDisplaySerialNumber(displayID) == config.serialNumber {

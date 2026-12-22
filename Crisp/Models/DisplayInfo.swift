@@ -35,6 +35,8 @@ class DisplayInfo: ObservableObject, Identifiable {
     let vendorNumber: UInt32
     let modelNumber: UInt32
     let serialNumber: UInt32
+    /// The UUID macOS gave this ID when the entry was made: with the numbers above, what tells a swapped ID.
+    let uuidAtInit: String?
     /// macOS drives this backlight itself (built-in, Studio Display): Crisp follows via
     /// DisplayServices, not DDC.
     let hasNativeBrightness: Bool
@@ -42,14 +44,7 @@ class DisplayInfo: ObservableObject, Identifiable {
     @Published var nominalMaxNits: Double?
 
     var displayUUID: String {
-        Self.cgDisplayUUID(displayID) ?? "v\(vendorNumber)-m\(modelNumber)-s\(serialNumber)"
-    }
-
-    /// nil while offline. Static because init needs it before `self` is fully formed.
-    static func cgDisplayUUID(_ displayID: CGDirectDisplayID) -> String? {
-        guard let cfUUID = CGDisplayCreateUUIDFromDisplayID(displayID),
-              let uuidStr = CFUUIDCreateString(nil, cfUUID.takeRetainedValue()) else { return nil }
-        return uuidStr as String
+        CGHelpers.uuidString(for: displayID) ?? "v\(vendorNumber)-m\(modelNumber)-s\(serialNumber)"
     }
 
     /// The highest non-HiDPI resolution, in CG's rotated space (portrait on a 90/270 display, like
@@ -59,6 +54,12 @@ class DisplayInfo: ObservableObject, Identifiable {
             .filter { !$0.isHiDPI }
             .max(by: { ($0.width * $0.height) < ($1.width * $1.height) })
         return (nativeMode?.width ?? pixelWidth, nativeMode?.height ?? pixelHeight)
+    }
+
+    /// nativeResolution's width over height; 0 when unknown.
+    var nativeAspect: Double {
+        let (w, h) = nativeResolution
+        return h > 0 ? Double(w) / Double(h) : 0
     }
 
     var isRotated: Bool {
@@ -86,9 +87,9 @@ class DisplayInfo: ObservableObject, Identifiable {
         // Seed from the last brightness seen: a reconnect or displayID reshuffle must not park the
         // slider on a fictional 50 that the next click would write; BrightnessService corrects it once
         // DDC lands.
-        let seed = Self.cgDisplayUUID(displayID).flatMap {
-            SettingsService.shared.brightness(forDisplayUUID: $0)
-        }
+        let uuid = CGHelpers.uuidString(for: displayID)
+        self.uuidAtInit = uuid
+        let seed = uuid.flatMap { SettingsService.shared.brightness(forDisplayUUID: $0) }
         self.brightness = seed ?? 50.0
         self.persistedBrightness = seed
         self.availableModes = []

@@ -88,6 +88,8 @@ private func receive(from client: Int32) throws -> Data {
         case let .frame(frame): return frame
         case let .failure(message): throw ClientFailure(message: message)
         case .incomplete:
+            // The receive timeout: strerror would say "Resource temporarily unavailable".
+            if count < 0, errno == EAGAIN { throw ClientFailure(message: "Crisp did not answer in time") }
             if count < 0, errno != EINTR { throw systemFailure("read") }
         }
     }

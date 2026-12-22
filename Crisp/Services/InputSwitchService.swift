@@ -15,6 +15,13 @@ final class InputSwitchService: ObservableObject {
     @Published private(set) var listed: [String: [UInt16]]
     @Published private(set) var reading: Set<String> = []
     private var readTasks: [String: Task<Void, Never>] = [:]
+    /// When a monitor last gave no capabilities string. That read takes 10 to 30 s, so it is not repeated at
+    /// every open of the list; it is tried again after 10 minutes, a reconnect or Brightness Control: Hardware.
+    private var unanswered: [CGDirectDisplayID: Date] = [:]
+
+    func invalidate(for displayID: CGDirectDisplayID) {
+        unanswered.removeValue(forKey: displayID)
+    }
     @Published private var store: MacInputStore
     var macInput: [String: UInt16] { store.inputs }
     var markedByUser: Set<String> { store.marked }
@@ -69,11 +76,15 @@ final class InputSwitchService: ObservableObject {
         let uuid = display.displayUUID
         let displayID = display.displayID
         guard listed[uuid] == nil else { return }
+        if let last = unanswered[displayID], Date().timeIntervalSince(last) < 600 { return }
         if let task = readTasks[uuid] { return await task.value }
         let task = Task {
             reading.insert(uuid)
             defer { reading.remove(uuid); readTasks[uuid] = nil }
-            guard let capabilities = await DDCService.shared.readCapabilities(displayID: displayID) else { return }
+            guard let capabilities = await DDCService.shared.readCapabilities(displayID: displayID) else {
+                unanswered[displayID] = Date()
+                return
+            }
             let values = DDCInputSource.values(inCapabilities: capabilities) ?? []
             Self.log.notice("display \(displayID, privacy: .public) lists inputs \(values.map { String(format: "0x%02X", $0) }.joined(separator: " "), privacy: .public)")
             listed[uuid] = values
@@ -154,11 +165,7 @@ final class InputSwitchService: ObservableObject {
     // MARK: - Private
 
     private static func onlineDisplayID(uuid: String) -> CGDirectDisplayID? {
-        var count: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &count)
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetOnlineDisplayList(count, &ids, &count)
-        return ids.prefix(Int(count)).first { DisplayInfo.cgDisplayUUID($0) == uuid }
+        CGHelpers.onlineDisplays().first { CGHelpers.uuidString(for: $0) == uuid }
     }
 
     private func saveMacInput() {

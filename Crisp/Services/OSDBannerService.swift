@@ -383,7 +383,7 @@ final class OSDBannerService {
     }
 
     private static func displayID(of screen: NSScreen) -> CGDirectDisplayID? {
-        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+        screen.displayIDIfKnown
     }
 
     /// Filters are baked in when the layers are made, so panels are rebuilt on the first banner after
@@ -626,11 +626,13 @@ struct OSDGlass {
     private nonisolated static func tunedFilters(_ filters: NSArray?, targets: [String: Double]) -> NSArray? {
         guard let filters = filters as? [NSObject],
               let filterClass = NSClassFromString("CAFilter") as? NSObject.Type else { return filters as NSArray? }
+        let make = NSSelectorFromString("filterWithName:"), inputKeys = NSSelectorFromString("inputKeys")
+        // Private selectors: without them the system's own filters stay, as for a missing class.
+        guard filterClass.responds(to: make) else { return filters as NSArray }
         return filters.map { filter -> NSObject in
-            guard filter.value(forKey: "name") as? String == "glassBackground",
-                  let copy = filterClass.perform(NSSelectorFromString("filterWithName:"), with: "glassBackground")?
-                    .takeUnretainedValue() as? NSObject,
-                  let keys = filter.perform(NSSelectorFromString("inputKeys"))?.takeUnretainedValue() as? [String]
+            guard filter.value(forKey: "name") as? String == "glassBackground", filter.responds(to: inputKeys),
+                  let copy = filterClass.perform(make, with: "glassBackground")?.takeUnretainedValue() as? NSObject,
+                  let keys = filter.perform(inputKeys)?.takeUnretainedValue() as? [String]
             else { return filter }
             for key in keys { copy.setValue(filter.value(forKey: key), forKey: key) }
             copy.setValue("glassBackground", forKey: "name")

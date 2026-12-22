@@ -298,6 +298,7 @@ struct SavePresetForm: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                .accessibilityElement(children: .combine)
                 .tint(.accentColor)
             }
 
@@ -460,6 +461,7 @@ struct CaptureToggleRow: View {
         }
         .toggleStyle(.switch)
         .controlSize(.small)
+        .accessibilityElement(children: .combine)
     }
 }
 

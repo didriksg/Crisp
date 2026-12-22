@@ -65,7 +65,7 @@ final class BrightnessHUDService: @unchecked Sendable {
             OSDBannerService.shared.show(level: level, image: image, on: screen)
             return
         }
-        guard let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else {
+        guard let displayID = screen.displayIDIfKnown else {
             return
         }
 
