@@ -116,9 +116,13 @@ final class VolumeService: ObservableObject {
            let controller = VolumeKeyRouting.displayController(inRegistryPath: path) {
             let session = CECVolumeSession(controller: controller)
             cec[id] = session
-            session.probe { [weak display, weak self] supported in
+            session.onStatus = { [weak display] status in
+                guard let display, display.displayUUID == uuid, display.volumeBackend == .cec else { return }
+                display.tvMuted = status?.muted
+            }
+            session.probe { [weak display, weak self] status in
                 guard let self, let display, display.displayUUID == uuid else { return }
-                guard supported else {
+                guard let status else {
                     self.cec.removeValue(forKey: id)?.invalidate()
                     if self.forcedCapable.contains(uuid) { display.volumeBackend = .ddc }
                     return
@@ -129,6 +133,7 @@ final class VolumeService: ObservableObject {
                 }
                 Self.log.notice("display \(id, privacy: .public): TV answered Give Audio Status, using CEC keys")
                 display.volumeBackend = .cec
+                display.tvMuted = status.muted
             }
             return
         }

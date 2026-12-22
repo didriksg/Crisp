@@ -11,6 +11,11 @@ final class CECVolumeSession {
     private var keys = CECKeyQueue()
     private var task: Task<Void, Never>?
     private var ready = false
+    /// The TV's answer after a run of presses, nil when it did not answer. Mute is a toggle key, so the
+    /// state can only be asked for.
+    var onStatus: ((CECVolume.Status?) -> Void)?
+    /// ponytail: a guess, not measured on a TV. Raise it if a TV reports the old mute state.
+    private static let statusDelay = Duration.milliseconds(300)
 
     init(controller: String) {
         let queue = Self.queues[controller] ?? DispatchSerialQueue(label: "com.crisp.app.cec.\(controller)")
@@ -18,25 +23,32 @@ final class CECVolumeSession {
         link = Link(controller: controller, queue: queue)
     }
 
-    /// Probe once per connection. Volume, mute and feedback then belong to the TV.
-    func probe(_ completion: @escaping (Bool) -> Void) {
+    /// Probe once per connection. The level stays the TV's own; only the mute state is asked for again.
+    func probe(_ completion: @escaping (CECVolume.Status?) -> Void) {
         guard task == nil else { return }
         task = Task { [weak self, link] in
-            let supported = (try? await link.read()) != nil
+            let status = try? await link.read()
             guard let self, !Task.isCancelled else { return }
-            self.ready = supported
-            completion(supported)
+            self.ready = status != nil
+            completion(status)
         }
     }
 
     func press(_ key: CECVolume.Key) {
         guard ready, keys.enqueue(key) else { return }
+        // The queue was empty, so the earlier task is past its presses: this stops only its status read.
+        task?.cancel()
         task = Task { [weak self, link] in
             while !Task.isCancelled, let key = self?.keys.active {
                 let success = (try? await link.press(key)) != nil
                 if !success && !Task.isCancelled { Self.log.notice("CEC volume transmission failed") }
                 self?.keys.finished(success: success)
             }
+            try? await Task.sleep(for: Self.statusDelay)
+            guard !Task.isCancelled else { return }
+            let status = try? await link.read()
+            guard !Task.isCancelled else { return }
+            self?.onStatus?(status)
         }
     }
 

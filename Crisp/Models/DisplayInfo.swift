@@ -24,7 +24,11 @@ class DisplayInfo: ObservableObject, Identifiable {
     @Published var maxBrightness: Double = 100.0
     /// Only DDC has a numeric control. CEC is a pair of remote keys.
     enum VolumeBackend { case ddc, cec }
-    @Published var volumeBackend: VolumeBackend?
+    @Published var volumeBackend: VolumeBackend? {
+        didSet { if volumeBackend != .cec { tvMuted = nil } }
+    }
+    /// What a CEC TV last said about mute; nil when it has not said, and the Mute button then shows no state.
+    @Published var tvMuted: Bool?
     var volumeSupported: Bool { volumeBackend != nil }
     var hasVolumeSlider: Bool { volumeBackend == .ddc }
     @Published var volume: Double = 0
