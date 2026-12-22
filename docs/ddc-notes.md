@@ -101,6 +101,8 @@ Until 2026-12 each of a read's three attempts, 50 ms apart, counted as a failure
 
 The probe's 1,738 requests in three minutes did not make this monitor worse: the share of valid replies stayed between 55% and 71% from start to end.
 
+When both reads at an arrival fail (seen on a real plug-in on 2026-12-22: junk replies were still coming 3.3 s after the arrival), Crisp shows the level it saved for that monitor, for brightness and for volume, until the next panel open reads it. Volume had no saved level before that date: it started at 0, the panel open read only monitors that had never answered, and a Volume Up press wrote 6 to a monitor that was at 29. Now the level and the monitor's volume maximum are saved per monitor, a new display starts from them, and the panel open also reads the volume of a monitor whose last volume read failed.
+
 ## AVService pairing (Apple Silicon)
 
 The DDC channel (DCPAVServiceProxy) and a display's identity (DisplayAttributes ->

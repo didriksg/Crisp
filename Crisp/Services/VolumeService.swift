@@ -17,6 +17,8 @@ final class VolumeService: ObservableObject {
 
     /// Max volume per display (usually 100), from the probe read through DDCVolumeMax.
     private var ddcMax: [CGDirectDisplayID: UInt16] = [:]
+    /// The same maximum saved per UUID: a write before the first good read scales by it, as the saved level does.
+    private static let maxPrefix = "crisp.volumeMax.uuid."
     private var preMuteVolume: [CGDirectDisplayID: Double] = [:]
 
     /// UUIDs that ever answered a 0x62 read. Support is a hardware fact: a flaky launch probe (the AOC) can
@@ -60,8 +62,18 @@ final class VolumeService: ObservableObject {
         if on { refreshVolume(for: display) }
     }
 
+    /// Displays that answered 0x62 once but not at their last read, so the level shown is the saved one. The
+    /// next panel open reads them again.
+    private var unanswered: Set<CGDirectDisplayID> = []
+
+    /// True while the level is not known from the monitor: never probed with an answer, or the last read failed.
+    func needsRead(_ display: DisplayInfo) -> Bool {
+        !display.volumeSupported || unanswered.contains(display.displayID)
+    }
+
     /// Reused IDs must not inherit state. rememberedCapable stays: UUID-keyed and permanent.
     func invalidate(for displayID: CGDirectDisplayID) {
+        unanswered.remove(displayID)
         ddcMax.removeValue(forKey: displayID)
         preMuteVolume.removeValue(forKey: displayID)
         pending.removeValue(forKey: displayID)
@@ -79,9 +91,15 @@ final class VolumeService: ObservableObject {
         }
         let id = display.displayID
         let uuid = display.displayUUID
+        if ddcMax[id] == nil, let saved = UserDefaults.standard.object(forKey: Self.maxPrefix + uuid) as? Int,
+           (1...255).contains(saved) {
+            ddcMax[id] = UInt16(saved)
+        }
         DDCService.shared.readAsync(displayID: id, command: DDCService.volumeVCP) { result in
             Task { @MainActor in
                 guard let result else {
+                    // Not for a forced write-only monitor (#57): it never answers, so a read per panel open is waste.
+                    if self.rememberedCapable.contains(uuid) { self.unanswered.insert(id) }
                     // Only while the feature is hidden: a remembered display failing a probe is the DDC layer's to log.
                     if !display.volumeSupported {
                         Self.log.notice("\(display.name, privacy: .public): volume probe (VCP 0x62) got no valid reply, slider hidden; the Volume Control toggle forces write-only")
@@ -93,6 +111,8 @@ final class VolumeService: ObservableObject {
                     Self.log.notice("\(display.name, privacy: .public): volume probe ok \(result.current, privacy: .public)/\(volumeMax, privacy: .public), slider shown")
                 }
                 self.ddcMax[id] = volumeMax
+                UserDefaults.standard.set(Int(volumeMax), forKey: Self.maxPrefix + uuid)
+                self.unanswered.remove(id)
                 display.volumeSupported = true
                 self.rememberCapable(uuid)
                 // Adopt the hardware level only while the writer is idle, so a stale read never fights a drag.

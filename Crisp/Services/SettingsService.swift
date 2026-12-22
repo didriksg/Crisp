@@ -69,6 +69,7 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         static let volumeKeyTarget        = "crisp.volumeKeyTarget"
         static let volumeKeySelected      = "crisp.volumeKeySelectedDisplays"
         static let brightnessPrefix       = "crisp.brightness.uuid."
+        static let volumePrefix           = "crisp.volume.uuid."
     }
 
     // MARK: - Published Settings
@@ -197,6 +198,17 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
 
     func setBrightness(_ value: Double, forDisplayUUID uuid: String) {
         defaults.set(value, forKey: Keys.brightnessPrefix + uuid)
+    }
+
+    /// Last known speaker volume, the same seed for the volume slider and keys; nil for a display never seen.
+    func volume(forDisplayUUID uuid: String) -> Double? {
+        let key = Keys.volumePrefix + uuid
+        guard defaults.object(forKey: key) != nil else { return nil }
+        return defaults.double(forKey: key)
+    }
+
+    func setVolume(_ value: Double, forDisplayUUID uuid: String) {
+        defaults.set(value, forKey: Keys.volumePrefix + uuid)
     }
 
     // MARK: - JSON Persistence Helpers
