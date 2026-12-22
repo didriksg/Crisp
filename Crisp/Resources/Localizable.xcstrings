@@ -151,6 +151,22 @@
         }
       }
     },
+    "%@ did not take %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 没有接受 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 沒有接受 %@。"
+          }
+        }
+      }
+    },
     "%@ off" : {
       "localizations" : {
         "zh-Hans" : {
@@ -281,6 +297,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每個顯示器列上用來中斷該顯示器連線的開關"
+          }
+        }
+      }
+    },
+    "A display could not be turned on or off. The preset is not applied." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开或关闭某个显示器。预设未应用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟或關閉某個顯示器。預設組未套用。"
           }
         }
       }
@@ -1065,6 +1097,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "唯一使用中的顯示器無法中斷連線。"
+          }
+        }
+      }
+    },
+    "The rest is applied." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其余设置已应用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其餘設定已套用。"
           }
         }
       }

@@ -46,6 +46,7 @@ struct PresetListView: View {
                     preset: preset,
                     isCurrentMatch: presetService.activePresetID == preset.id,
                     isApplying: presetService.applyingPresetID == preset.id,
+                    failure: presetService.applyFailure.flatMap { $0.presetID == preset.id ? $0.panelText : nil },
                     isEditing: Binding(
                         get: { activeEditor == .preset(preset.id) },
                         set: { activeEditor = $0 ? .preset(preset.id) : nil }
@@ -72,6 +73,8 @@ struct PresetRow: View {
     let preset: DisplayPreset
     let isCurrentMatch: Bool
     let isApplying: Bool
+    /// What the last apply of this preset could not do; gone after 3 s.
+    let failure: String?
 
     @Binding var isEditing: Bool
 
@@ -102,6 +105,15 @@ struct PresetRow: View {
             } else {
                 rowContent
                     .transition(.opacity)
+                if let failure {
+                    Text(failure)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 4)
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .crispPanelDidClose)) { _ in
