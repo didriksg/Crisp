@@ -9,7 +9,7 @@ struct CECVolume {
     }
 
     enum Key: UInt8 { case up = 0x41, down = 0x42, mute = 0x43 }
-    enum Failure: Error { case unavailable, busy, transmission, noReply }
+    enum Failure: Error, Equatable { case unavailable, notReady, busy, transmission, noReply }
 
     protocol Registers {
         func read(_ address: UInt32, count: Int) throws -> [UInt8]
@@ -26,9 +26,8 @@ struct CECVolume {
         let bytes = try io.read(0x300e, count: 2)
         let mask = UInt16(bytes[0]) | UInt16(bytes[1]) << 8
         guard tunnel[0] & 1 != 0, tunnel[1] & 1 != 0,
-              let address = [4, 8, 11].first(where: { mask & (1 << $0) != 0 }) else {
-            throw Failure.unavailable
-        }
+              let address = [4, 8, 11].first(where: { mask & (1 << $0) != 0 })
+        else { throw Failure.notReady }
         source = UInt8(address)
     }
 
@@ -154,6 +153,14 @@ struct CECKeyQueue {
 struct CECProbeHold {
     private var misses = 0
     private var last = Date.distantPast
+
+    /// Busy means the query never reached the wire. Not ready is transient only while the wake passes are
+    /// trying a TV whose link can still be coming up; on a steady panel open it counts like any other miss.
+    mutating func record(_ failure: CECVolume.Failure, whileWaking: Bool, now: Date = Date()) {
+        if failure == .busy { return }
+        if failure == .notReady && whileWaking { return }
+        missed(now: now)
+    }
 
     mutating func missed(now: Date = Date()) {
         misses += 1

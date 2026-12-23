@@ -55,12 +55,18 @@ final class CECVolumeTests: XCTestCase {
     func testNoTunnelOrPlaybackAddressNeverWrites() {
         let adapter = Adapter()
         adapter.tunnel = [7, 0]
-        XCTAssertThrowsError(try CECVolume(adapter))
+        XCTAssertThrowsError(try CECVolume(adapter)) { error in
+            XCTAssertEqual(error as? CECVolume.Failure, .notReady)
+        }
         adapter.tunnel = [0, 1]
-        XCTAssertThrowsError(try CECVolume(adapter))
+        XCTAssertThrowsError(try CECVolume(adapter)) { error in
+            XCTAssertEqual(error as? CECVolume.Failure, .notReady)
+        }
         adapter.tunnel = [7, 1]
         adapter.mask = [0, 0x80]
-        XCTAssertThrowsError(try CECVolume(adapter))
+        XCTAssertThrowsError(try CECVolume(adapter)) { error in
+            XCTAssertEqual(error as? CECVolume.Failure, .notReady)
+        }
         XCTAssertTrue(adapter.writes.isEmpty)
     }
 
@@ -145,5 +151,28 @@ extension CECVolumeTests {
         XCTAssertTrue(hold.allowsProbe(now: start + 603))
         hold.missed(now: start + 603)
         XCTAssertFalse(hold.allowsProbe(now: start + 660))
+    }
+
+    func testProbeHoldIgnoresBusyAndWakeOnlyLinkNotReady() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        var hold = CECProbeHold()
+        for _ in 0..<5 {
+            hold.record(.busy, whileWaking: false, now: start)
+            hold.record(.notReady, whileWaking: true, now: start)
+        }
+        XCTAssertTrue(hold.allowsProbe(now: start))
+
+        hold.record(.notReady, whileWaking: false, now: start)
+        hold.record(.notReady, whileWaking: false, now: start + 1)
+        XCTAssertFalse(hold.allowsProbe(now: start + 60))
+        XCTAssertTrue(hold.allowsProbe(now: start + 601))
+    }
+
+    func testProbeHoldStillCountsNoReplyDuringWake() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        var hold = CECProbeHold()
+        hold.record(.noReply, whileWaking: true, now: start)
+        hold.record(.noReply, whileWaking: true, now: start + 4)
+        XCTAssertFalse(hold.allowsProbe(now: start + 60))
     }
 }

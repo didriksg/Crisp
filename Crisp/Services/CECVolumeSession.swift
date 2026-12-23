@@ -24,13 +24,22 @@ final class CECVolumeSession {
     }
 
     /// Probe once per connection. The level stays the TV's own; only the mute state is asked for again.
-    func probe(_ completion: @escaping (CECVolume.Status?) -> Void) {
+    func probe(_ completion: @escaping (Result<CECVolume.Status, CECVolume.Failure>) -> Void) {
         guard task == nil else { return }
         task = Task { [weak self, link] in
-            let status = try? await link.read()
+            let result: Result<CECVolume.Status, CECVolume.Failure>
+            do {
+                result = .success(try await link.read())
+            } catch let failure as CECVolume.Failure {
+                result = .failure(failure)
+            } catch is CancellationError {
+                return
+            } catch {
+                result = .failure(.unavailable)
+            }
             guard let self, !Task.isCancelled else { return }
-            self.ready = status != nil
-            completion(status)
+            if case .success = result { self.ready = true } else { self.ready = false }
+            completion(result)
         }
     }
 

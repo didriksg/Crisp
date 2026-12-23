@@ -50,7 +50,6 @@ final class VolumeService: ObservableObject {
             if !rememberedCapable.contains(uuid) { forcedCapable.insert(uuid) }
         } else {
             invalidate(for: display.displayID)
-            wakeProbes.remove(uuid)
             disabled.insert(uuid)
             forcedCapable.remove(uuid)
         }
@@ -65,6 +64,7 @@ final class VolumeService: ObservableObject {
         probes.invalidate(displayID: displayID)
         cec.removeValue(forKey: displayID)?.invalidate()
         cecUnanswered.removeValue(forKey: displayID)
+        wakeRetries.remove(displayID)
         pending.removeValue(forKey: displayID)
         ddcMax.removeValue(forKey: displayID)
         preMuteVolume.removeValue(forKey: displayID)
@@ -75,7 +75,8 @@ final class VolumeService: ObservableObject {
     private var cec: [CGDirectDisplayID: CECVolumeSession] = [:]
     private var probes = DDCOperationGeneration()
     private var sleeping = false
-    private var wakeProbes: Set<String> = []
+    /// External displays being asked during this wake. Each pass admits another probe even past the hold.
+    private var wakeRetries: Set<CGDirectDisplayID> = []
     /// Displays that gave no answer over CEC; a display change clears the entry.
     private var cecUnanswered: [CGDirectDisplayID: CECProbeHold] = [:]
 
@@ -85,9 +86,9 @@ final class VolumeService: ObservableObject {
         cec.removeAll()
         for display in DisplayManagerAccessor.shared.displays where display.volumeBackend == .cec {
             probes.invalidate(displayID: display.displayID)
-            wakeProbes.insert(display.displayUUID)
             display.volumeBackend = nil
         }
+        wakeRetries.removeAll()
     }
 
     func screensDidWake() {
@@ -96,9 +97,11 @@ final class VolumeService: ObservableObject {
 
     func retryAfterWake(_ displays: [DisplayInfo]) {
         guard !sleeping else { return }
-        // Reuse the existing wake passes. A TV can take several seconds
-        // longer than its HDMI video link to start answering again.
-        for display in displays where wakeProbes.contains(display.displayUUID) && cec[display.displayID] == nil {
+        // A TV can take several seconds longer than its video link to start answering. That includes a
+        // Crisp started while the screens were already asleep, which never saw the sleep notification.
+        for display in displays where !display.isBuiltin && !display.volumeSupported && cec[display.displayID] == nil {
+            wakeRetries.insert(display.displayID)
+            cecUnanswered.removeValue(forKey: display.displayID)
             refreshVolume(for: display)
         }
     }
@@ -113,9 +116,13 @@ final class VolumeService: ObservableObject {
     private func probeCEC(_ display: DisplayInfo) {
         let id = display.displayID
         let uuid = display.displayUUID
-        guard !sleeping, !rememberedCapable.contains(uuid), cec[id] == nil else { return }
-        // A TV that answered before this sleep is asked at every wake pass: it can come back late.
-        if !wakeProbes.contains(uuid), let hold = cecUnanswered[id], !hold.allowsProbe() {
+        guard !sleeping, !rememberedCapable.contains(uuid), cec[id] == nil else {
+            wakeRetries.remove(id)
+            return
+        }
+        let waking = wakeRetries.contains(id)
+        if !waking, let hold = cecUnanswered[id], !hold.allowsProbe() {
+            wakeRetries.remove(id)
             if forcedCapable.contains(uuid) { display.volumeBackend = .ddc }
             return
         }
@@ -128,15 +135,17 @@ final class VolumeService: ObservableObject {
                 guard let display, display.displayUUID == uuid, display.volumeBackend == .cec else { return }
                 display.tvMuted = status?.muted
             }
-            session.probe { [weak display, weak self] status in
+            session.probe { [weak display, weak self] result in
                 guard let self, let display, display.displayUUID == uuid else { return }
-                guard let status else {
+                let waking = self.wakeRetries.remove(id) != nil
+                guard case .success(let status) = result else {
                     self.cec.removeValue(forKey: id)?.invalidate()
-                    self.cecUnanswered[id, default: CECProbeHold()].missed()
+                    if case .failure(let failure) = result {
+                        self.cecUnanswered[id, default: CECProbeHold()].record(failure, whileWaking: waking)
+                    }
                     if self.forcedCapable.contains(uuid) { display.volumeBackend = .ddc }
                     return
                 }
-                self.wakeProbes.remove(uuid)
                 if self.forcedCapable.remove(uuid) != nil {
                     UserDefaults.standard.set(Array(self.forcedCapable), forKey: Self.forcedKey)
                 }
@@ -148,6 +157,7 @@ final class VolumeService: ObservableObject {
             return
         }
         #endif
+        wakeRetries.remove(id)
         if forcedCapable.contains(uuid) { display.volumeBackend = .ddc }
     }
 
@@ -155,23 +165,32 @@ final class VolumeService: ObservableObject {
 
     /// Prefer VCP 0x62. Only try CEC when DDC has no known volume support.
     func refreshVolume(for display: DisplayInfo) {
-        guard !display.isBuiltin, !display.ddcOff, !DDCService.isOff(display.displayID),
-              !disabled.contains(display.displayUUID) else { return }
-        // Preserve a known DDC monitor through a transient read failure.
-        if display.volumeBackend == .cec { return }
-        if rememberedCapable.contains(display.displayUUID) { display.volumeBackend = .ddc }
         let id = display.displayID
         let uuid = display.displayUUID
+        guard !display.isBuiltin, !display.ddcOff, !DDCService.isOff(display.displayID),
+              !disabled.contains(display.displayUUID) else {
+            wakeRetries.remove(id)
+            return
+        }
+        // Preserve a known DDC monitor through a transient read failure.
+        if display.volumeBackend == .cec {
+            wakeRetries.remove(id)
+            return
+        }
+        if rememberedCapable.contains(display.displayUUID) { display.volumeBackend = .ddc }
         let token = probes.nextRequest(for: id)
         DDCService.shared.readAsync(displayID: id, command: DDCService.volumeVCP) { result in
             Task { @MainActor in
                 guard self.probes.isLatestRequest(token, for: id), display.displayUUID == uuid,
-                      !display.ddcOff, !DDCService.isOff(id), !self.disabled.contains(uuid) else { return }
+                      !display.ddcOff, !DDCService.isOff(id), !self.disabled.contains(uuid) else {
+                    self.wakeRetries.remove(id)
+                    return
+                }
                 guard let result else {
                     self.probeCEC(display)
                     return
                 }
-                self.wakeProbes.remove(uuid)
+                self.wakeRetries.remove(id)
                 self.cec.removeValue(forKey: id)?.invalidate()
                 let volumeMax = DDCVolumeMax.from(result.max)
                 if !self.rememberedCapable.contains(uuid) {
