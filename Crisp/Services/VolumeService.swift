@@ -153,6 +153,7 @@ final class VolumeService: ObservableObject {
                 guard case .success(let status) = result else {
                     self.cec.removeValue(forKey: id)?.invalidate()
                     if case .failure(let failure) = result {
+                        Self.log.notice("display \(id, privacy: .public): no CEC answer (\(String(describing: failure), privacy: .public))")
                         self.cecUnanswered[id, default: CECProbeHold()].record(failure, whileWaking: waking)
                     }
                     if self.forcedCapable.contains(uuid) { display.volumeBackend = .ddc }
