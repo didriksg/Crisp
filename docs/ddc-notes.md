@@ -14,7 +14,8 @@ ships as a result. Read this before touching DDCService or chasing a
   runs on that display's own serial queue: one channel that blocks for
   seconds (#72) can no longer hold up the other monitors. Validates every
   reply's header AND checksum. Quarantines a display's reads after 6
-  consecutive raw failures (10 min expiry, fresh probe window after). The
+  consecutive failed reads of one value, each of up to 3 attempts (10 min expiry, fresh
+  probe window after; see "Reads right after a wake"). The
   whole display-to-channel map is flushed on any display reconfiguration
   (IDs get reshuffled with no removal event).
 - `Crisp/Services/BrightnessService.swift`: routing and pacing. DDC when
@@ -86,6 +87,22 @@ was showing. Also: it applies each brightness write with an internal
 fade, so rapid write streams (long slider drags) visibly flash as each
 write restarts the fade. Seen on other Dells too; accepted as a quirk.
 
+## Reads right after a wake
+
+Measured 2026-12-22 on the AOC Q27G3XMN with Crisp quit: one Get VCP 0x10 in Crisp's wire shape every 100 ms across two display sleeps (20 s and 75 s). The I2C calls return success the whole time; only the bytes change.
+
+- From about 12 s into the sleep every reply is eleven `00` bytes: the monitor is in standby, still listed online.
+- At the wake macOS lists the display as active at once, on the old connection. For about 2.2 s the replies are runs of one byte (`01`, `95`, `00`). In 38 hours of Crisp's own log, a `01 01 01 01 01 01` header came only in the first second after a channel map flush (18 of 18), never later.
+- Then the read fails with `0xE00002C0`, the channel and the display are gone for about 1 s, and the display comes back. From the first read after that, replies are valid, ten and more in a row.
+
+So a monitor is not readable for a time after a wake, about 3 s here, more than 5 s on two Dell S2725QS (PR #436), and nothing signals the end of it. When the display comes back through a reconfiguration, the flush clears the quarantine and the fresh reads work (128 of 132 arrivals in that log gave a good read within 0.6 s). When no reconfiguration follows, the failures stay counted.
+
+Until 2026-12 each of a read's three attempts, 50 ms apart, counted as a failure, and brightness, volume and input share the counter. Two reads in that window reached the limit of six within a second, reads stopped for 600 s, and the re-read 3 s after a refresh, which exists for a monitor that answers late, returned nothing. Now a read counts once, whatever number of attempts it made, and each value (brightness, volume, input) has its own count, cleared by a good read of any of them. One arrival sends 3 reads to a monitor with all three and 2 more at the 3 s re-read, so a shared count of reads would leave such a monitor one failed read from the quarantine after a slow wake, while a monitor with brightness only would get six rounds. With reads forced to fail for 2 s after a flush, the old count quarantined at 0.8 s and the 3 s re-read got nothing; the new count has no quarantine and the 3 s re-read returns the level. With all three values read and failures forced for 6 s, 7 reads failed with no quarantine and the next read was good. With every read forced to fail, the quarantine starts at the sixth failed read of one value. A read to a display with no DDC channel (a virtual display) is not sent and not counted; 29 of 36 quarantines in that log were such displays. No delay after a wake is added: the time differs per monitor, and a read at the next panel open covers one that needs longer.
+
+The probe's 1,738 requests in three minutes did not make this monitor worse: the share of valid replies stayed between 55% and 71% from start to end.
+
+When both reads at an arrival fail (seen on a real plug-in on 2026-12-22: junk replies were still coming 3.3 s after the arrival), Crisp shows the level it saved for that monitor, for brightness and for volume, until the next panel open reads it. Volume had no saved level before that date: it started at 0, the panel open read only monitors that had never answered, and a Volume Up press wrote 6 to a monitor that was at 29. Now the level and the monitor's volume maximum are saved per monitor, a new display starts from them, and the panel open also reads the volume of a monitor whose last volume read failed.
+
 ## AVService pairing (Apple Silicon)
 
 The DDC channel (DCPAVServiceProxy) and a display's identity (DisplayAttributes ->
@@ -130,7 +147,7 @@ keys when it isn't, so outputs macOS controls itself keep them.
 | Failure | Symptom | Defense |
 | --- | --- | --- |
 | Garbage reply passes weak validation | Bogus max poisons the write scale; slider saturates partway (100/255 = top 61% dead) | Checksum validation on every reply |
-| Read-hammering a fragile controller | Controller degrades into garbage/wedge | Read quarantine, 6 strikes, 10 min expiry |
+| Read-hammering a fragile controller | Controller degrades into garbage/wedge | Read quarantine, 6 failed reads in a row, 10 min expiry |
 | Deaf channel (no ack) answers each read attempt after about 6 s | The arrival probe's 3 attempts per VCP code held a disconnect's DDC hold for 33 s (U2412M, 2026-10-05) | One failed attempt over 3 s quarantines reads at once; the capabilities read stops when reads are quarantined |
 | Display IDs reshuffled, no removal event | Channel map crossed: each slider drives the OTHER monitor; both look dead | Full map flush on every reconfiguration, identity re-match, per-display generation token discards in-flight work for the IDs whose channel actually changed |
 | One display's I2C blocks for seconds | Every other display's slider stalls with it | Per-display serial queues; coalesced latest-wins writes; immediate software preview while the write is outstanding |

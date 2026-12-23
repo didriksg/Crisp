@@ -31,7 +31,10 @@ class DisplayInfo: ObservableObject, Identifiable {
     @Published var tvMuted: Bool?
     var volumeSupported: Bool { volumeBackend != nil }
     var hasVolumeSlider: Bool { volumeBackend == .ddc }
-    @Published var volume: Double = 0
+    @Published var volume: Double = 0 {
+        didSet { persistVolumeIfNeeded() }
+    }
+    private var persistedVolume: Double?
     /// Hardware Control switch off: Crisp sends this display no DDC (#346).
     @Published var ddcOff: Bool = false
     @Published var availableModes: [DisplayMode]
@@ -96,6 +99,10 @@ class DisplayInfo: ObservableObject, Identifiable {
         let seed = uuid.flatMap { SettingsService.shared.brightness(forDisplayUUID: $0) }
         self.brightness = seed ?? 50.0
         self.persistedBrightness = seed
+        // Same for volume: a monitor whose first reads fail must not sit at 0, where Volume Up would write 6.
+        let volumeSeed = builtin ? nil : uuid.flatMap { SettingsService.shared.volume(forDisplayUUID: $0) }
+        self.volume = volumeSeed ?? 0
+        self.persistedVolume = volumeSeed
         self.availableModes = []
         self.currentDisplayMode = DisplayMode.currentMode(for: displayID)
         let vendor = CGDisplayVendorNumber(displayID)
@@ -122,6 +129,13 @@ class DisplayInfo: ObservableObject, Identifiable {
         guard abs(brightness - (persistedBrightness ?? -1)) >= 1.0 else { return }
         persistedBrightness = brightness
         SettingsService.shared.setBrightness(brightness, forDisplayUUID: displayUUID)
+    }
+
+    private func persistVolumeIfNeeded() {
+        guard !isBuiltin else { return }
+        guard abs(volume - (persistedVolume ?? -1)) >= 1.0 else { return }
+        persistedVolume = volume
+        SettingsService.shared.setVolume(volume, forDisplayUUID: displayUUID)
     }
 
     func loadDetails() async {
