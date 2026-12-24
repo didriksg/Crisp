@@ -58,7 +58,6 @@ final class DDCService: @unchecked Sendable {
     private let avServiceLock = NSLock()
     private let avServiceBuildLock = NSLock()
     private var avServiceTopology: UInt64 = 0
-    private var allExternalAVServices: [AVChannel] = []
 #endif
 
     private init() {}
@@ -230,7 +229,6 @@ final class DDCService: @unchecked Sendable {
             avServiceLock.unlock()
             return nil
         }
-        allExternalAVServices = ordered
         for (extID, avService) in serviceMap {
             avServiceCache[extID] = avService
         }
@@ -686,7 +684,6 @@ final class DDCService: @unchecked Sendable {
         avServiceTopology &+= 1
         avServiceCache.removeAll()
         noChannelSince.removeAll()
-        allExternalAVServices.removeAll()
         lastPairingSummary = ""
         avServiceLock.unlock()
 #endif
