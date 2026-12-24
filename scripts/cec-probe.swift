@@ -197,6 +197,8 @@ for node in services("DCPDPDeviceProxy") {
     let control = tunnel.line("tunnel control", 0x3001, 1)
     let mask = tunnel.line("logical address mask", 0x300e, 2)
     _ = tunnel.line("receive info", 0x3002, 1)
+    // The last frame macOS's own CEC traffic received. A first byte 0x0N is a frame from the TV (address 0).
+    _ = tunnel.line("receive buffer", 0x3010, 4)
     _ = tunnel.line("transmit info", 0x3003, 1)
     _ = tunnel.line("flags", 0x3004, 1)
     guard let capability, let control, let mask else {
