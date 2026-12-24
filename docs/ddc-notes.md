@@ -66,6 +66,12 @@ Cost on the U3419W (direct cable, 2026-11-02, Crisp quit, VCP 0x10 and 0x60): wi
 
 The capabilities read keeps one copy: doubled chunk requests stopped the Alienwares' DDC at byte 208, and a failed capabilities read only falls back to the standard input list.
 
+## HDMI converter address (#447)
+
+Some Macs drive the built-in HDMI port through a DisplayPort to HDMI converter, the MCDP29xx (reported on the M1 and M2 Mac mini and the M1 Pro and M1 Max MacBook Pro). It takes DDC/CI at I2C address 0xB7. At 0x37 it acks writes and drops them, and every reply is a null frame (`6E 80 BE`), so the slider moves and the monitor does not. The channel's registry parent names the converter: `EPICProviderClass` is `AppleDCPMCDP29XX`. `DDCServiceMatcher.chipAddress` picks the address from that class. The data address 0x51, the checksums and the 50 ms reply wait stay the same (m1ddc needed 50 ms there too, 10 ms gave empty replies).
+
+Source: waydabber/m1ddc PR #60, tested on an M1 Mac mini. Not measured by Crisp. Which class the HDMI port of the M4 Max here reports is not known: input writes at 0x37 over HDMI worked on it, but none of the 0x60 reads were right (see Input switching), so read the class there with an HDMI cable in. Other converters (`AppleDCPMCDP2900`, `AppleDCPPS186`, `AppleDCPPS190`) stay at 0x37 until someone measures one. The `pairing:` log line and `scripts/ddc-probe.swift` print the class and the address.
+
 ## Measured monitor behavior
 
 **AOC Q27G3XMN** (DP, 165Hz): reads are unreliable by design defect.
