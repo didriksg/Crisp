@@ -74,8 +74,6 @@ final class VolumeService: ObservableObject {
     func invalidate(for displayID: CGDirectDisplayID) {
         probes.invalidate(displayID: displayID)
         cec.removeValue(forKey: displayID)?.invalidate()
-        cecUnanswered.removeValue(forKey: displayID)
-        wakeRetries.remove(displayID)
         pending.removeValue(forKey: displayID)
         unanswered.remove(displayID)
         ddcMax.removeValue(forKey: displayID)
@@ -87,10 +85,6 @@ final class VolumeService: ObservableObject {
     private var cec: [CGDirectDisplayID: CECVolumeSession] = [:]
     private var probes = DDCOperationGeneration()
     private var sleeping = false
-    /// External displays being asked during this wake. Each pass admits another probe even past the hold.
-    private var wakeRetries: Set<CGDirectDisplayID> = []
-    /// Displays that gave no answer over CEC; a display change clears the entry.
-    private var cecUnanswered: [CGDirectDisplayID: CECProbeHold] = [:]
 
     func screensWillSleep() {
         sleeping = true
@@ -100,7 +94,6 @@ final class VolumeService: ObservableObject {
             probes.invalidate(displayID: display.displayID)
             display.volumeBackend = nil
         }
-        wakeRetries.removeAll()
     }
 
     func screensDidWake() {
@@ -112,8 +105,6 @@ final class VolumeService: ObservableObject {
         // A TV can take several seconds longer than its video link to start answering. That includes a
         // Crisp started while the screens were already asleep, which never saw the sleep notification.
         for display in displays where !display.isBuiltin && !display.volumeSupported && cec[display.displayID] == nil {
-            wakeRetries.insert(display.displayID)
-            cecUnanswered.removeValue(forKey: display.displayID)
             refreshVolume(for: display)
         }
     }
@@ -128,16 +119,9 @@ final class VolumeService: ObservableObject {
     private func probeCEC(_ display: DisplayInfo) {
         let id = display.displayID
         let uuid = display.displayUUID
-        guard !sleeping, !rememberedCapable.contains(uuid), cec[id] == nil else {
-            wakeRetries.remove(id)
-            return
-        }
-        let waking = wakeRetries.contains(id)
-        if !waking, let hold = cecUnanswered[id], !hold.allowsProbe() {
-            wakeRetries.remove(id)
-            if forcedCapable.contains(uuid) { display.volumeBackend = .ddc }
-            return
-        }
+        // No memory of earlier misses: a TV can be silent while it starts, while the screens sleep or while it
+        // is in standby, and nothing tells Crisp when that ends. Every arrival, wake pass and panel open asks.
+        guard !sleeping, !rememberedCapable.contains(uuid), cec[id] == nil else { return }
         #if arch(arm64)
         if let path = DDCService.shared.channelLocation(for: id),
            let controller = VolumeKeyRouting.displayController(inRegistryPath: path) {
@@ -149,12 +133,10 @@ final class VolumeService: ObservableObject {
             }
             session.probe { [weak display, weak self] result in
                 guard let self, let display, display.displayUUID == uuid else { return }
-                let waking = self.wakeRetries.remove(id) != nil
                 guard case .success(let status) = result else {
                     self.cec.removeValue(forKey: id)?.invalidate()
                     if case .failure(let failure) = result {
                         Self.log.notice("display \(id, privacy: .public): no CEC answer (\(String(describing: failure), privacy: .public))")
-                        self.cecUnanswered[id, default: CECProbeHold()].record(failure, whileWaking: waking)
                     }
                     if self.forcedCapable.contains(uuid) { display.volumeBackend = .ddc }
                     return
@@ -163,14 +145,12 @@ final class VolumeService: ObservableObject {
                     UserDefaults.standard.set(Array(self.forcedCapable), forKey: Self.forcedKey)
                 }
                 Self.log.notice("display \(id, privacy: .public): TV answered Give Audio Status, using CEC keys")
-                self.cecUnanswered.removeValue(forKey: id)
                 display.volumeBackend = .cec
                 display.tvMuted = status.muted
             }
             return
         }
         #endif
-        wakeRetries.remove(id)
         if forcedCapable.contains(uuid) { display.volumeBackend = .ddc }
     }
 
@@ -181,15 +161,9 @@ final class VolumeService: ObservableObject {
         let id = display.displayID
         let uuid = display.displayUUID
         guard !display.isBuiltin, !display.ddcOff, !DDCService.isOff(display.displayID),
-              !disabled.contains(display.displayUUID) else {
-            wakeRetries.remove(id)
-            return
-        }
+              !disabled.contains(display.displayUUID) else { return }
         // Preserve a known DDC monitor through a transient read failure.
-        if display.volumeBackend == .cec {
-            wakeRetries.remove(id)
-            return
-        }
+        if display.volumeBackend == .cec { return }
         if rememberedCapable.contains(display.displayUUID) { display.volumeBackend = .ddc }
         if ddcMax[id] == nil, let saved = UserDefaults.standard.object(forKey: Self.maxPrefix + uuid) as? Int,
            (1...255).contains(saved) {
@@ -199,17 +173,13 @@ final class VolumeService: ObservableObject {
         DDCService.shared.readAsync(displayID: id, command: DDCService.volumeVCP) { result in
             Task { @MainActor in
                 guard self.probes.isLatestRequest(token, for: id), display.displayUUID == uuid,
-                      !display.ddcOff, !DDCService.isOff(id), !self.disabled.contains(uuid) else {
-                    self.wakeRetries.remove(id)
-                    return
-                }
+                      !display.ddcOff, !DDCService.isOff(id), !self.disabled.contains(uuid) else { return }
                 guard let result else {
                     // Not for a forced write-only monitor (#57): it never answers, so a read per panel open is waste.
                     if self.rememberedCapable.contains(uuid) { self.unanswered.insert(id) }
                     self.probeCEC(display)
                     return
                 }
-                self.wakeRetries.remove(id)
                 self.cec.removeValue(forKey: id)?.invalidate()
                 let volumeMax = DDCVolumeMax.from(result.max)
                 if !self.rememberedCapable.contains(uuid) {

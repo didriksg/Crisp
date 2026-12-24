@@ -146,28 +146,3 @@ struct CECKeyQueue {
         active = pending.isEmpty ? nil : pending.removeFirst()
     }
 }
-
-/// A display that gives no answer over CEC is most often a monitor, not a TV. The first two misses are
-/// free (the probe at connect and its retry a few seconds later, when a TV can still be starting); after
-/// that a panel open asks at most once in ten minutes.
-struct CECProbeHold {
-    private var misses = 0
-    private var last = Date.distantPast
-
-    /// Busy means the query never reached the wire. Not ready is transient only while the wake passes are
-    /// trying a TV whose link can still be coming up; on a steady panel open it counts like any other miss.
-    mutating func record(_ failure: CECVolume.Failure, whileWaking: Bool, now: Date = Date()) {
-        if failure == .busy { return }
-        if failure == .notReady && whileWaking { return }
-        missed(now: now)
-    }
-
-    mutating func missed(now: Date = Date()) {
-        misses += 1
-        last = now
-    }
-
-    func allowsProbe(now: Date = Date()) -> Bool {
-        misses < 2 || now.timeIntervalSince(last) >= 600
-    }
-}
