@@ -70,7 +70,9 @@ The capabilities read keeps one copy: doubled chunk requests stopped the Alienwa
 
 Some Macs drive the built-in HDMI port through a DisplayPort to HDMI converter, the MCDP29xx (reported on the M1 and M2 Mac mini and the M1 Pro and M1 Max MacBook Pro). It takes DDC/CI at I2C address 0xB7. At 0x37 it acks writes and drops them, and every reply is a null frame (`6E 80 BE`), so the slider moves and the monitor does not. The channel's registry parent names the converter: `EPICProviderClass` is `AppleDCPMCDP29XX`. `DDCServiceMatcher.chipAddress` picks the address from that class. The data address 0x51, the checksums and the 50 ms reply wait stay the same (m1ddc needed 50 ms there too, 10 ms gave empty replies).
 
-Source: waydabber/m1ddc PR #60, tested on an M1 Mac mini. Not measured by Crisp. Which class the HDMI port of the M4 Max here reports is not known: input writes at 0x37 over HDMI worked on it, but none of the 0x60 reads were right (see Input switching), so read the class there with an HDMI cable in. Other converters (`AppleDCPMCDP2900`, `AppleDCPPS186`, `AppleDCPPS190`) stay at 0x37 until someone measures one. The `pairing:` log line and `scripts/ddc-probe.swift` print the class and the address.
+Sources: waydabber/m1ddc PR #60, tested on an M1 Mac mini, and MonitorControl issue #1942, where an M1 Pro MacBook Pro got a bad reply at 0x37 and correct reads and writes at 0xB7. Not measured by Crisp: no Mac here is known to have this converter.
+
+Newer Macs use another converter, the PS190 (`AppleDCPPS190`): M2 Pro, M3 Pro and M5 MacBook Pro and the M4 Max Mac Studio, from the aurora-silicon/linux sources and vorssaint-utils issue #4493. It stays at 0x37: MonitorControl's writes work through it on the M5, and input writes at 0x37 over HDMI worked on the M4 Max MacBook Pro here (see Input switching), whose class is not read yet but is probably the same. `AppleDCPMCDP2900` and `AppleDCPPS186` also stay at 0x37, not measured. The `pairing:` log line and `scripts/ddc-probe.swift` print the class and the address.
 
 ## Measured monitor behavior
 
