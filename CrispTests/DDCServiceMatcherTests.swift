@@ -6,6 +6,15 @@ import CoreGraphics
 /// `@testable import Crisp` is needed.
 final class DDCServiceMatcherTests: XCTestCase {
 
+    // MARK: - I2C address
+
+    /// The HDMI converter takes DDC at 0xB7 (#447). Every other channel, known class or not, stays at 0x37.
+    func testChipAddressIsB7OnlyBehindTheHDMIConverter() {
+        XCTAssertEqual(DDCServiceMatcher.chipAddress(providerClass: "AppleDCPMCDP29XX"), 0xB7)
+        XCTAssertEqual(DDCServiceMatcher.chipAddress(providerClass: "DCPDP13Service"), 0x37)
+        XCTAssertEqual(DDCServiceMatcher.chipAddress(providerClass: nil), 0x37)
+    }
+
     // MARK: - Strategy 1: exact (vendor + product + serial) matching
 
     /// One service, one display, identical identity: the happy path.

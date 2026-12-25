@@ -27,6 +27,12 @@ enum DDCServiceMatcher {
         let ambiguous: Bool
     }
 
+    /// I2C address for a channel, from its registry parent's `EPICProviderClass`. The converter behind some
+    /// Macs' HDMI ports acks 0x37 but passes nothing on (docs/ddc-notes.md, HDMI converter address).
+    static func chipAddress(providerClass: String?) -> UInt32 {
+        providerClass == "AppleDCPMCDP29XX" ? 0xB7 : 0x37
+    }
+
     /// Matches DDC channels to external displays. `nil` in `services`: the channel's framebuffer
     /// exposed no identity.
     static func match(
