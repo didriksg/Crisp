@@ -124,10 +124,11 @@ final class OSDBannerService {
 
     /// Shows a banner with words and no track on `screen`: `title` in bold
     /// over `detail`. Same place and timing as the level banner (#369).
-    func show(title: String, detail: String, on screen: NSScreen) {
+    func show(title: String, detail: String, symbol: String, on screen: NSScreen) {
         guard let displayID = Self.displayID(of: screen) else { return }
         let panel = panel(for: displayID)
         panel.model.title = title
+        panel.model.textSymbol = symbol
         panel.model.detail = detail
         panel.model.slide = nil
         panel.model.dismiss = { [weak panel] in panel?.dismiss() }

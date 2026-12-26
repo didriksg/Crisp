@@ -54,7 +54,7 @@ struct CombinedVolumeBlock: View {
     static func isShown(_ displays: [DisplayInfo]) -> Bool {
         let settings = SettingsService.shared
         return settings.showCombinedVolume && settings.showVolumeSliders
-            && displays.filter { !$0.isBuiltin && $0.volumeSupported }.count > 1
+            && displays.filter { !$0.isBuiltin && $0.hasVolumeSlider }.count > 1
     }
 
     var body: some View {
@@ -70,7 +70,7 @@ struct CombinedVolumeSliderView: View {
     @State private var localVolume: Double = 0
     @State private var isDragging: Bool = false
 
-    private var speakers: [DisplayInfo] { displays.filter(\.volumeSupported) }
+    private var speakers: [DisplayInfo] { displays.filter(\.hasVolumeSlider) }
 
     private var averageVolume: Double {
         let speakers = speakers

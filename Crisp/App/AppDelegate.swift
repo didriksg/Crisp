@@ -116,7 +116,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 object: nil,
                 queue: .main
             ) { _ in
-                MainActor.assumeIsolated { ResolutionService.shared.snapshotModesForSleep() }
+                MainActor.assumeIsolated { AppDelegate.prepareForSleep() }
             })
         }
 
@@ -129,6 +129,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     if name == NSWorkspace.didWakeNotification { self?.fullWakePending = true }
+                    VolumeService.shared.screensDidWake()
                     self?.onWake?()
                 }
             })
@@ -246,6 +247,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 // transfer table (#25). Three passes, increasing delays.
                 for delay: UInt64 in [0, 4_000_000_000, 8_000_000_000] {
                     try? await Task.sleep(nanoseconds: delay)
+                    VolumeService.shared.retryAfterWake(dm.displays)
                     for display in dm.displays {
                         BrightnessService.shared.reapplySoftwareBrightnessIfNeeded(for: display)
                         GammaService.shared.reapplyIfNeeded(for: display)
@@ -791,11 +793,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NotificationCenter.default.post(name: .crispPanelDidOpen, object: nil)
         BrightnessKeyService.shared.startIfTrusted()
 
-        // Re-probes DDC volume for externals that haven't answered, or didn't at their last read: the
-        // connect-time probe can land in the post-link-training garbage window.
-        for display in visibleDisplays() where !display.isBuiltin && VolumeService.shared.needsRead(display) {
-            VolumeService.shared.refreshVolume(for: display)
-        }
+        VolumeService.shared.panelOpened(visibleDisplays())
 
         PanelOpenGuard.openedAt = Date()
 
@@ -869,6 +867,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         PressTap.stop()
         p.handBackKey()
+    }
+}
+
+private extension AppDelegate {
+    static func prepareForSleep() {
+        VolumeService.shared.screensWillSleep()
+        ResolutionService.shared.snapshotModesForSleep()
     }
 }
 

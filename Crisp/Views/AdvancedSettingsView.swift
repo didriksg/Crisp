@@ -18,7 +18,7 @@ struct AdvancedGeneralTab: View {
 
     private var showsCombinedVolume: Bool {
         settings.showVolumeSliders
-            && physicalDisplays.filter { !$0.isBuiltin && $0.volumeSupported }.count > 1
+            && physicalDisplays.filter { !$0.isBuiltin && $0.hasVolumeSlider }.count > 1
     }
 
     private var hasBuiltinAndExternal: Bool {
@@ -593,7 +593,7 @@ private struct AdvancedDisplayPage: View {
                     // stop volume commands to a monitor whose DDC dies after repeated writes (#245). Shown
                     // whatever Show Volume Sliders says: the keys use DDC volume too.
                     CenteredToggle(title: "Volume Control", detail: Text(
-                        "Speaker volume over DDC. Turn it off if the monitor stops answering, or on if it doesn't report volume."),
+                        "Control volume over DDC or HDMI-CEC. Turn this off if the display stops responding."),
                                    isOn: Binding(
                         get: { display.volumeSupported },
                         set: { VolumeService.shared.setEnabled($0, for: display) }

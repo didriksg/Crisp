@@ -57,10 +57,13 @@ private struct InstantPressStyle: ButtonStyle {
 }
 
 /// Circular toggle like the system panel: off is a translucent dark circle, on is the effect's tint.
-private struct EffectCircleButton: View {
+/// With `isOn` nil it is a plain action with no state line (the TV volume keys), or an empty one with
+/// `keepsStateLine`, for a state that is not known yet.
+struct EffectCircleButton: View {
     let glyph: EffectGlyph
     let label: String
-    let isOn: Bool
+    let isOn: Bool?
+    var keepsStateLine = false
     var onFill: Color = .white
     var onIcon: Color = .black
     let action: () -> Void
@@ -77,23 +80,28 @@ private struct EffectCircleButton: View {
             VStack(spacing: 5) {
                 ZStack {
                     Circle()
-                        .fill(isOn ? AnyShapeStyle(onFill) : AnyShapeStyle(Color.primary.opacity(0.12)))
+                        .fill(isOn == true ? AnyShapeStyle(onFill) : AnyShapeStyle(Color.primary.opacity(0.12)))
                         .frame(width: 36, height: 36)
-                    EffectGlyphView(glyph: glyph, color: isOn ? onIcon : .primary.opacity(0.85))
+                    EffectGlyphView(glyph: glyph, color: isOn == true ? onIcon : .primary.opacity(0.85))
                 }
                 VStack(spacing: 1) {
                     Text(localizedLabel)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(.primary)
-                    Text(isOn ? "On" : "Off")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondaryReadable)
+                    if let isOn {
+                        Text(isOn ? "On" : "Off")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondaryReadable)
+                    } else if keepsStateLine {
+                        Text(verbatim: " ")
+                            .font(.system(size: 11))
+                    }
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(InstantPressStyle())
-        .accessibilityLabel(isOn ? "\(localizedLabel), on" : "\(localizedLabel), off")
+        .accessibilityLabel(isOn.map { $0 ? "\(localizedLabel), on" : "\(localizedLabel), off" } ?? localizedLabel)
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -102,7 +110,7 @@ private struct EffectCircleButton: View {
 // Dark Mode uses the public `circle.lefthalf.filled`; Night Shift and True Tone have no public symbol, so
 // they are hand-drawn originals.
 
-enum EffectGlyph { case darkMode, nightShift, trueTone }
+enum EffectGlyph { case darkMode, nightShift, trueTone, symbol(String) }
 
 private struct EffectGlyphView: View {
     let glyph: EffectGlyph
@@ -120,6 +128,10 @@ private struct EffectGlyphView: View {
         case .trueTone:
             ZStack { SunRaysGlyph(color: color); StripedDiscGlyph(color: color) }
                 .frame(width: 18, height: 18)
+        case .symbol(let name):
+            Image(systemName: name)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundColor(color)
         }
     }
 }
