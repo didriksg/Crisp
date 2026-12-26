@@ -83,8 +83,7 @@ final class SaturationOverlayService {
         backdrop.filters = [filter]
 
         let window: NSWindow
-        if let existing = windows[id] { window = existing }
-        else {
+        if let existing = windows[id] { window = existing } else {
             window = NSWindow(contentRect: screen.frame, styleMask: .borderless,
                               backing: .buffered, defer: false, screen: screen)
             window.isReleasedWhenClosed = false
