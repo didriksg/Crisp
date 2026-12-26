@@ -3,7 +3,8 @@ import Foundation
 /// Per-display software image adjustment. Sliders run -100...+100 with 0 neutral, except
 /// quantizationLevels (2...256, 256 = none). Slider math: docs/brightness-notes.md (gamma and
 /// software brightness).
-struct GammaAdjustment: Codable, Equatable {
+struct GammaAdjustment: Codable, Equatable, Sendable {
+    var saturation: Double = 0.0     // -100 grayscale, 0 neutral, +100 double saturation
     var contrast: Double = 0.0
     var gammaVal: Double = 0.0          // gamma exponent 1.0 at 0
     var gain: Double = 0.0              // multiplier 1.0 at 0
@@ -19,7 +20,7 @@ struct GammaAdjustment: Codable, Equatable {
     var isPaused: Bool = false
 
     var isNeutral: Bool {
-        contrast == 0 && gammaVal == 0 && gain == 0 && colorTemperature == 0 &&
+        saturation == 0 && contrast == 0 && gammaVal == 0 && gain == 0 && colorTemperature == 0 &&
         rGamma == 0 && gGamma == 0 && bGamma == 0 &&
         rGain == 0 && gGain == 0 && bGain == 0 && !isInverted &&
         quantizationLevels == 256
@@ -31,6 +32,7 @@ struct GammaAdjustment: Codable, Equatable {
         guard fraction < 1 else { return target }
         func mix(_ from: Double, _ to: Double) -> Double { from + (to - from) * fraction }
         var step = self
+        step.saturation = mix(saturation, target.saturation)
         step.contrast = mix(contrast, target.contrast)
         step.gammaVal = mix(gammaVal, target.gammaVal)
         step.gain = mix(gain, target.gain)
@@ -74,5 +76,27 @@ extension GammaAdjustment {
             redGain: rGain, greenGain: gGain, blueGain: bGain,
             quantization: quantizationLevels, invert: isInverted, paused: isPaused
         )
+    }
+}
+
+// Older preset JSON has no saturation key. Keep all existing values when decoding it.
+extension GammaAdjustment {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        saturation = try values.decodeIfPresent(Double.self, forKey: .saturation) ?? saturation
+        contrast = try values.decodeIfPresent(Double.self, forKey: .contrast) ?? contrast
+        gammaVal = try values.decodeIfPresent(Double.self, forKey: .gammaVal) ?? gammaVal
+        gain = try values.decodeIfPresent(Double.self, forKey: .gain) ?? gain
+        colorTemperature = try values.decodeIfPresent(Double.self, forKey: .colorTemperature) ?? colorTemperature
+        rGamma = try values.decodeIfPresent(Double.self, forKey: .rGamma) ?? rGamma
+        gGamma = try values.decodeIfPresent(Double.self, forKey: .gGamma) ?? gGamma
+        bGamma = try values.decodeIfPresent(Double.self, forKey: .bGamma) ?? bGamma
+        rGain = try values.decodeIfPresent(Double.self, forKey: .rGain) ?? rGain
+        gGain = try values.decodeIfPresent(Double.self, forKey: .gGain) ?? gGain
+        bGain = try values.decodeIfPresent(Double.self, forKey: .bGain) ?? bGain
+        quantizationLevels = try values.decodeIfPresent(Int.self, forKey: .quantizationLevels) ?? quantizationLevels
+        isInverted = try values.decodeIfPresent(Bool.self, forKey: .isInverted) ?? isInverted
+        isPaused = try values.decodeIfPresent(Bool.self, forKey: .isPaused) ?? isPaused
     }
 }

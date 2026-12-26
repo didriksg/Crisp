@@ -83,6 +83,7 @@ final class GammaService: @unchecked Sendable {
     }
 
     private func applyInternal(_ adj: GammaAdjustment, for displayID: CGDirectDisplayID) {
+        updateSaturation(adj.isPaused ? 0 : adj.saturation, for: displayID)
         if adj.quantizationLevels < 256 {
             applyQuantizedTable(adj, for: displayID)
         } else {
@@ -90,8 +91,13 @@ final class GammaService: @unchecked Sendable {
         }
     }
 
+    private func updateSaturation(_ value: Double, for displayID: CGDirectDisplayID) {
+        Task { @MainActor in SaturationOverlayService.shared.set(value, for: displayID) }
+    }
+
     /// Identity transfer that keeps the stored parameters (pause mode).
     func applyIdentity(for displayID: CGDirectDisplayID) {
+        updateSaturation(0, for: displayID)
         adjustmentsLock.withLock {
             if var adj = activeAdjustments[displayID] {
                 adj.isPaused = true
@@ -113,6 +119,7 @@ final class GammaService: @unchecked Sendable {
     /// would otherwise leak onto whatever display inherits the ID next. The UUID-keyed
     /// persisted copy is untouched; reapplyIfNeeded restores it on reconnect.
     func invalidate(for displayID: CGDirectDisplayID) {
+        updateSaturation(0, for: displayID)
         _ = adjustmentsLock.withLock { activeAdjustments.removeValue(forKey: displayID) }
         fades.removeValue(forKey: displayID)?.cancel()
     }
@@ -127,6 +134,7 @@ final class GammaService: @unchecked Sendable {
     /// Back to a linear table (the vcgt of every factory profile). The user's profile stays: clearing it reverted
     /// their choice at every reset. Software dimming shares the table, so a dimmed display gets its ramp back.
     func resetSingleDisplay(_ displayID: CGDirectDisplayID) {
+        updateSaturation(0, for: displayID)
         _ = adjustmentsLock.withLock { activeAdjustments.removeValue(forKey: displayID) }
         if let factor = BrightnessService.shared.currentSoftwareBrightness(for: displayID) {
             BrightnessService.shared.setSoftwareBrightness(factor * 100, for: displayID)
@@ -190,6 +198,7 @@ final class GammaService: @unchecked Sendable {
     @MainActor
     func saveState(_ adj: GammaAdjustment, for display: DisplayInfo) {
         let dict: [String: Any] = [
+            "saturation": adj.saturation,
             "contrast": adj.contrast,
             "gammaVal": adj.gammaVal,
             "gain": adj.gain,
@@ -207,6 +216,7 @@ final class GammaService: @unchecked Sendable {
     func loadSavedState(for display: DisplayInfo) -> GammaAdjustment? {
         guard let dict = UserDefaults.standard.dictionary(forKey: GammaPersistenceKey.uuidKey(for: display.displayUUID)) else { return nil }
         var adj = GammaAdjustment()
+        adj.saturation         = dict["saturation"]         as? Double ?? 0
         adj.contrast           = dict["contrast"]           as? Double ?? 0
         adj.gammaVal           = dict["gammaVal"]           as? Double ?? 0
         adj.gain               = dict["gain"]               as? Double ?? 0
