@@ -48,7 +48,7 @@ struct ImageAdjustmentView: View {
         VStack(alignment: .leading, spacing: 0) {
 
             // MARK: Global adjustments
-            adjustRow(icon: "paintpalette", label: "Saturation", value: $saturation)
+            adjustRow(icon: "drop.halffull", label: "Saturation", value: $saturation)
             adjustRow(icon: "circle.righthalf.filled", label: "Contrast", value: $contrast)
             adjustRow(icon: "sparkle", label: "Gamma", value: $gammaVal)
             adjustRow(icon: "bolt.fill", label: "Gain", value: $gain)
