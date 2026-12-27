@@ -9,14 +9,21 @@ final class CECVolumeTests: XCTestCase {
         var rejectPress = false
         var connected = true
         var writes: [UInt32] = []
+        /// 0x3004 after a send, one value per read, the last one repeated. [0] is a plain HDMI monitor.
+        var flags: [UInt8] = [0x10]
+        private var flagReads = 0
+        private var transmitInfo: UInt8 = 0
 
         func read(_ address: UInt32, count: Int) throws -> [UInt8] {
             switch address {
             case 0x3000: return tunnel
             case 0x300e: return mask
             case 0x3002: return [0xd2]
-            case 0x3003: return [0]
-            case 0x3004: return [rejectPress && frames.last?[1] == 0x44 ? 0x40 : 0x10]
+            case 0x3003: return [transmitInfo]
+            case 0x3004:
+                if rejectPress && frames.last?[1] == 0x44 { return [0x40] }
+                defer { flagReads += 1 }
+                return [flags[min(flagReads, flags.count - 1)]]
             case 0x3010: return Array(received.prefix(count))
             default: throw CECVolume.Failure.unavailable
             }
@@ -25,6 +32,10 @@ final class CECVolumeTests: XCTestCase {
         func write(_ address: UInt32, bytes: [UInt8]) throws {
             writes.append(address)
             if address == 0x3020 { frames.append(bytes) }
+            if address == 0x3003 {
+                transmitInfo = bytes[0] & 0x7f
+                flagReads = 0
+            }
             if address == 0x3003, connected {
                 switch frames.last?[1] {
                 case 0x71: received = [4, 0x7a, 37]
@@ -89,6 +100,45 @@ final class CECVolumeTests: XCTestCase {
         try wire.press(.mute)
         XCTAssertEqual(adapter.frames.suffix(4), [[0x40, 0x44, 0x42], [0x40, 0x45], [0x40, 0x44, 0x43], [0x40, 0x45]])
         XCTAssertTrue(Set(adapter.writes).isSubset(of: [0x3003, 0x3004, 0x3020]))
+    }
+
+    /// Measured on #416: a TV ends a frame with the sent flag, a plain HDMI monitor with no flag at all.
+    func testOnlyAnAcknowledgedFrameProvesATV() throws {
+        let adapter = Adapter()
+        XCTAssertTrue(try CECVolume(adapter).isTV())
+        XCTAssertEqual(adapter.frames, [[0x40, 0x8f]])
+        adapter.flags = [0]
+        XCTAssertFalse(try CECVolume(adapter).isTV())
+        // The acknowledge lands after the flag read and before the send bit read.
+        adapter.flags = [0, 0x10]
+        XCTAssertTrue(try CECVolume(adapter).isTV())
+        adapter.flags = [0, 0x40]
+        XCTAssertThrowsError(try CECVolume(adapter).isTV())
+        XCTAssertTrue(Set(adapter.writes).isSubset(of: [0x3003, 0x3004, 0x3020]))
+    }
+
+    /// corercd can clear the sent flag before Crisp reads it, so a key press with no flag still counts.
+    func testPressWithNoFlagStillCountsAsSent() throws {
+        let adapter = Adapter()
+        adapter.flags = [0]
+        try CECVolume(adapter).press(.up)
+        XCTAssertEqual(adapter.frames, [[0x40, 0x44, 0x41], [0x40, 0x45]])
+    }
+
+    /// Frames to find a TV go out only at a panel open and for a display that arrived away from a wake.
+    func testDetectionSendsAFrameOnlyAtPanelOpenAndLateArrival() {
+        typealias Step = CECDetection
+        for trigger in [Step.Trigger.lateArrival, .panelOpen, .other] {
+            for nearWake in [false, true] {
+                XCTAssertEqual(Step.step(trigger, knownTV: true, nearWake: nearWake), .restore)
+            }
+        }
+        XCTAssertEqual(Step.step(.panelOpen, knownTV: false, nearWake: false), .ask)
+        XCTAssertEqual(Step.step(.panelOpen, knownTV: false, nearWake: true), .ask)
+        XCTAssertEqual(Step.step(.lateArrival, knownTV: false, nearWake: false), .ask)
+        XCTAssertEqual(Step.step(.lateArrival, knownTV: false, nearWake: true), .nothing)
+        XCTAssertEqual(Step.step(.other, knownTV: false, nearWake: false), .nothing)
+        XCTAssertEqual(Step.step(.other, knownTV: false, nearWake: true), .nothing)
     }
 
     func testFailedPressStillReleasesWithoutRepeating() throws {

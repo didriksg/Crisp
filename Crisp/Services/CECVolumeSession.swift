@@ -23,13 +23,14 @@ final class CECVolumeSession {
         link = Link(controller: controller, queue: queue)
     }
 
-    /// Probe once per connection. The level stays the TV's own; only the mute state is asked for again.
-    func probe(_ completion: @escaping (Result<CECVolume.Status, CECVolume.Failure>) -> Void) {
+    /// Once per connection. With `ask`, one frame goes out and only the TV's acknowledge makes the session
+    /// ready (false: sent, not acknowledged). Without, only the tunnel and the address are read.
+    func start(ask: Bool, _ completion: @escaping (Result<Bool, CECVolume.Failure>) -> Void) {
         guard task == nil else { return }
         task = Task { [weak self, link] in
-            let result: Result<CECVolume.Status, CECVolume.Failure>
+            let result: Result<Bool, CECVolume.Failure>
             do {
-                result = .success(try await link.read())
+                result = .success(try await link.ready(ask: ask))
             } catch let failure as CECVolume.Failure {
                 result = .failure(failure)
             } catch is CancellationError {
@@ -38,7 +39,7 @@ final class CECVolumeSession {
                 result = .failure(.unavailable)
             }
             guard let self, !Task.isCancelled else { return }
-            if case .success = result { self.ready = true } else { self.ready = false }
+            self.ready = result == .success(true)
             completion(result)
         }
     }
@@ -91,6 +92,11 @@ final class CECVolumeSession {
             #else
             throw CECVolume.Failure.unavailable
             #endif
+        }
+
+        func ready(ask: Bool) throws -> Bool {
+            let wire = try wire()
+            return try !ask || wire.isTV()
         }
 
         func read() throws -> CECVolume.Status {

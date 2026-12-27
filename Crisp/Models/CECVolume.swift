@@ -1,7 +1,7 @@
 import Foundation
 
-/// HDMI-CEC over the DisplayPort AUX tunnel (#371). A capability bit alone
-/// says nothing about the CEC wire. Require a fresh reply from logical TV 0.
+/// HDMI-CEC over the DisplayPort AUX tunnel (#371). The tunnel registers read the same with a TV and with a
+/// plain HDMI monitor: only an acknowledged frame proves a TV (docs/ddc-notes.md, TV volume over HDMI-CEC).
 struct CECVolume {
     struct Status: Equatable {
         let level: Int
@@ -43,7 +43,12 @@ struct CECVolume {
         try io.read(address, count: 1)[0]
     }
 
-    private func send(_ payload: [UInt8]) throws {
+    /// `unconfirmed`: the send bit cleared and no flag was seen. A plain monitor ends like that, and so can a
+    /// TV, because corercd shares the flag register and can clear it first.
+    enum Sent { case acknowledged, unconfirmed }
+
+    @discardableResult
+    private func send(_ payload: [UInt8]) throws -> Sent {
         let frame = [source << 4] + payload
         let deadline = ContinuousClock.now + .milliseconds(350)
         let releasing = payload == [0x45]
@@ -62,15 +67,22 @@ struct CECVolume {
         try io.write(0x3003, bytes: [descriptor | 0x80])
         let end = ContinuousClock.now + .milliseconds(600)
         repeat {
-            let flags = try byte(0x3004)
+            var flags = try byte(0x3004)
+            // The acknowledge can land between the two reads, so the flags are read once more.
+            let done = try flags & 0xf0 == 0 && byte(0x3003) == descriptor
+            if done { flags = try byte(0x3004) }
             guard flags & 0xe0 == 0 else { throw Failure.transmission }
-            // macOS can acknowledge the IRQ before we see it. Completion
-            // alone never establishes support: only the TV's reply does.
-            if flags & 0x10 != 0 { return }
-            if try byte(0x3003) == descriptor { return }
+            if flags & 0x10 != 0 { return .acknowledged }
+            if done { return .unconfirmed }
             Thread.sleep(forTimeInterval: 0.002)
         } while .now < end
         throw Failure.transmission
+    }
+
+    /// One frame to logical address 0, Give Device Power Status: it changes nothing on the TV and its reply is
+    /// not waited for. False is "not known", never "not a TV".
+    func isTV() throws -> Bool {
+        try send([0x8f]) == .acknowledged
     }
 
     func press(_ key: Key) throws {
@@ -83,7 +95,7 @@ struct CECVolume {
             throw Failure.busy
         } catch {
             // Even on timeout the press may have reached the TV.
-            try? send([0x45])
+            _ = try? send([0x45])
             throw error
         }
         Thread.sleep(forTimeInterval: 0.035)
@@ -114,6 +126,23 @@ struct CECVolume {
             Thread.sleep(forTimeInterval: 0.01)
         } while .now < end
         throw Failure.noReply
+    }
+}
+
+/// When Crisp may send the one frame that finds a TV. A person opening the panel, or a display that arrived
+/// away from a wake: nothing else. A TV in standby can wake badly after a stray frame, and a wake brings
+/// displays back as arrivals. A TV that acknowledged once is set up again with no frame.
+enum CECDetection: Equatable {
+    case restore, ask, nothing
+    enum Trigger: String { case lateArrival = "late arrival", panelOpen = "panel open", other }
+
+    static func step(_ trigger: Trigger, knownTV: Bool, nearWake: Bool) -> CECDetection {
+        if knownTV { return .restore }
+        switch trigger {
+        case .panelOpen: return .ask
+        case .lateArrival: return nearWake ? .nothing : .ask
+        case .other: return .nothing
+        }
     }
 }
 

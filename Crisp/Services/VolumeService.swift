@@ -49,7 +49,7 @@ final class VolumeService: ObservableObject {
         let uuid = display.displayUUID
         if on {
             disabled.remove(uuid)
-            if !rememberedCapable.contains(uuid) { forcedCapable.insert(uuid) }
+            if !rememberedCapable.contains(uuid), !knownTVs.contains(uuid) { forcedCapable.insert(uuid) }
         } else {
             invalidate(for: display.displayID)
             disabled.insert(uuid)
@@ -85,6 +85,15 @@ final class VolumeService: ObservableObject {
     private var cec: [CGDirectDisplayID: CECVolumeSession] = [:]
     private var probes = DDCOperationGeneration()
     private var sleeping = false
+    private var lastWake: ContinuousClock.Instant?
+    /// A wake brings displays back as arrivals, measured up to 27 s after it. An arrival inside this window
+    /// sends no frame (CECDetection).
+    private static let wakeWindow = Duration.seconds(60)
+
+    /// UUIDs of TVs that acknowledged a CEC frame once. Only a yes is kept: a TV can be silent while it starts
+    /// or sits in standby, and nothing tells Crisp when that ends.
+    private static let tvKey = "crisp.cecTVDisplays"
+    private var knownTVs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: tvKey) ?? [])
 
     func screensWillSleep() {
         sleeping = true
@@ -98,13 +107,15 @@ final class VolumeService: ObservableObject {
 
     func screensDidWake() {
         sleeping = false
+        lastWake = .now
     }
 
+    /// Sleep drops every CEC session. A known TV gets its keys back here with no frame; a TV's tunnel can take
+    /// seconds longer than its video link, so each wake pass tries.
     func retryAfterWake(_ displays: [DisplayInfo]) {
         guard !sleeping else { return }
-        // A TV can take several seconds longer than its video link to start answering. That includes a
-        // Crisp started while the screens were already asleep, which never saw the sleep notification.
-        for display in displays where !display.isBuiltin && !display.volumeSupported && cec[display.displayID] == nil {
+        for display in displays where !display.isBuiltin && !display.volumeSupported
+            && knownTVs.contains(display.displayUUID) && cec[display.displayID] == nil {
             refreshVolume(for: display)
         }
     }
@@ -112,18 +123,19 @@ final class VolumeService: ObservableObject {
     /// A display with no answer yet, or none at its last read, is asked again. CEC buttons have no level to refresh.
     func panelOpened(_ displays: [DisplayInfo]) {
         for display in displays where !display.isBuiltin && needsRead(display) {
-            refreshVolume(for: display)
+            refreshVolume(for: display, trigger: .panelOpen)
         }
     }
 
-    private func probeCEC(_ display: DisplayInfo) {
+    /// After a failed 0x62 read. One try at a time per display.
+    private func detectTV(_ display: DisplayInfo, trigger: CECDetection.Trigger) {
         let id = display.displayID
         let uuid = display.displayUUID
-        // No memory of earlier misses: a TV can be silent while it starts, while the screens sleep or while it
-        // is in standby, and nothing tells Crisp when that ends. Every arrival, wake pass and panel open asks.
         guard !sleeping, !rememberedCapable.contains(uuid), cec[id] == nil else { return }
         #if arch(arm64)
-        if let path = DDCService.shared.channelLocation(for: id),
+        let nearWake = lastWake.map { .now - $0 < Self.wakeWindow } ?? false
+        let step = CECDetection.step(trigger, knownTV: knownTVs.contains(uuid), nearWake: nearWake)
+        if step != .nothing, let path = DDCService.shared.channelLocation(for: id),
            let controller = VolumeKeyRouting.displayController(inRegistryPath: path) {
             let session = CECVolumeSession(controller: controller)
             cec[id] = session
@@ -131,22 +143,27 @@ final class VolumeService: ObservableObject {
                 guard let display, display.displayUUID == uuid, display.volumeBackend == .cec else { return }
                 display.tvMuted = status?.muted
             }
-            session.probe { [weak display, weak self] result in
+            let what = step == .ask ? "CEC frame at \(trigger.rawValue)" : "known TV, no frame"
+            session.start(ask: step == .ask) { [weak display, weak self] result in
                 guard let self, let display, display.displayUUID == uuid else { return }
-                guard case .success(let status) = result else {
+                guard result == .success(true) else {
                     self.cec.removeValue(forKey: id)?.invalidate()
-                    if case .failure(let failure) = result {
-                        Self.log.notice("display \(id, privacy: .public): no CEC answer (\(String(describing: failure), privacy: .public))")
+                    let outcome = switch result {
+                    case .success: "sent, not acknowledged"
+                    case .failure(let failure): String(describing: failure)
                     }
+                    Self.log.notice("display \(id, privacy: .public): \(what, privacy: .public): \(outcome, privacy: .public)")
                     if self.forcedCapable.contains(uuid) { display.volumeBackend = .ddc }
                     return
                 }
                 if self.forcedCapable.remove(uuid) != nil {
                     UserDefaults.standard.set(Array(self.forcedCapable), forKey: Self.forcedKey)
                 }
-                Self.log.notice("display \(id, privacy: .public): TV answered Give Audio Status, using CEC keys")
+                if self.knownTVs.insert(uuid).inserted {
+                    UserDefaults.standard.set(Array(self.knownTVs), forKey: Self.tvKey)
+                }
+                Self.log.notice("display \(id, privacy: .public): \(what, privacy: .public): using CEC keys")
                 display.volumeBackend = .cec
-                display.tvMuted = status.muted
             }
             return
         }
@@ -157,7 +174,7 @@ final class VolumeService: ObservableObject {
     // MARK: - Probe
 
     /// Prefer VCP 0x62. Only try CEC when DDC has no known volume support.
-    func refreshVolume(for display: DisplayInfo) {
+    func refreshVolume(for display: DisplayInfo, trigger: CECDetection.Trigger = .other) {
         let id = display.displayID
         let uuid = display.displayUUID
         guard !display.isBuiltin, !display.ddcOff, !DDCService.isOff(display.displayID),
@@ -177,7 +194,7 @@ final class VolumeService: ObservableObject {
                 guard let result else {
                     // Not for a forced write-only monitor (#57): it never answers, so a read per panel open is waste.
                     if self.rememberedCapable.contains(uuid) { self.unanswered.insert(id) }
-                    self.probeCEC(display)
+                    self.detectTV(display, trigger: trigger)
                     return
                 }
                 self.cec.removeValue(forKey: id)?.invalidate()
