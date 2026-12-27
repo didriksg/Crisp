@@ -52,6 +52,7 @@ extension GammaAdjustment {
     func setting(_ setting: CrispControlImageSetting, to value: Double) -> GammaAdjustment {
         var adjustment = self
         switch setting {
+        case .saturation: adjustment.saturation = value
         case .contrast: adjustment.contrast = value
         case .gamma: adjustment.gammaVal = value
         case .gain: adjustment.gain = value
@@ -70,7 +71,7 @@ extension GammaAdjustment {
 
     func controlValues(displayID: UInt32, uuid: String, name: String) -> CrispControlImageAdjustment {
         CrispControlImageAdjustment(
-            displayID: displayID, uuid: uuid, name: name, contrast: contrast, gamma: gammaVal, gain: gain,
+            displayID: displayID, uuid: uuid, name: name, saturation: saturation, contrast: contrast, gamma: gammaVal, gain: gain,
             temperature: colorTemperature,
             redGamma: rGamma, greenGamma: gGamma, blueGamma: bGamma,
             redGain: rGain, greenGain: gGain, blueGain: bGain,

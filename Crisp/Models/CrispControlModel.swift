@@ -195,7 +195,7 @@ struct CrispControlVirtualDisplay: Codable, Equatable {
     var displayID: UInt32? = nil
 }
 enum CrispControlImageSetting: String, CaseIterable, Codable {
-    case contrast, gamma, gain, temperature
+    case saturation, contrast, gamma, gain, temperature
     case redGamma = "red-gamma", greenGamma = "green-gamma", blueGamma = "blue-gamma"
     case redGain = "red-gain", greenGain = "green-gain", blueGain = "blue-gain"
     case quantization, invert
@@ -214,6 +214,7 @@ struct CrispControlImageAdjustment: Codable, Equatable {
     let displayID: UInt32
     let uuid: String
     let name: String
+    let saturation: Double
     let contrast: Double
     let gamma: Double
     let gain: Double
@@ -857,7 +858,7 @@ enum CrispControlCLIModel {
             case .brightness: return "Read and set brightness and Extra Brightness."
             case .volume: return "Read and set the volume of a monitor's speakers."
             case .hdr: return "Read and switch HDR on external displays."
-            case .image: return "Read and set Image Adjustment: contrast, gamma, color temperature and the other sliders."
+            case .image: return "Read and set Image Adjustment: saturation, contrast, gamma, color temperature and the other sliders."
             case .preset: return "List and apply the presets saved in Crisp."
             case .virtual: return "Create, change and remove Crisp's virtual displays, and turn them on or off."
             }
@@ -945,11 +946,11 @@ enum CrispControlCLIModel {
             """),
         Entry(group: .image, usage: "image set <display> <setting> <value>", summary: "Set one Image Adjustment value", detail: """
             The same as moving that slider in the menu: applied, saved, and it clears the
-            active preset. <setting> is contrast, gamma, gain, temperature, red-gamma,
-            green-gamma, blue-gamma, red-gain, green-gain or blue-gain (-100 to 100, 0 is
-            neutral; temperature -100 is 2000 K, 100 is 12000 K), quantization (2 to 256,
-            256 is off) or invert (on or off). Values out of range are refused, not
-            clamped. The display must be connected.
+            active preset. <setting> is saturation, contrast, gamma, gain, temperature,
+            red-gamma, green-gamma, blue-gamma, red-gain, green-gain or blue-gain (-100 to
+            100, 0 is neutral; saturation -100 is grayscale; temperature -100 is 2000 K,
+            100 is 12000 K), quantization (2 to 256, 256 is off) or invert (on or off).
+            Values out of range are refused, not clamped. The display must be connected.
             """),
         Entry(group: .image, usage: "image reset <display>", summary: "Reset Image Adjustment to neutral",
               detail: "The same as Reset All in the menu."),
@@ -1353,6 +1354,7 @@ enum CrispControlText {
         let rows = CrispControlImageSetting.allCases.map { setting -> [String] in
             let value: String
             switch setting {
+            case .saturation: value = number(image.saturation)
             case .contrast: value = number(image.contrast)
             case .gamma: value = number(image.gamma)
             case .gain: value = number(image.gain)
