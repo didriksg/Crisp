@@ -45,14 +45,19 @@ final class DDCService: @unchecked Sendable {
     // MARK: - IOAVService Cache (ARM64 only)
 
 #if arch(arm64)
-    private var avServiceCache: [CGDirectDisplayID: IOAVService] = [:]
+    private struct AVChannel {
+        let service: IOAVService
+        let providerClass: String?
+        var chipAddress: UInt32 { DDCServiceMatcher.chipAddress(providerClass: providerClass) }
+    }
+
+    private var avServiceCache: [CGDirectDisplayID: AVChannel] = [:]
     /// A recent "no channel" miss, so a wedged display is not re-probed on every op (#33). Under avServiceLock.
     private var noChannelSince: [CGDirectDisplayID: Date] = [:]
     private let noChannelRetryInterval: TimeInterval = 20
     private let avServiceLock = NSLock()
     private let avServiceBuildLock = NSLock()
     private var avServiceTopology: UInt64 = 0
-    private var allExternalAVServices: [IOAVService] = []
 #endif
 
     private init() {}
@@ -70,7 +75,7 @@ final class DDCService: @unchecked Sendable {
     // MARK: - ARM64 IORegistry-based AVService matching
 
     /// See docs/ddc-notes.md (AVService pairing) for the matching order.
-    private func buildAVServiceMapByProximity() -> (map: [CGDirectDisplayID: IOAVService], ordered: [IOAVService]) {
+    private func buildAVServiceMapByProximity() -> (map: [CGDirectDisplayID: AVChannel], ordered: [AVChannel]) {
         let externalIDs = CGHelpers.onlineDisplays().filter { CGDisplayIsBuiltin($0) == 0 }
         guard !externalIDs.isEmpty else { return ([:], []) }
 
@@ -84,7 +89,7 @@ final class DDCService: @unchecked Sendable {
         ) == KERN_SUCCESS else { return ([:], []) }
         defer { IOObjectRelease(iterator) }
 
-        var ordered: [IOAVService] = []
+        var ordered: [AVChannel] = []
         var identities: [DDCServiceMatcher.Identity?] = []
         var lastIdentity: DDCServiceMatcher.Identity? = nil
 
@@ -105,7 +110,7 @@ final class DDCService: @unchecked Sendable {
                 )?.takeRetainedValue() as? String
                 if location == nil || location == "External",
                    let avService = IOAVServiceCreateWithService(kCFAllocatorDefault, entry)?.takeRetainedValue() {
-                    ordered.append(avService)
+                    ordered.append(AVChannel(service: avService, providerClass: parentProviderClass(of: entry)))
                     identities.append(lastIdentity)
                 }
             }
@@ -133,7 +138,9 @@ final class DDCService: @unchecked Sendable {
                 let byIdentity = identities[index].map {
                     $0.vendor == display.identity.vendor && $0.product == display.identity.product
                 } ?? false
-                lines.append((false, "pairing: display \(display.id) (\(vendorProduct)) -> channel \(index) of \(ordered.count) by \(byIdentity ? "identity" : "traversal order")"))
+                let channel = ordered[index]
+                let route = "\(channel.providerClass ?? "no provider class"), address \(String(format: "0x%02X", channel.chipAddress))"
+                lines.append((false, "pairing: display \(display.id) (\(vendorProduct)) -> channel \(index) of \(ordered.count) by \(byIdentity ? "identity" : "traversal order") (\(route))"))
             } else {
                 lines.append((true, "pairing: display \(display.id) (\(vendorProduct)) -> no DDC channel (\(ordered.count) found)"))
             }
@@ -154,6 +161,15 @@ final class DDCService: @unchecked Sendable {
         }
 
         return (result.byDisplayID.mapValues { ordered[$0] }, ordered)
+    }
+
+    private func parentProviderClass(of entry: io_service_t) -> String? {
+        var parent: io_registry_entry_t = 0
+        guard IORegistryEntryGetParentEntry(entry, kIOServicePlane, &parent) == KERN_SUCCESS else { return nil }
+        defer { IOObjectRelease(parent) }
+        return IORegistryEntryCreateCFProperty(
+            parent, "EPICProviderClass" as CFString, kCFAllocatorDefault, 0
+        )?.takeRetainedValue() as? String
     }
 
     private func ioRegistryPath(for entry: io_service_t) -> String? {
@@ -177,7 +193,7 @@ final class DDCService: @unchecked Sendable {
         avServiceLock.withLock { avServiceCache[displayID] != nil }
     }
 
-    private func findAVService(for displayID: CGDirectDisplayID) -> IOAVService? {
+    private func findAVService(for displayID: CGDirectDisplayID) -> AVChannel? {
         if Self.isOff(displayID) { return nil }
         avServiceLock.lock()
         if let cached = avServiceCache[displayID] {
@@ -213,7 +229,6 @@ final class DDCService: @unchecked Sendable {
             avServiceLock.unlock()
             return nil
         }
-        allExternalAVServices = ordered
         for (extID, avService) in serviceMap {
             avServiceCache[extID] = avService
         }
@@ -233,11 +248,11 @@ final class DDCService: @unchecked Sendable {
 
     /// Each message goes out twice, 10 ms before each copy, as in MonitorControl, BetterDisplay and m1ddc:
     /// some monitors act only on the second (docs/ddc-notes.md, PR #245).
-    private func arm64Send(_ avService: IOAVService, _ buf: inout [UInt8]) -> IOReturn {
+    private func arm64Send(_ channel: AVChannel, _ buf: inout [UInt8]) -> IOReturn {
         var ret = kIOReturnSuccess
         for _ in 0..<2 {
             Thread.sleep(forTimeInterval: 0.01)
-            ret = IOAVServiceWriteI2C(avService, 0x37, 0x51, &buf, UInt32(buf.count))
+            ret = IOAVServiceWriteI2C(channel.service, channel.chipAddress, 0x51, &buf, UInt32(buf.count))
             // A deaf channel can take seconds per call: a failed first copy ends it.
             guard ret == kIOReturnSuccess else { break }
         }
@@ -246,7 +261,7 @@ final class DDCService: @unchecked Sendable {
 
     /// Set VCP.
     private func arm64Write(displayID: CGDirectDisplayID, command: UInt8, value: UInt16) -> Bool {
-        guard let avService = findAVService(for: displayID) else {
+        guard let channel = findAVService(for: displayID) else {
             Self.log.debug("write \(Self.hex(command), privacy: .public) display \(displayID, privacy: .public): no DDC channel")
             return false
         }
@@ -255,7 +270,7 @@ final class DDCService: @unchecked Sendable {
         let valueLow  = UInt8(value & 0xFF)
         let payload: [UInt8] = [0x84, 0x03, command, valueHigh, valueLow]
         var buf = payload + [ddcChecksum(destAddress: 0x6E, bytes: [0x51] + payload)]
-        let ret = arm64Send(avService, &buf)
+        let ret = arm64Send(channel, &buf)
         if ret != kIOReturnSuccess {
             Self.log.debug("write \(Self.hex(command), privacy: .public)=\(value, privacy: .public) display \(displayID, privacy: .public): I2C error \(String(format: "0x%08X", ret), privacy: .public)")
         }
@@ -264,7 +279,7 @@ final class DDCService: @unchecked Sendable {
 
     /// Get VCP. Reply bytes 4-7 are [maxHigh, maxLow, curHigh, curLow].
     private func arm64Read(displayID: CGDirectDisplayID, command: UInt8) -> (current: UInt16, max: UInt16)? {
-        guard let avService = findAVService(for: displayID) else {
+        guard let channel = findAVService(for: displayID) else {
             Self.log.debug("read \(Self.hex(command), privacy: .public) display \(displayID, privacy: .public): no DDC channel")
             return nil
         }
@@ -276,7 +291,7 @@ final class DDCService: @unchecked Sendable {
         let requestPayload: [UInt8] = [0x82, 0x01, command]
         var requestBuf = requestPayload + [ddcChecksum(destAddress: 0x6E, bytes: [0x51] + requestPayload)]
 
-        let writeRet = arm64Send(avService, &requestBuf)
+        let writeRet = arm64Send(channel, &requestBuf)
         guard writeRet == kIOReturnSuccess else {
             return fail("request write I2C error \(String(format: "0x%08X", writeRet))")
         }
@@ -284,7 +299,7 @@ final class DDCService: @unchecked Sendable {
         Thread.sleep(forTimeInterval: 0.05)
 
         var replyBuf = [UInt8](repeating: 0, count: 11)
-        let readRet = IOAVServiceReadI2C(avService, 0x37, 0x51, &replyBuf, UInt32(replyBuf.count))
+        let readRet = IOAVServiceReadI2C(channel.service, channel.chipAddress, 0x51, &replyBuf, UInt32(replyBuf.count))
         guard readRet == kIOReturnSuccess else {
             return fail("reply read I2C error \(String(format: "0x%08X", readRet))")
         }
@@ -321,15 +336,15 @@ final class DDCService: @unchecked Sendable {
     enum CapabilitiesChunk { case data([UInt8]), bad, noChannel }
 
     private func arm64CapabilitiesChunk(displayID: CGDirectDisplayID, offset: Int) -> CapabilitiesChunk {
-        guard let avService = findAVService(for: displayID) else { return .noChannel }
+        guard let channel = findAVService(for: displayID) else { return .noChannel }
         var request = DDCCapabilities.request(offset: offset)
         // One copy: doubled chunk requests stopped a monitor's DDC until a replug (PR #245).
-        guard IOAVServiceWriteI2C(avService, 0x37, 0x51, &request, UInt32(request.count)) == kIOReturnSuccess else {
+        guard IOAVServiceWriteI2C(channel.service, channel.chipAddress, 0x51, &request, UInt32(request.count)) == kIOReturnSuccess else {
             return .bad
         }
         Thread.sleep(forTimeInterval: 0.05)
         var reply = [UInt8](repeating: 0, count: DDCCapabilities.replyLength)
-        guard IOAVServiceReadI2C(avService, 0x37, 0x51, &reply, UInt32(reply.count)) == kIOReturnSuccess,
+        guard IOAVServiceReadI2C(channel.service, channel.chipAddress, 0x51, &reply, UInt32(reply.count)) == kIOReturnSuccess,
               let data = DDCCapabilities.data(fromReply: reply, offset: offset) else { return .bad }
         return .data(data)
     }
@@ -669,7 +684,6 @@ final class DDCService: @unchecked Sendable {
         avServiceTopology &+= 1
         avServiceCache.removeAll()
         noChannelSince.removeAll()
-        allExternalAVServices.removeAll()
         lastPairingSummary = ""
         avServiceLock.unlock()
 #endif

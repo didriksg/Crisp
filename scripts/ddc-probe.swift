@@ -25,6 +25,14 @@ func className(_ entry: io_service_t) -> String? {
     return String(cString: buf)
 }
 
+func parentProviderClass(_ entry: io_service_t) -> String? {
+    var parent: io_registry_entry_t = 0
+    guard IORegistryEntryGetParentEntry(entry, kIOServicePlane, &parent) == KERN_SUCCESS else { return nil }
+    defer { IOObjectRelease(parent) }
+    return IORegistryEntryCreateCFProperty(parent, "EPICProviderClass" as CFString,
+        kCFAllocatorDefault, 0)?.takeRetainedValue() as? String
+}
+
 func u32(_ value: Any?) -> UInt32? {
     if let v = value as? UInt32 { return v }
     if let v = value as? Int { return UInt32(bitPattern: Int32(truncatingIfNeeded: v)) }
@@ -53,7 +61,7 @@ guard IORegistryEntryCreateIterator(root, kIOServicePlane,
         IOOptionBits(kIORegistryIterateRecursively), &iterator) == KERN_SUCCESS else {
     print("registry iterator failed"); exit(1)
 }
-var channels: [(service: IOAVServiceRef, identity: String, acked: Bool)] = []
+var channels: [(service: IOAVServiceRef, chip: UInt32, identity: String, acked: Bool)] = []
 var lastIdentity = "none"
 var entry = IOIteratorNext(iterator)
 while entry != IO_OBJECT_NULL {
@@ -70,10 +78,13 @@ while entry != IO_OBJECT_NULL {
             kCFAllocatorDefault, 0)?.takeRetainedValue() as? String
         if location == nil || location == "External",
            let av = IOAVServiceCreateWithService(kCFAllocatorDefault, entry) {
+            // Same rule as DDCServiceMatcher.chipAddress.
+            let provider = parentProviderClass(entry)
+            let chip: UInt32 = provider == "AppleDCPMCDP29XX" ? 0xB7 : 0x37
             var testBuf = [UInt8](repeating: 0, count: 32)
-            let acked = IOAVServiceReadI2C(av, 0x37, 0x51, &testBuf, 32) == kIOReturnSuccess
-            channels.append((av, lastIdentity, acked))
-            print("  #\(channels.count - 1) location=\(location ?? "nil") acked=\(acked) nearest identity: \(lastIdentity)")
+            let acked = IOAVServiceReadI2C(av, chip, 0x51, &testBuf, 32) == kIOReturnSuccess
+            channels.append((av, chip, lastIdentity, acked))
+            print("  #\(channels.count - 1) location=\(location ?? "nil") provider=\(provider ?? "nil") address=0x\(String(chip, radix: 16)) acked=\(acked) nearest identity: \(lastIdentity)")
         } else {
             print("  (skipped: location=\(location ?? "nil"))")
         }
@@ -92,7 +103,7 @@ for (i, ch) in channels.enumerated() where ch.acked {
         let payload: [UInt8] = [0x82, 0x01, 0x10]
         for b in payload { chk ^= b }
         var req = payload + [chk]
-        let w = IOAVServiceWriteI2C(ch.service, 0x37, 0x51, &req, UInt32(req.count))
+        let w = IOAVServiceWriteI2C(ch.service, ch.chip, 0x51, &req, UInt32(req.count))
         guard w == kIOReturnSuccess else {
             print("  [\(attempt)] request write failed: 0x\(String(w, radix: 16))")
             Thread.sleep(forTimeInterval: 0.1)
@@ -100,7 +111,7 @@ for (i, ch) in channels.enumerated() where ch.acked {
         }
         Thread.sleep(forTimeInterval: 0.04)
         var reply = [UInt8](repeating: 0, count: 12)
-        let r = IOAVServiceReadI2C(ch.service, 0x37, 0x51, &reply, UInt32(reply.count))
+        let r = IOAVServiceReadI2C(ch.service, ch.chip, 0x51, &reply, UInt32(reply.count))
         guard r == kIOReturnSuccess else {
             print("  [\(attempt)] reply read failed: 0x\(String(r, radix: 16))")
             Thread.sleep(forTimeInterval: 0.1)
