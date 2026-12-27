@@ -233,6 +233,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         onWake = { [weak self] in
             guard let self, self.wakeTask == nil else { return }
             let dm = self.displayManager
+            BrightnessService.shared.noteWake(for: dm.displays.map(\.displayID))
             self.wakeTask = Task { @MainActor [weak self] in
                 defer {
                     self?.wakeTask = nil
@@ -249,6 +250,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     for display in dm.displays {
                         BrightnessService.shared.reapplySoftwareBrightnessIfNeeded(for: display)
                         GammaService.shared.reapplyIfNeeded(for: display)
+                        BrightnessService.shared.retryDDCBrightnessIfNeeded(for: display)
                         DisplayColorModeService.shared.restoreAfterWakeIfNeeded(for: display)
                     }
                     DitherService.shared.reapply()

@@ -469,6 +469,10 @@ final class DDCService: @unchecked Sendable {
         readStateLock.withLock { _ = deafWrites.remove(displayID) }
     }
 
+    func isDeafToWrites(_ displayID: CGDirectDisplayID) -> Bool {
+        readStateLock.withLock { deafWrites.contains(displayID) }
+    }
+
     private func readsQuarantined(_ displayID: CGDirectDisplayID) -> Bool {
         readStateLock.withLock { readQuarantineUntil[displayID].map { Date() < $0 } ?? false }
     }
@@ -800,7 +804,7 @@ extension DDCService {
             return
         }
         operationQueues.queue(for: displayID).async {
-            if self.readStateLock.withLock({ self.deafWrites.contains(displayID) }) {
+            if self.isDeafToWrites(displayID) {
                 completion?(false)
                 return
             }
