@@ -65,13 +65,7 @@ final class SaturationOverlayService {
         // A mirrored desktop would copy the overlay to another screen as well.
         guard let value = values[id], let screen = NSScreen.screen(for: id),
               CGDisplayIsInMirrorSet(id) == 0 else { remove(id); return }
-        guard let filterClass = NSClassFromString("CAFilter") as? NSObject.Type,
-              filterClass.responds(to: NSSelectorFromString("filterTypes")),
-              let types = filterClass.perform(NSSelectorFromString("filterTypes"))?
-                .takeUnretainedValue() as? [String], types.contains("colorSaturate"),
-              filterClass.responds(to: NSSelectorFromString("filterWithName:")),
-              let filter = filterClass.perform(NSSelectorFromString("filterWithName:"), with: "colorSaturate")?
-                .takeUnretainedValue() as? NSObject,
+        guard let filter = PrivateFilter.make("colorSaturate"),
               let backdropClass = NSClassFromString("CABackdropLayer") as? CALayer.Type
         else { remove(id); return }
         let backdrop = backdropClass.init()
@@ -91,6 +85,8 @@ final class SaturationOverlayService {
             window.backgroundColor = .clear
             window.ignoresMouseEvents = true
             window.hasShadow = false
+            // Out of screenshots and screen sharing, as the gamma-table sliders are.
+            window.sharingType = .none
             window.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
             window.collectionBehavior = [.stationary, .canJoinAllSpaces, .ignoresCycle, .fullScreenAuxiliary]
             window.contentView?.wantsLayer = true

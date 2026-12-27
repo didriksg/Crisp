@@ -274,7 +274,7 @@ final class OSDBannerService {
             backdrop.setValue(true, forKey: "windowServerAware")
         }
         var filters: [Any] = []
-        if let blurFilter = makeFilter("gaussianBlur") {
+        if let blurFilter = PrivateFilter.make("gaussianBlur") {
             blurFilter.setValue(blur, forKey: "inputRadius")
             // Or the blur pulls in the transparent outside and thins the edge.
             blurFilter.setValue(true, forKey: "inputNormalizeEdges")
@@ -298,8 +298,8 @@ final class OSDBannerService {
     /// Heavier than the capsule's blur (docs/osd-notes.md, Badge tone).
     private static let badgeBlurRadius: CGFloat = 8
     private static func makeBadgeBackdrop(frame: NSRect, dark: Bool) -> CALayer? {
-        guard let multiply = makeFilter("multiplyColor"),
-              let add = makeFilter("colorAdd") else { return nil }
+        guard let multiply = PrivateFilter.make("multiplyColor"),
+              let add = PrivateFilter.make("colorAdd") else { return nil }
         let tone = badgeTone(dark: dark)
         multiply.setValue(NSColor(white: tone.multiply, alpha: 1).cgColor, forKey: "inputColor")
         add.setValue(NSColor(white: tone.add, alpha: 1).cgColor, forKey: "inputColor")
@@ -310,9 +310,9 @@ final class OSDBannerService {
     /// Order matters: multiply before saturate, or saturating a strong colour first clips it past black in
     /// one channel.
     private static func makeToneFilters() -> [NSObject]? {
-        guard let multiply = makeFilter("multiplyColor"),
-              let add = makeFilter("colorAdd"),
-              let saturate = makeFilter("colorSaturate") else { return nil }
+        guard let multiply = PrivateFilter.make("multiplyColor"),
+              let add = PrivateFilter.make("colorAdd"),
+              let saturate = PrivateFilter.make("colorSaturate") else { return nil }
         let scrim = reduceTransparency ? reducedScrimColor : scrimColor
         let alpha = scrim.alphaComponent
         multiply.setValue(NSColor(white: 1 - alpha, alpha: 1).cgColor, forKey: "inputColor")
@@ -322,27 +322,6 @@ final class OSDBannerService {
         return [multiply, add, saturate]
     }
 
-    /// Every fallback depends on this returning nil for a filter the system lacks. The selector is checked
-    /// first (performing a missing one crashes), then the name against the system's list (filterWithName:
-    /// returns an inert object for any name).
-    private static func makeFilter(_ name: String) -> NSObject? {
-        guard let filterClass = NSClassFromString("CAFilter") as? NSObject.Type,
-              filterClass.responds(to: NSSelectorFromString("filterWithName:")),
-              filterTypes.contains(name)
-        else { return nil }
-        return filterClass.perform(NSSelectorFromString("filterWithName:"), with: name)?
-            .takeUnretainedValue() as? NSObject
-    }
-
-    private static let filterTypes: Set<String> = {
-        guard let filterClass = NSClassFromString("CAFilter") as? NSObject.Type,
-              filterClass.responds(to: NSSelectorFromString("filterTypes")),
-              let names = filterClass.perform(NSSelectorFromString("filterTypes"))?
-                .takeUnretainedValue() as? [String]
-        else { return [] }
-        return Set(names)
-    }()
-
     /// Bends the backdrop into the capsule's edge; on a pattern it is the last thing that tells the capsule
     /// from the HUD. The system's glass filter reads its bend shape from a distance-field sublayer.
     /// Every class and key is private; if one is missing the banner keeps the blur and no bend.
@@ -350,7 +329,7 @@ final class OSDBannerService {
         guard let sdfClass = NSClassFromString("CASDFLayer") as? CALayer.Type,
               let elementClass = NSClassFromString("CASDFElementLayer") as? CALayer.Type,
               let effectClass = NSClassFromString("CASDFOutputEffect") as? NSObject.Type,
-              let filter = makeFilter("glassBackground") else { return nil }
+              let filter = PrivateFilter.make("glassBackground") else { return nil }
         let shapeName = "@0"
         let shape = sdfClass.init()
         shape.name = shapeName
