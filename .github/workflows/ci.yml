@@ -112,9 +112,15 @@ jobs:
       - name: Decide whether the release path is affected
         id: affected
         env:
-          BASE: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
         run: |
-          # A base that is not in the history (a forced push) counts as touched.
+          # A pull request is checked out as its merge into main, so its first
+          # parent is main as it is now. `pull_request.base.sha` is not: it stays
+          # at main as it was when the pull request was opened, and main's later
+          # changes would then count as the pull request's own. A push is compared
+          # with the commit before it; one that is not in the history (a forced
+          # push) counts as touched.
+          BASE=${BEFORE:-HEAD^1}
           if ! git cat-file -e "$BASE^{commit}" 2>/dev/null \
              || git diff --name-only "$BASE" HEAD \
                 | grep -qE '^(project\.yml|Makefile|scripts/|\.github/workflows/)'; then
