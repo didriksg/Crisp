@@ -60,6 +60,7 @@ SOFTWARE.
 - [@sangeet259](https://github.com/sangeet259) ([#360](https://github.com/didriksg/Crisp/pull/360))
 - [@devjj](https://github.com/devjj) ([#348](https://github.com/didriksg/Crisp/pull/348))
 - [@fryeggs](https://github.com/fryeggs) ([#374](https://github.com/didriksg/Crisp/pull/374))
+- [@lay-g](https://github.com/lay-g) ([#341](https://github.com/didriksg/Crisp/pull/341))
 
 ## Translations
 
