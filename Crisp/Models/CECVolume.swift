@@ -1,7 +1,7 @@
 import Foundation
 
 /// HDMI-CEC over the DisplayPort AUX tunnel (#371). The tunnel registers read the same with a TV and with a
-/// plain HDMI monitor: only an acknowledged frame proves a TV (docs/ddc-notes.md, TV volume over HDMI-CEC).
+/// plain HDMI monitor. Look for a sent flag or a fresh power status from the TV (#416).
 struct CECVolume {
     struct Status: Equatable {
         let level: Int
@@ -79,10 +79,35 @@ struct CECVolume {
         throw Failure.transmission
     }
 
-    /// One frame to logical address 0, Give Device Power Status: it changes nothing on the TV and its reply is
-    /// not waited for. False is "not known", never "not a TV".
+    /// One Give Device Power Status to address 0. The receive buffer can survive a cable swap, so
+    /// only a change after the question can make up for a sent flag that macOS cleared first.
     func isTV() throws -> Bool {
-        try send([0x8f]) == .acknowledged
+        let before = try? receivedMessage().frame
+        if try send([0x8f]) == .acknowledged { return true }
+        guard var previous = before else { return false }
+
+        // A busy TV took about 1.5 s to reply on #416. This runs on the controller's AUX queue.
+        let end = ContinuousClock.now + .milliseconds(1600)
+        repeat {
+            try Task.checkCancellation()
+            let message = try receivedMessage()
+            if message.frame != previous, Self.isPowerReport(message.frame, info: message.info, source: source) { return true }
+            previous = message.frame
+            Thread.sleep(forTimeInterval: 0.02)
+        } while .now < end
+        return false
+    }
+
+    /// A one-byte poll can leave the previous opcode and operand in the buffer. Compare the
+    /// encoded length too, so a new three-byte report with the same power state still counts.
+    private func receivedMessage() throws -> (info: UInt8, frame: [UInt8]) {
+        let info = try byte(0x3002)
+        let frame = try info & 0x0f == 2 ? io.read(0x3010, count: 3) : []
+        return (info, frame)
+    }
+
+    static func isPowerReport(_ frame: [UInt8], info: UInt8, source: UInt8) -> Bool {
+        info & 0xaf == 0x82 && frame.count == 3 && frame[0] == source && frame[1] == 0x90 && frame[2] <= 3
     }
 
     func press(_ key: Key) throws {
@@ -131,7 +156,7 @@ struct CECVolume {
 
 /// When Crisp may send the one frame that finds a TV. A person opening the panel, or a display that arrived
 /// away from a wake: nothing else. A TV in standby can wake badly after a stray frame, and a wake brings
-/// displays back as arrivals. A TV that acknowledged once is set up again with no frame.
+/// displays back as arrivals. A known TV is set up again with no frame.
 enum CECDetection: Equatable {
     case restore, ask, nothing
     enum Trigger: String { case lateArrival = "late arrival", panelOpen = "panel open", other }

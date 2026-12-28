@@ -23,8 +23,7 @@ final class CECVolumeSession {
         link = Link(controller: controller, queue: queue)
     }
 
-    /// Once per connection. With `ask`, one frame goes out and only the TV's acknowledge makes the session
-    /// ready (false: sent, not acknowledged). Without, only the tunnel and the address are read.
+    /// With `ask`, look for a sent flag or a fresh power status. A known TV needs only the tunnel and address reads.
     func start(ask: Bool, _ completion: @escaping (Result<Bool, CECVolume.Failure>) -> Void) {
         guard task == nil else { return }
         task = Task { [weak self, link] in

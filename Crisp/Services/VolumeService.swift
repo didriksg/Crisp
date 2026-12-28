@@ -90,7 +90,7 @@ final class VolumeService: ObservableObject {
     /// sends no frame (CECDetection).
     private static let wakeWindow = Duration.seconds(60)
 
-    /// UUIDs of TVs that acknowledged a CEC frame once. Only a yes is kept: a TV can be silent while it starts
+    /// UUIDs of TVs that acknowledged or answered a CEC frame. Only a yes is kept: a TV can be silent while it starts
     /// or sits in standby, and nothing tells Crisp when that ends.
     private static let tvKey = "crisp.cecTVDisplays"
     private var knownTVs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: tvKey) ?? [])
@@ -135,7 +135,9 @@ final class VolumeService: ObservableObject {
         #if arch(arm64)
         let nearWake = lastWake.map { .now - $0 < Self.wakeWindow } ?? false
         let step = CECDetection.step(trigger, knownTV: knownTVs.contains(uuid), nearWake: nearWake)
-        if step != .nothing, let path = DDCService.shared.channelLocation(for: id),
+        // Launching with the screens already asleep gives us no sleep notification.
+        if step != .nothing, step != .ask || CGDisplayIsAsleep(id) == 0,
+           let path = DDCService.shared.channelLocation(for: id),
            let controller = VolumeKeyRouting.displayController(inRegistryPath: path) {
             let session = CECVolumeSession(controller: controller)
             cec[id] = session
@@ -149,7 +151,7 @@ final class VolumeService: ObservableObject {
                 guard result == .success(true) else {
                     self.cec.removeValue(forKey: id)?.invalidate()
                     let outcome = switch result {
-                    case .success: "sent, not acknowledged"
+                    case .success: "no sent flag or fresh power report"
                     case .failure(let failure): String(describing: failure)
                     }
                     Self.log.notice("display \(id, privacy: .public): \(what, privacy: .public): \(outcome, privacy: .public)")

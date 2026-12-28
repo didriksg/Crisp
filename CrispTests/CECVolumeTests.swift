@@ -5,6 +5,7 @@ final class CECVolumeTests: XCTestCase {
         var tunnel: [UInt8] = [7, 1]
         var mask: [UInt8] = [0x10, 0x80]
         var received: [UInt8] = [0, 0, 0]
+        var receiveInfo: UInt8 = 0xd2
         var frames: [[UInt8]] = []
         var rejectPress = false
         var connected = true
@@ -18,7 +19,7 @@ final class CECVolumeTests: XCTestCase {
             switch address {
             case 0x3000: return tunnel
             case 0x300e: return mask
-            case 0x3002: return [0xd2]
+            case 0x3002: return [receiveInfo]
             case 0x3003: return [transmitInfo]
             case 0x3004:
                 if rejectPress && frames.last?[1] == 0x44 { return [0x40] }
@@ -37,6 +38,7 @@ final class CECVolumeTests: XCTestCase {
                 flagReads = 0
             }
             if address == 0x3003, connected {
+                receiveInfo = 0xd2
                 switch frames.last?[1] {
                 case 0x71: received = [4, 0x7a, 37]
                 case 0x8f: received = [4, 0x90, 0]
@@ -102,19 +104,56 @@ final class CECVolumeTests: XCTestCase {
         XCTAssertTrue(Set(adapter.writes).isSubset(of: [0x3003, 0x3004, 0x3020]))
     }
 
-    /// Measured on #416: a TV ends a frame with the sent flag, a plain HDMI monitor with no flag at all.
-    func testOnlyAnAcknowledgedFrameProvesATV() throws {
+    func testSentFlagConfirmsTVWithoutReply() throws {
         let adapter = Adapter()
+        adapter.connected = false
         XCTAssertTrue(try CECVolume(adapter).isTV())
         XCTAssertEqual(adapter.frames, [[0x40, 0x8f]])
-        adapter.flags = [0]
-        XCTAssertFalse(try CECVolume(adapter).isTV())
         // The acknowledge lands after the flag read and before the send bit read.
         adapter.flags = [0, 0x10]
         XCTAssertTrue(try CECVolume(adapter).isTV())
         adapter.flags = [0, 0x40]
         XCTAssertThrowsError(try CECVolume(adapter).isTV())
         XCTAssertTrue(Set(adapter.writes).isSubset(of: [0x3003, 0x3004, 0x3020]))
+    }
+
+    func testFreshPowerReplyConfirmsTVWhenSentFlagWasMissed() throws {
+        let adapter = Adapter()
+        adapter.flags = [0]
+        adapter.received = [4, 0x46, 0x6d]
+        XCTAssertTrue(try CECVolume(adapter).isTV())
+        XCTAssertEqual(adapter.frames, [[0x40, 0x8f]])
+    }
+
+    func testPowerReportAfterPollWithIdenticalBufferBytes() throws {
+        let adapter = Adapter()
+        adapter.flags = [0]
+        adapter.receiveInfo = 0xd0
+        adapter.received = [4, 0x90, 0]
+        XCTAssertTrue(try CECVolume(adapter).isTV())
+    }
+
+    func testPowerReportMustBeCompleteAndAddressedToThisPlayer() {
+        func matches(_ frame: [UInt8], _ info: UInt8 = 0xd2) -> Bool {
+            CECVolume.isPowerReport(frame, info: info, source: 8)
+        }
+        XCTAssertTrue(matches([8, 0x90, 3]))
+        XCTAssertFalse(matches([4, 0x90, 0]))
+        XCTAssertFalse(matches([0x58, 0x90, 0]))
+        XCTAssertFalse(matches([8, 0x7a, 0]))
+        XCTAssertFalse(matches([8, 0x90, 4]))
+        XCTAssertFalse(matches([8, 0x90]))
+        XCTAssertFalse(matches([8, 0x90, 0], 0xd0))
+        XCTAssertFalse(matches([8, 0x90, 0], 0xf2))
+    }
+
+    func testUnchangedPowerReplyCannotIdentifyANewMonitor() throws {
+        let adapter = Adapter()
+        adapter.flags = [0]
+        adapter.connected = false
+        adapter.received = [4, 0x90, 0]
+        XCTAssertFalse(try CECVolume(adapter).isTV())
+        XCTAssertEqual(adapter.frames, [[0x40, 0x8f]])
     }
 
     /// corercd can clear the sent flag before Crisp reads it, so a key press with no flag still counts.
