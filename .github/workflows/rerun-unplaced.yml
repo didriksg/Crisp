@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   rerun:
-    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1
+    if: github.event.workflow_run.conclusion != 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Restart the run if a job got no runner
@@ -41,6 +41,18 @@ jobs:
             echo "Every job got a runner; nothing to restart."
             exit 0
           fi
+          # Once per run: if an earlier attempt got no runner either, this attempt
+          # was the restart. The attempt number cannot say so, because a run from
+          # a fork waits for approval as attempt 1 and runs as attempt 2.
+          attempt=1
+          while [ "$attempt" -lt "$ATTEMPT" ]; do
+            if [ -n "$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$attempt/jobs" \
+                --jq '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0) | .id')" ]; then
+              echo "Attempt $attempt got no runner either; one restart is enough."
+              exit 0
+            fi
+            attempt=$((attempt + 1))
+          done
           # CI cancels the run in progress when another starts for the same pull
           # request, so a restart of this run must not land on a newer one.
           newest=$(gh api -X GET "repos/$GH_REPO/actions/workflows/ci.yml/runs" \
