@@ -9,6 +9,13 @@ enum CombinedBrightnessMath {
     /// Must stay aligned with BrightnessService's DDC + gamma blend boundary.
     static let externalGammaBlendThreshold = 15.0
 
+    /// The gamma level (percent) layered on a DDC write of `brightness`: 100 is no dim. A `threshold` of 0
+    /// never dims, so the backlight does the whole range (#455).
+    static func gammaBlendPercent(brightness: Double, threshold: Double) -> Double {
+        guard threshold > 0, brightness < threshold else { return 100.0 }
+        return brightness / threshold * 100.0
+    }
+
     static func targetNits(combined: Double, referenceMaxNits: Double) -> Double {
         guard combined.isFinite, referenceMaxNits.isFinite, referenceMaxNits > 0 else { return 0 }
         return min(100.0, max(0.0, combined)) / 100.0 * referenceMaxNits
@@ -18,7 +25,8 @@ enum CombinedBrightnessMath {
         combined: Double,
         maxBrightness: Double,
         displayMaxNits: Double?,
-        referenceMaxNits: Double?
+        referenceMaxNits: Double?,
+        dimsLowBrightness: Bool = true
     ) -> Double {
         guard maxBrightness.isFinite, maxBrightness > 0, combined.isFinite else { return 0 }
         // Combined 0...100% stays in the SDR range even when Extra Brightness raises
@@ -30,7 +38,7 @@ enum CombinedBrightnessMath {
         }
         let fraction = targetNits(combined: combined, referenceMaxNits: referenceMaxNits)
             / displayMaxNits
-        let percent = externalBrightness(forLuminanceFraction: fraction)
+        let percent = externalBrightness(forLuminanceFraction: fraction, dimsLowBrightness: dimsLowBrightness)
         return min(sdrMax, max(0.0, percent))
     }
 
@@ -38,7 +46,8 @@ enum CombinedBrightnessMath {
         brightness: Double,
         maxBrightness: Double,
         displayMaxNits: Double?,
-        referenceMaxNits: Double?
+        referenceMaxNits: Double?,
+        dimsLowBrightness: Bool = true
     ) -> Double {
         guard brightness.isFinite, maxBrightness.isFinite, maxBrightness > 0 else { return 0 }
         let sdrMax = min(maxBrightness, 100.0)
@@ -47,7 +56,8 @@ enum CombinedBrightnessMath {
               let referenceMaxNits, referenceMaxNits.isFinite, referenceMaxNits > 0 else {
             return min(100.0, max(0.0, clampedBrightness / sdrMax * 100.0))
         }
-        let fraction = externalLuminanceFraction(forBrightness: clampedBrightness)
+        let fraction = externalLuminanceFraction(
+            forBrightness: clampedBrightness, dimsLowBrightness: dimsLowBrightness)
         let nits = fraction * displayMaxNits
         return min(100.0, max(0.0, nits / referenceMaxNits * 100.0))
     }
@@ -121,7 +131,8 @@ enum CombinedBrightnessMath {
         builtinMaxNits: Double,
         externalMaxNits: Double,
         builtinAdjustment: Double,
-        softwareRoute: Bool = false
+        softwareRoute: Bool = false,
+        dimsLowBrightness: Bool = true
     ) -> Double {
         guard builtinLinear.isFinite, builtinMaxNits.isFinite, builtinMaxNits > 0,
               externalMaxNits.isFinite, externalMaxNits > 0 else { return 0 }
@@ -132,21 +143,21 @@ enum CombinedBrightnessMath {
         let externalNits = builtinLinear * builtinMaxNits / safeAdjustment
         let fraction = externalNits / externalMaxNits
         guard !softwareRoute else { return sqrt(min(1.0, max(0.0, fraction))) * 100.0 }
-        return externalBrightness(forLuminanceFraction: fraction)
+        return externalBrightness(forLuminanceFraction: fraction, dimsLowBrightness: dimsLowBrightness)
     }
 
     /// Below 15% Crisp layers gamma dimming on DDC backlight dimming. The factors multiply, so
-    /// this inverse square root is needed for the requested nits.
-    private static func externalBrightness(forLuminanceFraction fraction: Double) -> Double {
+    /// this inverse square root is needed for the requested nits. Without that dim the DDC percent is the fraction.
+    private static func externalBrightness(forLuminanceFraction fraction: Double, dimsLowBrightness: Bool) -> Double {
         let clamped = min(1.0, max(0.0, fraction))
         let thresholdFraction = externalGammaBlendThreshold / 100.0
-        guard clamped < thresholdFraction else { return clamped * 100.0 }
+        guard dimsLowBrightness, clamped < thresholdFraction else { return clamped * 100.0 }
         return sqrt(clamped * 100.0 * externalGammaBlendThreshold)
     }
 
-    private static func externalLuminanceFraction(forBrightness brightness: Double) -> Double {
+    private static func externalLuminanceFraction(forBrightness brightness: Double, dimsLowBrightness: Bool) -> Double {
         let percent = min(100.0, max(0.0, brightness))
-        guard percent < externalGammaBlendThreshold else { return percent / 100.0 }
+        guard dimsLowBrightness, percent < externalGammaBlendThreshold else { return percent / 100.0 }
         return percent / 100.0 * percent / externalGammaBlendThreshold
     }
 }
@@ -160,6 +171,8 @@ extension CombinedBrightnessMath {
         let maxBrightness: Double
         let nominalMaxNits: Double?
         let usesGammaCurve: Bool
+        /// Gamma dimming layers on the backlight at the low end. Only matters on DDC.
+        var dimsLowBrightness = true
     }
 
     enum DisplayTarget: Equatable {
@@ -206,7 +219,8 @@ extension CombinedBrightnessMath {
                 brightness: state.brightness,
                 maxBrightness: state.maxBrightness,
                 displayMaxNits: state.nominalMaxNits,
-                referenceMaxNits: refNits
+                referenceMaxNits: refNits,
+                dimsLowBrightness: state.dimsLowBrightness
             )
         }
         return min(100.0, max(0.0, total / Double(refs.count)))
@@ -293,7 +307,8 @@ extension CombinedBrightnessMath {
             combined: combined,
             maxBrightness: state.maxBrightness,
             displayMaxNits: state.nominalMaxNits,
-            referenceMaxNits: referenceMaxNits
+            referenceMaxNits: referenceMaxNits,
+            dimsLowBrightness: state.dimsLowBrightness
         ))
     }
 }

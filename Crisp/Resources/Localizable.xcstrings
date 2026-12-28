@@ -365,6 +365,22 @@
         }
       }
     },
+    "Also darkens the picture near 0, past the monitor's own minimum." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "亮度接近 0 时同时调暗画面，比显示器自身的最低亮度更暗。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "亮度接近 0 時同時調暗畫面，比顯示器本身的最低亮度更暗。"
+          }
+        }
+      }
+    },
     "Another input disconnects this display. Reconnect it from the menu bar to switch back." : {
       "localizations" : {
         "zh-Hans" : {
@@ -697,6 +713,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "macOS 藏起來的顯示器控制，都裝進這一個選單列面板。"
+          }
+        }
+      }
+    },
+    "Extra Dimming at Low Brightness" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "低亮度时额外调暗"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "低亮度時額外調暗"
           }
         }
       }

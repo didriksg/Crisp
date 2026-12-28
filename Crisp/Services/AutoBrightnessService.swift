@@ -229,7 +229,8 @@ final class AutoBrightnessService: ObservableObject, @unchecked Sendable {
                     builtinMaxNits: builtinMaxNits,
                     externalMaxNits: externalMaxNits,
                     builtinAdjustment: SettingsService.shared.combinedBuiltinBrightnessFactor,
-                    softwareRoute: BrightnessService.shared.brightnessControlRow(for: display).shown == .software)
+                    softwareRoute: BrightnessService.shared.brightnessControlRow(for: display).shown == .software,
+                    dimsLowBrightness: BrightnessService.shared.dimsLowBrightness(uuid: display.displayUUID))
                 target = min(display.maxBrightness, max(0.0, matched * sensitivity))
             } else {
                 target = min(display.maxBrightness, max(0.0, builtin * sensitivity * 100.0))

@@ -29,6 +29,22 @@ struct BrightnessControlPicker: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                // Only on the backlight: the software route dims the whole range anyway.
+                if row.shown == .hardware {
+                    CenteredRow(title: "Extra Dimming at Low Brightness",
+                                detail: Text("Also darkens the picture near 0, past the monitor's own minimum.")) {
+                        Toggle("Extra Dimming at Low Brightness", isOn: Binding(
+                            get: { BrightnessService.shared.dimsLowBrightness(uuid: display.displayUUID) },
+                            set: { BrightnessService.shared.setDimsLowBrightness($0, for: display) }
+                        ))
+                        .labelsHidden()
+                        // Like CenteredToggle: without it a VoiceOver press does nothing.
+                        .accessibilityAction {
+                            let service = BrightnessService.shared
+                            service.setDimsLowBrightness(!service.dimsLowBrightness(uuid: display.displayUUID), for: display)
+                        }
+                    }
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: BrightnessService.routeChanged)) { _ in
