@@ -231,7 +231,7 @@ class DisplayManager: ObservableObject {
                     guard self.displays.contains(where: { $0 === display }) else { return }
                     await BrightnessService.shared.refreshBrightness(for: display)
                     BrightnessService.shared.retryDDCBrightnessIfNeeded(for: display)
-                    VolumeService.shared.refreshVolume(for: display, trigger: .lateArrival)
+                    VolumeService.shared.refreshVolume(for: display)
                 }
             }
             Task {

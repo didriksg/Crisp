@@ -1,7 +1,7 @@
 import Foundation
 
 /// HDMI-CEC over the DisplayPort AUX tunnel (#371). The tunnel registers read the same with a TV and with a
-/// plain HDMI monitor. Look for a sent flag or a fresh power status from the TV (#416).
+/// plain HDMI monitor, so macOS's own label says which display is a TV (VolumeService, docs/ddc-notes.md).
 struct CECVolume {
     struct Status: Equatable {
         let level: Int
@@ -43,12 +43,7 @@ struct CECVolume {
         try io.read(address, count: 1)[0]
     }
 
-    /// `unconfirmed`: the send bit cleared and no flag was seen. A plain monitor ends like that, and so can a
-    /// TV, because corercd shares the flag register and can clear it first.
-    enum Sent { case acknowledged, unconfirmed }
-
-    @discardableResult
-    private func send(_ payload: [UInt8]) throws -> Sent {
+    private func send(_ payload: [UInt8]) throws {
         let frame = [source << 4] + payload
         let deadline = ContinuousClock.now + .milliseconds(350)
         let releasing = payload == [0x45]
@@ -67,47 +62,15 @@ struct CECVolume {
         try io.write(0x3003, bytes: [descriptor | 0x80])
         let end = ContinuousClock.now + .milliseconds(600)
         repeat {
-            var flags = try byte(0x3004)
-            // The acknowledge can land between the two reads, so the flags are read once more.
-            let done = try flags & 0xf0 == 0 && byte(0x3003) == descriptor
-            if done { flags = try byte(0x3004) }
+            let flags = try byte(0x3004)
             guard flags & 0xe0 == 0 else { throw Failure.transmission }
-            if flags & 0x10 != 0 { return .acknowledged }
-            if done { return .unconfirmed }
+            // corercd shares the flag register and can clear the sent flag first, so the send bit clearing
+            // also counts as sent.
+            if flags & 0x10 != 0 { return }
+            if try byte(0x3003) == descriptor { return }
             Thread.sleep(forTimeInterval: 0.002)
         } while .now < end
         throw Failure.transmission
-    }
-
-    /// One Give Device Power Status to address 0. The receive buffer can survive a cable swap, so
-    /// only a change after the question can make up for a sent flag that macOS cleared first.
-    func isTV() throws -> Bool {
-        let before = try? receivedMessage().frame
-        if try send([0x8f]) == .acknowledged { return true }
-        guard var previous = before else { return false }
-
-        // A busy TV took about 1.5 s to reply on #416. This runs on the controller's AUX queue.
-        let end = ContinuousClock.now + .milliseconds(1600)
-        repeat {
-            try Task.checkCancellation()
-            let message = try receivedMessage()
-            if message.frame != previous, Self.isPowerReport(message.frame, info: message.info, source: source) { return true }
-            previous = message.frame
-            Thread.sleep(forTimeInterval: 0.02)
-        } while .now < end
-        return false
-    }
-
-    /// A one-byte poll can leave the previous opcode and operand in the buffer. Compare the
-    /// encoded length too, so a new three-byte report with the same power state still counts.
-    private func receivedMessage() throws -> (info: UInt8, frame: [UInt8]) {
-        let info = try byte(0x3002)
-        let frame = try info & 0x0f == 2 ? io.read(0x3010, count: 3) : []
-        return (info, frame)
-    }
-
-    static func isPowerReport(_ frame: [UInt8], info: UInt8, source: UInt8) -> Bool {
-        info & 0xaf == 0x82 && frame.count == 3 && frame[0] == source && frame[1] == 0x90 && frame[2] <= 3
     }
 
     func press(_ key: Key) throws {
@@ -151,23 +114,6 @@ struct CECVolume {
             Thread.sleep(forTimeInterval: 0.01)
         } while .now < end
         throw Failure.noReply
-    }
-}
-
-/// When Crisp may send the one frame that finds a TV. A person opening the panel, or a display that arrived
-/// away from a wake: nothing else. A TV in standby can wake badly after a stray frame, and a wake brings
-/// displays back as arrivals. A known TV is set up again with no frame.
-enum CECDetection: Equatable {
-    case restore, ask, nothing
-    enum Trigger: String { case lateArrival = "late arrival", panelOpen = "panel open", other }
-
-    static func step(_ trigger: Trigger, knownTV: Bool, nearWake: Bool) -> CECDetection {
-        if knownTV { return .restore }
-        switch trigger {
-        case .panelOpen: return .ask
-        case .lateArrival: return nearWake ? .nothing : .ask
-        case .other: return .nothing
-        }
     }
 }
 

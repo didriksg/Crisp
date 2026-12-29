@@ -23,23 +23,24 @@ final class CECVolumeSession {
         link = Link(controller: controller, queue: queue)
     }
 
-    /// With `ask`, look for a sent flag or a fresh power status. A known TV needs only the tunnel and address reads.
-    func start(ask: Bool, _ completion: @escaping (Result<Bool, CECVolume.Failure>) -> Void) {
+    /// Reads the tunnel and the Mac's CEC address. No frame goes out before a key press.
+    func start(_ completion: @escaping (CECVolume.Failure?) -> Void) {
         guard task == nil else { return }
         task = Task { [weak self, link] in
-            let result: Result<Bool, CECVolume.Failure>
+            let failure: CECVolume.Failure?
             do {
-                result = .success(try await link.ready(ask: ask))
-            } catch let failure as CECVolume.Failure {
-                result = .failure(failure)
+                try await link.ready()
+                failure = nil
+            } catch let error as CECVolume.Failure {
+                failure = error
             } catch is CancellationError {
                 return
             } catch {
-                result = .failure(.unavailable)
+                failure = .unavailable
             }
             guard let self, !Task.isCancelled else { return }
-            self.ready = result == .success(true)
-            completion(result)
+            self.ready = failure == nil
+            completion(failure)
         }
     }
 
@@ -93,9 +94,8 @@ final class CECVolumeSession {
             #endif
         }
 
-        func ready(ask: Bool) throws -> Bool {
-            let wire = try wire()
-            return try !ask || wire.isTV()
+        func ready() throws {
+            _ = try wire()
         }
 
         func read() throws -> CECVolume.Status {

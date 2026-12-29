@@ -104,80 +104,12 @@ final class CECVolumeTests: XCTestCase {
         XCTAssertTrue(Set(adapter.writes).isSubset(of: [0x3003, 0x3004, 0x3020]))
     }
 
-    func testSentFlagConfirmsTVWithoutReply() throws {
-        let adapter = Adapter()
-        adapter.connected = false
-        XCTAssertTrue(try CECVolume(adapter).isTV())
-        XCTAssertEqual(adapter.frames, [[0x40, 0x8f]])
-        // The acknowledge lands after the flag read and before the send bit read.
-        adapter.flags = [0, 0x10]
-        XCTAssertTrue(try CECVolume(adapter).isTV())
-        adapter.flags = [0, 0x40]
-        XCTAssertThrowsError(try CECVolume(adapter).isTV())
-        XCTAssertTrue(Set(adapter.writes).isSubset(of: [0x3003, 0x3004, 0x3020]))
-    }
-
-    func testFreshPowerReplyConfirmsTVWhenSentFlagWasMissed() throws {
-        let adapter = Adapter()
-        adapter.flags = [0]
-        adapter.received = [4, 0x46, 0x6d]
-        XCTAssertTrue(try CECVolume(adapter).isTV())
-        XCTAssertEqual(adapter.frames, [[0x40, 0x8f]])
-    }
-
-    func testPowerReportAfterPollWithIdenticalBufferBytes() throws {
-        let adapter = Adapter()
-        adapter.flags = [0]
-        adapter.receiveInfo = 0xd0
-        adapter.received = [4, 0x90, 0]
-        XCTAssertTrue(try CECVolume(adapter).isTV())
-    }
-
-    func testPowerReportMustBeCompleteAndAddressedToThisPlayer() {
-        func matches(_ frame: [UInt8], _ info: UInt8 = 0xd2) -> Bool {
-            CECVolume.isPowerReport(frame, info: info, source: 8)
-        }
-        XCTAssertTrue(matches([8, 0x90, 3]))
-        XCTAssertFalse(matches([4, 0x90, 0]))
-        XCTAssertFalse(matches([0x58, 0x90, 0]))
-        XCTAssertFalse(matches([8, 0x7a, 0]))
-        XCTAssertFalse(matches([8, 0x90, 4]))
-        XCTAssertFalse(matches([8, 0x90]))
-        XCTAssertFalse(matches([8, 0x90, 0], 0xd0))
-        XCTAssertFalse(matches([8, 0x90, 0], 0xf2))
-    }
-
-    func testUnchangedPowerReplyCannotIdentifyANewMonitor() throws {
-        let adapter = Adapter()
-        adapter.flags = [0]
-        adapter.connected = false
-        adapter.received = [4, 0x90, 0]
-        XCTAssertFalse(try CECVolume(adapter).isTV())
-        XCTAssertEqual(adapter.frames, [[0x40, 0x8f]])
-    }
-
     /// corercd can clear the sent flag before Crisp reads it, so a key press with no flag still counts.
     func testPressWithNoFlagStillCountsAsSent() throws {
         let adapter = Adapter()
         adapter.flags = [0]
         try CECVolume(adapter).press(.up)
         XCTAssertEqual(adapter.frames, [[0x40, 0x44, 0x41], [0x40, 0x45]])
-    }
-
-    /// Frames to find a TV go out only at a panel open and for a display that arrived away from a wake.
-    func testDetectionSendsAFrameOnlyAtPanelOpenAndLateArrival() {
-        typealias Step = CECDetection
-        for trigger in [Step.Trigger.lateArrival, .panelOpen, .other] {
-            for nearWake in [false, true] {
-                XCTAssertEqual(Step.step(trigger, knownTV: true, nearWake: nearWake), .restore)
-            }
-        }
-        XCTAssertEqual(Step.step(.panelOpen, knownTV: false, nearWake: false), .ask)
-        XCTAssertEqual(Step.step(.panelOpen, knownTV: false, nearWake: true), .ask)
-        XCTAssertEqual(Step.step(.lateArrival, knownTV: false, nearWake: false), .ask)
-        XCTAssertEqual(Step.step(.lateArrival, knownTV: false, nearWake: true), .nothing)
-        XCTAssertEqual(Step.step(.other, knownTV: false, nearWake: false), .nothing)
-        XCTAssertEqual(Step.step(.other, knownTV: false, nearWake: true), .nothing)
     }
 
     func testFailedPressStillReleasesWithoutRepeating() throws {
