@@ -69,4 +69,54 @@ final class BrightnessControlRouteTests: XCTestCase {
         XCTAssertEqual(row(ddcOff: true, ddcAvailable: true, ddcReachable: true),
                        .init(visible: false, shown: .software, hardwareSelectable: false, fallback: false))
     }
+
+    // MARK: - Wake / connect DDC recovery
+
+    private func shouldRetry(
+        brightness: Double = 70,
+        forcedSoftware: Bool = false,
+        hdr: Bool = false,
+        ddcAvailable: Bool? = false,
+        latchedWhileSettling: Bool = true,
+        softwareFactor: Double? = nil
+    ) -> Bool {
+        BrightnessControlRoute.shouldRetryDDC(
+            brightness: brightness,
+            gammaBlendThreshold: CombinedBrightnessMath.externalGammaBlendThreshold,
+            forcedSoftware: forcedSoftware,
+            hdr: hdr,
+            ddcAvailable: ddcAvailable,
+            latchedWhileSettling: latchedWhileSettling,
+            softwareFactor: softwareFactor
+        )
+    }
+
+    func testFallbackLatchRetriesDDC() {
+        XCTAssertTrue(shouldRetry(brightness: 70, ddcAvailable: false, softwareFactor: 0.7))
+        XCTAssertTrue(shouldRetry(brightness: 10, ddcAvailable: false, softwareFactor: 0.1))
+    }
+
+    /// A channel that died mid-session: a write to it can hang for seconds during a wake.
+    func testMidSessionFallbackDoesNotRetryDDC() {
+        XCTAssertFalse(shouldRetry(ddcAvailable: false, latchedWhileSettling: false, softwareFactor: 0.7))
+        XCTAssertFalse(shouldRetry(ddcAvailable: nil, latchedWhileSettling: false, softwareFactor: 0.7))
+    }
+
+    func testLeftoverSoftwareDimAboveBlendThresholdRetriesDDC() {
+        XCTAssertTrue(shouldRetry(brightness: 66, ddcAvailable: true, latchedWhileSettling: false, softwareFactor: 0.83))
+        XCTAssertTrue(shouldRetry(brightness: 66, ddcAvailable: nil, softwareFactor: 0.83),
+                      "the wake's refresh cleared the fallback, its dim is still there")
+    }
+
+    func testHealthyDDCAndLowBrightnessBlendDoNotRetry() {
+        XCTAssertFalse(shouldRetry(brightness: 66, ddcAvailable: true, softwareFactor: 1.0))
+        XCTAssertFalse(shouldRetry(brightness: 66, ddcAvailable: true, softwareFactor: nil))
+        XCTAssertFalse(shouldRetry(brightness: 10, ddcAvailable: true, softwareFactor: 0.66))
+    }
+
+    func testForcedSoftwareHDRAndBoostNeverRetryDDC() {
+        XCTAssertFalse(shouldRetry(brightness: 70, forcedSoftware: true, ddcAvailable: false, softwareFactor: 0.7))
+        XCTAssertFalse(shouldRetry(brightness: 70, hdr: true, ddcAvailable: false, softwareFactor: 0.7))
+        XCTAssertFalse(shouldRetry(brightness: 130, ddcAvailable: false, softwareFactor: 0.8))
+    }
 }

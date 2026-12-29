@@ -1,0 +1,65 @@
+name: Rerun unplaced jobs
+
+# GitHub cancels a job it cannot give a hosted runner within 15 minutes ("The
+# job was not acquired by Runner of type hosted even after multiple attempts");
+# no step has run then. This restarts such a CI run, once. It reads run
+# metadata only and never checks out code, so its write token is safe for runs
+# that come from forks. docs/best-practice/ci-xcode-version.md (Runner supply).
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restart the run if a job got no runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: |
+          unplaced=false
+          for job in $(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" \
+              --jq '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0) | .id'); do
+            if gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' \
+                | grep -q "was not acquired by Runner"; then
+              unplaced=true
+            fi
+          done
+          if [ "$unplaced" != true ]; then
+            echo "Every job got a runner; nothing to restart."
+            exit 0
+          fi
+          # Once per run: if an earlier attempt got no runner either, this attempt
+          # was the restart. The attempt number cannot say so, because a run from
+          # a fork waits for approval as attempt 1 and runs as attempt 2.
+          attempt=1
+          while [ "$attempt" -lt "$ATTEMPT" ]; do
+            if [ -n "$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$attempt/jobs" \
+                --jq '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0) | .id')" ]; then
+              echo "Attempt $attempt got no runner either; one restart is enough."
+              exit 0
+            fi
+            attempt=$((attempt + 1))
+          done
+          # CI cancels the run in progress when another starts for the same pull
+          # request, so a restart of this run must not land on a newer one.
+          newest=$(gh api -X GET "repos/$GH_REPO/actions/workflows/ci.yml/runs" \
+            -f event="$EVENT" -f branch="$BRANCH" -f per_page=20 \
+            --jq '[.workflow_runs[] | select(.head_repository.full_name == env.HEAD_REPO)][0].id')
+          if [ "$newest" != "$RUN" ]; then
+            echo "Run $newest is newer for this branch; leaving run $RUN alone."
+            exit 0
+          fi
+          gh run rerun "$RUN" --failed

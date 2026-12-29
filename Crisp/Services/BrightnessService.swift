@@ -447,6 +447,7 @@ final class BrightnessService: @unchecked Sendable {
     private var ddcPumpActive: Set<CGDirectDisplayID> = []
     /// Consecutive failed writes, so one dropped command cannot latch software gamma (see pumpDDCWrite).
     private var ddcFailStreak: [CGDirectDisplayID: Int] = [:]
+    private var ddcSettleLatch = DDCSettleLatch()
     private var ddcOperationGeneration = DDCOperationGeneration()
     private var lastDDCWriteInstant: [CGDirectDisplayID: DispatchTime] = [:]
     private let ddcPumpLock = NSLock()
@@ -482,7 +483,9 @@ final class BrightnessService: @unchecked Sendable {
         }
     }
 
-    private func writeDDCBrightnessCoalesced(percent: Double, for displayID: CGDirectDisplayID) {
+    private func writeDDCBrightnessCoalesced(
+        percent: Double, for displayID: CGDirectDisplayID, preview: Bool = true
+    ) {
         // Single choke point for DDC brightness writes: HDR or a forced software route sends the full range to
         // gamma. DDC resumes when HDR goes off; the forced route stays until the row is set back to Hardware.
         let hdrDimmed = ddcAvailableLock.withLock { hdrDimmedDisplays.contains(displayID) }
@@ -499,7 +502,7 @@ final class BrightnessService: @unchecked Sendable {
 
         let ddcStatus = ddcAvailableLock.withLock { ddcAvailable[displayID] }
         queue.async { [weak self] in
-            guard let self else { return }
+            guard let self, preview else { return }
             let isLatest = self.ddcPumpLock.withLock {
                 self.ddcOperationGeneration.isLatestRequest(token, for: displayID)
             }
@@ -637,12 +640,14 @@ final class BrightnessService: @unchecked Sendable {
 
     /// Latches to software only after three consecutive failures (docs/ddc-notes.md).
     private func ddcWriteFailed(_ target: PendingDDCTarget, for displayID: CGDirectDisplayID) {
+        let timedOut = DDCService.shared.isDeafToWrites(displayID)
         let outcome: (streak: Int, fallback: PendingDDCTarget?)? = ddcPumpLock.withLock {
             guard ddcOperationGeneration.isCurrentTopology(target.token, for: displayID) else {
                 return nil
             }
             let streak = (ddcFailStreak[displayID] ?? 0) + 1
             ddcFailStreak[displayID] = streak
+            ddcSettleLatch.writeFailed(displayID, latched: streak == 3, timedOut: timedOut)
             guard streak >= 3 else { return (streak, nil) }
             ddcAvailableLock.withLock { ddcAvailable[displayID] = false }
             let latest = pendingDDCTarget.removeValue(forKey: displayID) ?? target
@@ -658,7 +663,7 @@ final class BrightnessService: @unchecked Sendable {
         }
         if outcome.streak == 3 {
             Self.brightnessRouteChanged()
-            Self.log.notice("display \(displayID, privacy: .public): 3 consecutive DDC brightness writes failed, brightness now software gamma until reconnect")
+            Self.log.notice("display \(displayID, privacy: .public): 3 consecutive DDC brightness writes failed, brightness now software gamma")
         }
         queue.async {
             let isLatest = self.ddcPumpLock.withLock {
@@ -777,6 +782,7 @@ final class BrightnessService: @unchecked Sendable {
                 pendingDDCTarget.removeValue(forKey: displayID)
                 ddcPumpActive.remove(displayID)
                 ddcFailStreak.removeValue(forKey: displayID)
+                ddcSettleLatch.connected(displayID)
                 lastDDCWriteInstant.removeValue(forKey: displayID)
             }
             ddcAvailableLock.withLock {
@@ -794,6 +800,7 @@ final class BrightnessService: @unchecked Sendable {
     @MainActor
     func invalidateDDCState(for displayID: CGDirectDisplayID) {
         invalidateDDCTopology(for: [displayID])
+        ddcPumpLock.withLock { ddcSettleLatch.removed(displayID) }
         ddcAvailableLock.withLock {
             // Display IDs are reused: HDR routing would stick to whichever display inherits the ID.
             _ = hdrDimmedDisplays.remove(displayID)
@@ -805,20 +812,6 @@ final class BrightnessService: @unchecked Sendable {
         softwareBrightnessLock.withLock {
             _ = softwareBrightnessFactors.removeValue(forKey: displayID)
         }
-    }
-
-    /// Re-applies software brightness after wake or hot-plug; no-op without a saved factor < 1.0.
-    func reapplySoftwareBrightnessIfNeeded(for display: DisplayInfo) {
-        // Skip Apple externals (#169): a saved gamma dim from an old fallback would stack on the real backlight.
-        guard !display.hasNativeBrightness else { return }
-        let displayID = display.displayID
-        let inMemory = softwareBrightnessLock.withLock { softwareBrightnessFactors[displayID] }
-        let factor = inMemory ?? loadSoftwareBrightness(for: displayID)
-        guard let f = factor, f < 1.0 else { return }
-        if inMemory == nil {
-            softwareBrightnessLock.withLock { softwareBrightnessFactors[displayID] = f }
-        }
-        setSoftwareBrightness(f * 100.0, for: displayID)
     }
 
     // MARK: - Internal Display (IODisplayGetFloatParameter)
@@ -1126,6 +1119,57 @@ extension BrightnessService {
         var green = values
         var blue = values
         CGSetDisplayTransferByTable(displayID, UInt32(size), &red, &green, &blue)
+    }
+}
+
+// MARK: - Recovery after a wake or connection
+
+extension BrightnessService {
+    @MainActor
+    func noteWake(for displayIDs: [CGDirectDisplayID]) {
+        ddcPumpLock.withLock { displayIDs.forEach { ddcSettleLatch.woke($0) } }
+    }
+
+    /// Re-applies software brightness after wake or hot-plug; no-op without a saved factor < 1.0, or when the
+    /// display is confirmed on DDC above the blend region, where a dim left from a fallback would stack on it.
+    @MainActor
+    func reapplySoftwareBrightnessIfNeeded(for display: DisplayInfo) {
+        // Skip Apple externals (#169): a saved gamma dim from an old fallback would stack on the real backlight.
+        guard !display.hasNativeBrightness else { return }
+        let displayID = display.displayID
+        let inMemory = softwareBrightnessLock.withLock { softwareBrightnessFactors[displayID] }
+        let factor = inMemory ?? loadSoftwareBrightness(for: displayID)
+        guard let f = factor, f < 1.0 else { return }
+        let onDDC = ddcAvailableLock.withLock {
+            ddcAvailable[displayID] == true && !hdrDimmedDisplays.contains(displayID)
+        } && !isSoftwareForced(displayID: displayID)
+        guard !onDDC || display.brightness < gammaBlendThreshold else { return }
+        if inMemory == nil {
+            softwareBrightnessLock.withLock { softwareBrightnessFactors[displayID] = f }
+        }
+        setSoftwareBrightness(f * 100.0, for: displayID)
+    }
+
+    /// One more DDC write from the wake and connect passes, when BrightnessControlRoute.shouldRetryDDC says
+    /// so. No preview: the software dimming stays until the monitor takes the write.
+    @MainActor
+    func retryDDCBrightnessIfNeeded(for display: DisplayInfo) {
+        let id = display.displayID
+        guard !display.hasNativeBrightness,
+              !VirtualDisplayService.shared.isVirtualDisplay(id),
+              DisplayManagerAccessor.shared.displays.contains(where: { $0 === display }) else { return }
+        let state = ddcAvailableLock.withLock { (hdr: hdrDimmedDisplays.contains(id), available: ddcAvailable[id]) }
+        guard BrightnessControlRoute.shouldRetryDDC(
+            brightness: display.brightness,
+            gammaBlendThreshold: gammaBlendThreshold,
+            forcedSoftware: isSoftwareForced(displayID: id),
+            hdr: state.hdr,
+            ddcAvailable: state.available,
+            latchedWhileSettling: ddcPumpLock.withLock { ddcSettleLatch.mayRetry(id) },
+            softwareFactor: currentSoftwareBrightness(for: id) ?? loadSoftwareBrightness(for: id)
+        ) else { return }
+        Self.log.notice("display \(id, privacy: .public): retrying DDC brightness after wake or connection")
+        writeDDCBrightnessCoalesced(percent: display.brightness, for: id, preview: false)
     }
 }
 

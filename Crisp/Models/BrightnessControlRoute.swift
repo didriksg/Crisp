@@ -34,4 +34,22 @@ enum BrightnessControlRoute: Equatable {
             lostHardware: fallback && ddcAnswered
         )
     }
+
+    /// Whether a wake or connection pass writes the level over DDC again: after a fallback that the wake or
+    /// connection caused (`latchedWhileSettling`, DDCSettleLatch), or to clear software dimming left over on a
+    /// display confirmed on DDC. `forcedSoftware`: the saved choice, or DDC turned off (#346).
+    static func shouldRetryDDC(
+        brightness: Double,
+        gammaBlendThreshold: Double,
+        forcedSoftware: Bool,
+        hdr: Bool,
+        ddcAvailable: Bool?,
+        latchedWhileSettling: Bool,
+        softwareFactor: Double?
+    ) -> Bool {
+        guard brightness <= 100, !hdr, !forcedSoftware else { return false }
+        let leftoverDim = brightness >= gammaBlendThreshold && (softwareFactor ?? 1) < 1
+        if ddcAvailable == true { return leftoverDim }
+        return latchedWhileSettling && (ddcAvailable == false || leftoverDim)
+    }
 }
