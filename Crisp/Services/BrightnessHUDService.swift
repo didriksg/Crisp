@@ -50,10 +50,10 @@ final class BrightnessHUDService: @unchecked Sendable {
 
     /// Shows a banner with words instead of a level (the HiDPI shortcut, #369).
     /// macOS 26 and later only: the OSDUIHelper bezel on 14 and 15 has no text.
-    func show(title: String, detail: String, on screen: NSScreen) {
+    func show(title: String, detail: String, symbol: String = "display", on screen: NSScreen) {
         guard !suppressed else { return }
         if #available(macOS 26.0, *) {
-            OSDBannerService.shared.show(title: title, detail: detail, on: screen)
+            OSDBannerService.shared.show(title: title, detail: detail, symbol: symbol, on: screen)
         }
     }
 

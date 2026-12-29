@@ -127,13 +127,43 @@ struct DisplayHeaderBlock: View {
             BrightnessSliderView(display: display, compact: true)
                 .padding(.bottom, 4)
 
-            // Speaker volume: only when DDC volume answered (#23) and the setting is on.
-            if settings.showVolumeSliders && display.volumeSupported {
-                VolumeSliderView(display: display)
-                    .padding(.bottom, 4)
+            if settings.showVolumeSliders {
+                if display.volumeBackend == .cec {
+                    TVVolumeButtons(display: display)
+                } else if display.hasVolumeSlider {
+                    VolumeSliderView(display: display)
+                        .padding(.bottom, 4)
+                }
             }
         }
         .padding(.top, state.firstDisplayUUID == display.displayUUID ? 0 : 8)
+    }
+}
+
+/// A TV on HDMI-CEC takes remote keys only: one step down, mute, one step up. No level: the TV may relay
+/// volume to a receiver with its own range, and it reports the level late (#371).
+private struct TVVolumeButtons: View {
+    @ObservedObject var display: DisplayInfo
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            EffectCircleButton(glyph: .symbol("speaker.fill"), label: "Volume Down", isOn: nil) {
+                VolumeService.shared.stepVolume(for: display, up: false)
+            }
+            .buttonRepeatBehavior(.enabled)
+            .frame(maxWidth: .infinity)
+            EffectCircleButton(glyph: .symbol("speaker.slash.fill"), label: "Mute", isOn: display.tvMuted, keepsStateLine: true) {
+                VolumeService.shared.toggleMute(for: display)
+            }
+            .frame(maxWidth: .infinity)
+            EffectCircleButton(glyph: .symbol("speaker.wave.3.fill"), label: "Volume Up", isOn: nil) {
+                VolumeService.shared.stepVolume(for: display, up: true)
+            }
+            .buttonRepeatBehavior(.enabled)
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 4)
     }
 }
 
