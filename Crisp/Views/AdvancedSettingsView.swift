@@ -593,7 +593,8 @@ private struct AdvancedDisplayPage: View {
                     // stop volume commands to a monitor whose DDC dies after repeated writes (#245). Shown
                     // whatever Show Volume Sliders says: the keys use DDC volume too.
                     CenteredToggle(title: "Volume Control", detail: Text(
-                        "Control volume over DDC or HDMI-CEC. Turn this off if the display stops responding."),
+                        // swiftlint:disable:next line_length - localized literal, splitting would change its catalog key
+                        "Speaker volume over DDC, or HDMI-CEC for a TV. Turn it off if the display stops answering, or on if a monitor doesn't report volume."),
                                    isOn: Binding(
                         get: { display.volumeSupported },
                         set: { VolumeService.shared.setEnabled($0, for: display) }
