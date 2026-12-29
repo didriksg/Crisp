@@ -150,6 +150,25 @@ then the lone HDMI/DisplayPort candidate.
 output and is settable on the MacBook speakers. A Volume Keys selection only takes the
 keys when it isn't, so outputs macOS controls itself keep them.
 
+## TV volume over HDMI-CEC (#371, #416)
+
+A TV with no DDC volume takes remote control key presses over HDMI-CEC. On Apple Silicon the CEC line is reached through the DisplayPort AUX tunnel: `IODPDeviceReadDPCD` and `IODPDeviceWriteDPCD` on the display's `DCPDPDeviceProxy`, registers 0x3000 (capability), 0x3001 (control), 0x300e (logical address mask), 0x3002 and 0x3010 (receive info and buffer), 0x3003 and 0x3020 (transmit info and buffer), 0x3004 (flags: 0x10 sent, 0x20 line error, 0x40 address not acknowledged, 0x80 data not acknowledged). Never IOCEC: `corercd` holds it, and failed attempts cleared macOS's logical address, which broke TV wake until `corercd` restarted (#371).
+
+Measured by the PR's author with `scripts/cec-probe.swift` on a Mac18,5, macOS 27.3, one TV and one plain HDMI monitor on the same HDMI port (2026-12-24 and 2026-12-25):
+
+- The registers do not tell a TV from a monitor. Both showed 0x3000 = 07, 0x3001 = 01, mask `10 80` (macOS holds playback address 4), and the same `IOCECService` node on the display's controller. The TV in standby read the same as the TV on.
+- The receive buffer is no proof either: with the monitor connected it still held the TV's last frame from before the cable swap.
+- A frame to address 0 ended with the sent flag (0x3004 = 10) on the TV, after 111 and 132 ms, and with the send bit cleared and no flag at all on the monitor, after 70 and 71 ms. No error flag came, though the DisplayPort spec and Linux `drm_dp_cec.c` expect 0x40 for a frame nobody acknowledges. `corercd` shares the flag register and can clear a flag before Crisp reads it.
+- On the TV a Report Power Status frame was seen about 1.5 s after the Give Device Power Status question and a Report Audio Status frame 0.85 s after the Give Audio Status question, with the TV's own traffic in between. A reply to Crisp cannot be told from a reply to macOS, which uses the same address.
+- A question frame is not a reliable detector. On 2026-12-28 the sent flag was missing in two of three tries on the TV, while `corercd` logged the TV's reply about 100 ms later each time; a reply to Crisp cannot be told from a reply to macOS, and an unchanged reply in the buffer does not show at all.
+- macOS's own label does tell them apart (2026-12-28, same port): `MPDisplay.isTV` read true for the TV and false for the monitor. `hasTVModes` read false for both. The selector exists on macOS 14.8.7, 15.7.7, 26.6.2 and 27.3.
+
+So Crisp sends no question at all. A display gets the CEC keys when its 0x62 read failed, macOS calls it a TV (`VolumeService.macOSCallsTV`, read through the shared `MPDisplayMgr` on the main actor, about 50 µs) and the tunnel and a playback address read as up (`CECVolume.init`, two DPCD reads). The label is checked first, so a plain monitor gets no AUX read. Nothing is saved: the checks run again when a display arrives, 3 s later, at each wake pass and at a panel open, so a TV whose tunnel comes up late gets its buttons at the next of those. The first frame on the wire is a key press, and the level and mute state are asked for 300 ms after a run of presses (`CECVolumeSession`), never before. An earlier design sent a Give Device Power Status frame to find a TV and kept each yes per display; it needed a wait for the reply, a rule for wakes and a saved list, and a ten-minute hold after two misses locked a real TV out (#416).
+
+Run on a VM with fake registers and the label forced (2026-12-29): a display macOS does not call a TV got no register read and no frame at launch, 3 s later, two panel opens and a display sleep and wake; a TV got two register reads and no frame until a key press; a tunnel that was not ready gave no buttons, and they came at the next panel open once it was up.
+
+Limits. The label is measured on one TV and one monitor on one Mac. A monitor that macOS calls a TV, sits on HDMI and has no DDC volume that answers gets buttons that do nothing, and so does a TV with CEC turned off in its own menu; Volume Control off for that display hides them. Such a monitor loses a write-only volume slider that was forced on (#57), because the buttons replace it while the tunnel is up. A TV that macOS does not call a TV gets no buttons. Not measured: a TV behind a USB-C adapter (Linux says many report the tunnel with the CEC pin not wired), a DisplayPort monitor (expected to stop at the tunnel bits), what the label rests on (the EDID is the likely source), and whether an AUX read or a key press during a display enable or disable does any harm (they do not go through `DDCService.hold()`).
+
 ## Failure classes and defenses
 
 | Failure | Symptom | Defense |
