@@ -79,6 +79,7 @@ test: vendor
 lint:
 	@command -v swiftlint >/dev/null || { echo "SwiftLint not installed: brew install swiftlint"; exit 1; }
 	swiftlint lint --strict --quiet
+	@! git grep -n -I -E '^(<<<<<<<|>>>>>>>) ' -- . || { echo "conflict markers left in the files above"; exit 1; }
 
 # Same check as CI's "Check localization keys" step: every key the code uses
 # must exist in the String Catalog (missing keys silently fall back to English).

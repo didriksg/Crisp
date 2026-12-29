@@ -132,10 +132,12 @@ final class VolumeService: ObservableObject {
     private func detectTV(_ display: DisplayInfo) {
         let id = display.displayID
         let uuid = display.displayUUID
-        guard !sleeping, !rememberedCapable.contains(uuid), cec[id] == nil else { return }
+        guard !rememberedCapable.contains(uuid), cec[id] == nil else { return }
         #if arch(arm64)
-        // The label first: a plain monitor gets no AUX read at all.
-        if macOSCallsTV(id), let path = DDCService.shared.channelLocation(for: id),
+        // The label first: a plain monitor gets no AUX read at all. Asleep, a TV waits for the wake passes.
+        let isTV = macOSCallsTV(id)
+        if isTV, sleeping { return }
+        if isTV, let path = DDCService.shared.channelLocation(for: id),
            let controller = VolumeKeyRouting.displayController(inRegistryPath: path) {
             let session = CECVolumeSession(controller: controller)
             cec[id] = session
