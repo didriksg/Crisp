@@ -61,6 +61,7 @@ SOFTWARE.
 - [@devjj](https://github.com/devjj) ([#348](https://github.com/didriksg/Crisp/pull/348))
 - [@fryeggs](https://github.com/fryeggs) ([#374](https://github.com/didriksg/Crisp/pull/374))
 - [@lay-g](https://github.com/lay-g) ([#341](https://github.com/didriksg/Crisp/pull/341))
+- [@joeyave](https://github.com/joeyave) ([#456](https://github.com/didriksg/Crisp/pull/456))
 
 ## Translations
 
