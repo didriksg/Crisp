@@ -143,3 +143,95 @@ final class MacInputStoreTests: XCTestCase {
         XCTAssertEqual(store.inputs[displayB], 0x12)
     }
 }
+
+@MainActor
+final class InputReturnTests: XCTestCase {
+    func testChainedSwitchWaitsForDDCReadback() async {
+        var ids: [UInt32?] = [2, nil, 7]
+        var queried: [UInt32] = []
+        let port = await InputReturn.read(resolve: { ids.removeFirst() }, wait: {}) { id in
+            queried.append(id)
+            return id == 7 ? 17 : nil
+        }
+        XCTAssertEqual(port, 17)
+        XCTAssertEqual(queried, [2, 7])
+    }
+
+    func testReadFailureStopsWithoutGuessing() async {
+        var reads = 0
+        let port = await InputReturn.read(resolve: { 2 }, wait: {}) { _ in
+            reads += 1
+            return nil
+        }
+        XCTAssertNil(port)
+        XCTAssertEqual(reads, 3)
+    }
+
+    func testReturnWaitsThroughSecondHotPlug() async {
+        var ids: [UInt32?] = [2, 2, nil, nil, 7, 7, 7, 7, 7, 7]
+        let online = await InputReturn.settled(resolve: { ids.removeFirst() }, wait: {})
+        XCTAssertTrue(online)
+        XCTAssertTrue(ids.isEmpty)
+    }
+
+    func testReturnDoesNotSettleWhileOffline() async {
+        let online = await InputReturn.settled(resolve: { nil }, wait: {})
+        XCTAssertFalse(online)
+    }
+
+    func testLateEnumerationWritesOnceUsingNewID() async {
+        var polls = 0
+        var writes: [UInt32] = []
+        let result = await InputReturn.send(resolve: {
+            polls += 1
+            return polls == 39 ? 7 : nil
+        }, wait: {}) { id in
+            writes.append(id)
+            return true
+        }
+        XCTAssertEqual(result, .sent)
+        XCTAssertEqual(writes, [7])
+    }
+
+    func testMissingMonitorDoesNotReportSuccessOrWrite() async {
+        var writes = 0
+        let result = await InputReturn.send(resolve: { nil }, wait: {}) { _ in
+            writes += 1
+            return true
+        }
+        XCTAssertEqual(result, .offline)
+        XCTAssertEqual(writes, 0)
+    }
+
+    func testFailedWriteIsReportedImmediately() async {
+        let result = await InputReturn.send(resolve: { 2 }, wait: { throw CancellationError() }) { _ in false }
+        XCTAssertEqual(result, .writeFailed)
+    }
+
+    func testCancelledWaitDoesNotSwitchLater() async {
+        let result = await InputReturn.send(resolve: { nil }, wait: { throw CancellationError() }) { _ in true }
+        XCTAssertEqual(result, .cancelled)
+    }
+
+    func testFailedReadHidesCachedTargetUntilFreshRead() {
+        var store = MacInputStore()
+        store.recordRead(15, for: "A")
+        store.recordRead(17, for: "B")
+        store.recordRead(nil, for: "A")
+        XCTAssertNil(store.current["A"])
+        XCTAssertEqual(store.current["B"], 17)
+        XCTAssertTrue(store.hasState("A"))
+        XCTAssertTrue(store.shouldRead("A"))
+        store.recordRead(15, for: "A")
+        XCTAssertEqual(store.current["A"], 15)
+    }
+
+    func testManualPortSurvivesFailedRead() {
+        var store = MacInputStore()
+        store.recordRead(15, for: "A")
+        store.recordRead(nil, for: "A")
+        store.mark(17, for: "A")
+        store.recordRead(nil, for: "A")
+        XCTAssertEqual(store.current["A"], 17)
+    }
+}

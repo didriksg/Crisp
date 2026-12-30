@@ -53,6 +53,7 @@ final class PhysicalDisplayToggleService: ObservableObject {
         case wouldLeaveNoActiveDisplay
         case configurationFailed(CGError)
         case displayNotFound
+        case inputWriteFailed
         /// The 10s wrapper only stops waiting; it can't cancel CGCompleteDisplayConfiguration,
         /// so this is not proof the change didn't take.
         case timedOut
@@ -65,6 +66,8 @@ final class PhysicalDisplayToggleService: ObservableObject {
                 return String(localized: "Refusing to disconnect: it would leave no active display.")
             case .configurationFailed(let err):
                 return String(localized: "Display configuration failed (CGError \(String(err.rawValue))).")
+            case .inputWriteFailed:
+                return String(localized: "The monitor did not take the input change.")
             case .displayNotFound:
                 return String(localized: "Display not found.")
             case .timedOut:
@@ -393,9 +396,14 @@ final class PhysicalDisplayToggleService: ObservableObject {
         }
         let result = await setEnabled(true, displayID: targetID)
         if case .success = result {
-            // Not proof of recovery (see verifyBackOnline); record drops either way, since
+            // Not proof of recovery (see verifyBackOnline); ordinary records drop either way, since
             // keeping it would have reconcile switch the display back off the moment it appears.
             if !(await verifyBackOnline(uuid: uuid, timeout: 2.0)) {
+                if byUser, record.returnInput != nil {
+                    // Keep the return port available for retry while a late enable is pending.
+                    watchLateReconnect(uuid)
+                    return .failure(.timedOut)
+                }
                 Self.log.notice("reconnect of \(uuid, privacy: .public) reported success but the display is not back online after 2 s, record dropped")
             }
             disconnected.removeAll { $0.uuid == uuid }
@@ -1083,8 +1091,8 @@ extension PhysicalDisplayToggleService {
         }
     }
 
-    /// A timed-out reconnect: the record drops once the display is back online. The input is
-    /// not written back after a late landing.
+    /// A timed-out reconnect: the record drops once the display is back online. InputSwitchService
+    /// handles the input write separately for explicit input returns.
     private func watchLateReconnect(_ uuid: String) {
         awaitingLateCommit.insert(uuid)
         Task { [weak self] in

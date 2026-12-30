@@ -133,6 +133,11 @@ struct MacInputStore: Equatable, Sendable {
     var inputs: [String: UInt16] = [:]
     var marked: Set<String> = []
 
+    // Keep the saved port for discovery, but never present a failed automatic read as current.
+    private(set) var unreadable: Set<String> = []
+
+    var current: [String: UInt16] { inputs.filter { !unreadable.contains($0.key) } }
+
     func shouldRead(_ uuid: String) -> Bool { !marked.contains(uuid) }
 
     func canChooseAgain(_ uuid: String) -> Bool { inputs[uuid] != nil }
@@ -140,8 +145,14 @@ struct MacInputStore: Equatable, Sendable {
     func hasState(_ uuid: String) -> Bool { inputs[uuid] != nil || marked.contains(uuid) }
 
     @discardableResult
-    mutating func recordRead(_ value: UInt16, for uuid: String) -> Bool {
-        guard !marked.contains(uuid), inputs[uuid] != value else { return false }
+    mutating func recordRead(_ value: UInt16?, for uuid: String) -> Bool {
+        guard shouldRead(uuid) else { return false }
+        guard let value else {
+            unreadable.insert(uuid)
+            return false
+        }
+        unreadable.remove(uuid)
+        guard inputs[uuid] != value else { return false }
         inputs[uuid] = value
         return true
     }
@@ -150,14 +161,71 @@ struct MacInputStore: Equatable, Sendable {
     mutating func mark(_ value: UInt16, for uuid: String) -> Bool {
         guard inputs[uuid] != value || !marked.contains(uuid) else { return false }
         inputs[uuid] = value
+        unreadable.remove(uuid)
         marked.insert(uuid)
         return true
     }
 
     @discardableResult
     mutating func forget(_ uuid: String) -> Bool {
+        unreadable.remove(uuid)
         let removed = inputs.removeValue(forKey: uuid) != nil
         let inserted = marked.insert(uuid).inserted
         return removed || inserted
+    }
+}
+
+/// WindowServer can acknowledge an enable many seconds before the monitor reappears.
+@MainActor
+enum InputReturn {
+    enum Outcome: Equatable { case sent, offline, writeFailed, cancelled }
+
+    // A chained Set Display Input can arrive while the monitor is still re-linking.
+    // Resolve the UUID again on every attempt because the framebuffer can change.
+    // Space out three probes to stay below the six-failure DDC quarantine threshold.
+    static func read(
+        resolve: () -> UInt32?,
+        wait: () async throws -> Void = { try await Task.sleep(for: .seconds(2)) },
+        query: (UInt32) async -> UInt16?
+    ) async -> UInt16? {
+        for attempt in 0...2 {
+            guard !Task.isCancelled else { return nil }
+            if let id = resolve(), let value = await query(id) { return value }
+            guard attempt < 2 else { break }
+            do { try await wait() } catch { return nil }
+        }
+        return nil
+    }
+
+    // Switching back can cause a second hot plug. Let the link settle before Shortcuts
+    // resolves the display for the next action, even when the first poll still sees it.
+    static func settled(
+        resolve: () -> UInt32?,
+        wait: () async throws -> Void = { try await Task.sleep(for: .milliseconds(250)) }
+    ) async -> Bool {
+        var stable = 0
+        var previous: UInt32?
+        for _ in 0..<24 {
+            do { try await wait() } catch { return false }
+            let id = resolve()
+            stable = id == nil ? 0 : (id == previous ? stable + 1 : 1)
+            previous = id
+            if stable == 6 { return true }
+        }
+        return false
+    }
+
+    static func send(
+        resolve: () -> UInt32?,
+        wait: () async throws -> Void = { try await Task.sleep(for: .milliseconds(250)) },
+        write: (UInt32) async -> Bool
+    ) async -> Outcome {
+        for attempt in 0...60 {
+            guard !Task.isCancelled else { return .cancelled }
+            if let id = resolve() { return await write(id) ? .sent : .writeFailed }
+            guard attempt < 60 else { break }
+            do { try await wait() } catch { return .cancelled }
+        }
+        return .offline
     }
 }
