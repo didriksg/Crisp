@@ -133,11 +133,6 @@ struct MacInputStore: Equatable, Sendable {
     var inputs: [String: UInt16] = [:]
     var marked: Set<String> = []
 
-    // Keep the saved port for discovery, but never present a failed automatic read as current.
-    private(set) var unreadable: Set<String> = []
-
-    var current: [String: UInt16] { inputs.filter { !unreadable.contains($0.key) } }
-
     func shouldRead(_ uuid: String) -> Bool { !marked.contains(uuid) }
 
     func canChooseAgain(_ uuid: String) -> Bool { inputs[uuid] != nil }
@@ -145,14 +140,8 @@ struct MacInputStore: Equatable, Sendable {
     func hasState(_ uuid: String) -> Bool { inputs[uuid] != nil || marked.contains(uuid) }
 
     @discardableResult
-    mutating func recordRead(_ value: UInt16?, for uuid: String) -> Bool {
-        guard shouldRead(uuid) else { return false }
-        guard let value else {
-            unreadable.insert(uuid)
-            return false
-        }
-        unreadable.remove(uuid)
-        guard inputs[uuid] != value else { return false }
+    mutating func recordRead(_ value: UInt16, for uuid: String) -> Bool {
+        guard !marked.contains(uuid), inputs[uuid] != value else { return false }
         inputs[uuid] = value
         return true
     }
@@ -161,14 +150,12 @@ struct MacInputStore: Equatable, Sendable {
     mutating func mark(_ value: UInt16, for uuid: String) -> Bool {
         guard inputs[uuid] != value || !marked.contains(uuid) else { return false }
         inputs[uuid] = value
-        unreadable.remove(uuid)
         marked.insert(uuid)
         return true
     }
 
     @discardableResult
     mutating func forget(_ uuid: String) -> Bool {
-        unreadable.remove(uuid)
         let removed = inputs.removeValue(forKey: uuid) != nil
         let inserted = marked.insert(uuid).inserted
         return removed || inserted
@@ -215,14 +202,16 @@ enum InputReturn {
         return false
     }
 
+    /// The display can be listed before its DDC channel is back, so the one write waits for both.
     static func send(
         resolve: () -> UInt32?,
+        hasChannel: (UInt32) async -> Bool,
         wait: () async throws -> Void = { try await Task.sleep(for: .milliseconds(250)) },
         write: (UInt32) async -> Bool
     ) async -> Outcome {
         for attempt in 0...60 {
             guard !Task.isCancelled else { return .cancelled }
-            if let id = resolve() { return await write(id) ? .sent : .writeFailed }
+            if let id = resolve(), await hasChannel(id) { return await write(id) ? .sent : .writeFailed }
             guard attempt < 60 else { break }
             do { try await wait() } catch { return .cancelled }
         }

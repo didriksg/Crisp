@@ -185,7 +185,7 @@ final class InputReturnTests: XCTestCase {
         let result = await InputReturn.send(resolve: {
             polls += 1
             return polls == 39 ? 7 : nil
-        }, wait: {}) { id in
+        }, hasChannel: { _ in true }, wait: {}) { id in
             writes.append(id)
             return true
         }
@@ -195,7 +195,7 @@ final class InputReturnTests: XCTestCase {
 
     func testMissingMonitorDoesNotReportSuccessOrWrite() async {
         var writes = 0
-        let result = await InputReturn.send(resolve: { nil }, wait: {}) { _ in
+        let result = await InputReturn.send(resolve: { nil }, hasChannel: { _ in true }, wait: {}) { _ in
             writes += 1
             return true
         }
@@ -204,34 +204,26 @@ final class InputReturnTests: XCTestCase {
     }
 
     func testFailedWriteIsReportedImmediately() async {
-        let result = await InputReturn.send(resolve: { 2 }, wait: { throw CancellationError() }) { _ in false }
+        let result = await InputReturn.send(resolve: { 2 }, hasChannel: { _ in true }, wait: { throw CancellationError() }) { _ in false }
         XCTAssertEqual(result, .writeFailed)
     }
 
     func testCancelledWaitDoesNotSwitchLater() async {
-        let result = await InputReturn.send(resolve: { nil }, wait: { throw CancellationError() }) { _ in true }
+        let result = await InputReturn.send(resolve: { nil }, hasChannel: { _ in true }, wait: { throw CancellationError() }) { _ in true }
         XCTAssertEqual(result, .cancelled)
     }
 
-    func testFailedReadHidesCachedTargetUntilFreshRead() {
-        var store = MacInputStore()
-        store.recordRead(15, for: "A")
-        store.recordRead(17, for: "B")
-        store.recordRead(nil, for: "A")
-        XCTAssertNil(store.current["A"])
-        XCTAssertEqual(store.current["B"], 17)
-        XCTAssertTrue(store.hasState("A"))
-        XCTAssertTrue(store.shouldRead("A"))
-        store.recordRead(15, for: "A")
-        XCTAssertEqual(store.current["A"], 15)
-    }
-
-    func testManualPortSurvivesFailedRead() {
-        var store = MacInputStore()
-        store.recordRead(15, for: "A")
-        store.recordRead(nil, for: "A")
-        store.mark(17, for: "A")
-        store.recordRead(nil, for: "A")
-        XCTAssertEqual(store.current["A"], 17)
+    func testWaitsForTheChannelBeforeTheOneWrite() async {
+        var asked = 0
+        var writes = 0
+        let result = await InputReturn.send(
+            resolve: { 2 }, hasChannel: { _ in asked += 1; return asked == 3 }, wait: {}
+        ) { _ in
+            writes += 1
+            return true
+        }
+        XCTAssertEqual(result, .sent)
+        XCTAssertEqual(asked, 3)
+        XCTAssertEqual(writes, 1)
     }
 }

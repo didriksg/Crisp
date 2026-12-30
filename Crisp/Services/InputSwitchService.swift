@@ -23,7 +23,7 @@ final class InputSwitchService: ObservableObject {
         unanswered.removeValue(forKey: displayID)
     }
     @Published private var store: MacInputStore
-    var macInput: [String: UInt16] { store.current }
+    var macInput: [String: UInt16] { store.inputs }
     var markedByUser: Set<String> { store.marked }
 
     private let listedKey = "crisp.InputSourcesListed"
@@ -75,9 +75,9 @@ final class InputSwitchService: ObservableObject {
         if let task = refreshTasks[uuid] { return await task.value }
         let task = Task {
             defer { refreshTasks[uuid] = nil }
-            let current = await DDCService.shared.readInput(displayID: displayID)
-            guard !switching.contains(uuid) else { return }
-            if store.recordRead(current, for: uuid) { saveMacInput() }
+            if let current = await DDCService.shared.readInput(displayID: displayID), !switching.contains(uuid) {
+                if store.recordRead(current, for: uuid) { saveMacInput() }
+            }
         }
         refreshTasks[uuid] = task
         await task.value
@@ -139,14 +139,19 @@ final class InputSwitchService: ObservableObject {
         let uuid = display.displayUUID
         guard switching.insert(uuid).inserted else { return .failure(.writeFailed) }
         defer { switching.remove(uuid) }
+        var confirmed = true
         if store.shouldRead(uuid) {
-            let current = await InputReturn.read(resolve: { Self.onlineDisplayID(uuid: uuid) }) { id in
+            if let current = await InputReturn.read(resolve: { Self.onlineDisplayID(uuid: uuid) }, query: { id in
                 await DDCService.shared.readInput(displayID: id)
+            }) {
+                if store.recordRead(current, for: uuid) { saveMacInput() }
+            } else {
+                confirmed = false
             }
-            if store.recordRead(current, for: uuid) { saveMacInput() }
         }
-        guard let returnInput = macInput[uuid] else { return .failure(.macInputUnknown) }
-        guard value != returnInput else { return .success(false) }
+        guard let returnInput = store.inputs[uuid] else { return .failure(.macInputUnknown) }
+        // An old saved input that no read confirms is no reason to report the switch as done.
+        guard value != returnInput else { return confirmed ? .success(false) : .failure(.macInputUnknown) }
         guard !Task.isCancelled, let displayID = Self.onlineDisplayID(uuid: uuid),
               await DDCService.shared.writeInput(displayID: displayID, value: value) else {
             return .failure(.writeFailed)
@@ -177,9 +182,11 @@ final class InputSwitchService: ObservableObject {
         case .success, .failure(.timedOut): break // A timed-out transaction can still land.
         case .failure: return result
         }
-        let outcome = await InputReturn.send(resolve: { Self.onlineDisplayID(uuid: uuid) }) { id in
-            await DDCService.shared.writeInputAfterReconnect(displayID: id, value: returnInput)
-        }
+        let outcome = await InputReturn.send(
+            resolve: { Self.onlineDisplayID(uuid: uuid) },
+            hasChannel: { await DDCService.shared.hasChannelAfterReconnect(displayID: $0) },
+            write: { await DDCService.shared.writeInput(displayID: $0, value: returnInput) }
+        )
         Self.log.notice("input return \(returnInput, privacy: .public): \(String(describing: outcome), privacy: .public)")
         switch outcome {
         case .sent:
