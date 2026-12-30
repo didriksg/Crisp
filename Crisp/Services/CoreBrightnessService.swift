@@ -129,13 +129,21 @@ final class CoreBrightnessService: ObservableObject {
         guard let c = blueLightClient else { return }
         Self.setBoolCall(c, "setEnabled:", on)
         nightShiftEnabled = on
-        PresetService.shared.noteNightShiftChange()
+        PresetService.shared.noteEffectChange(.nightShift)
+    }
+
+    /// The True Tone setting read live (about 0.1 ms), nil on a Mac without it. A reference mode makes True
+    /// Tone unavailable but keeps the setting, which can still be read and set (docs/brightness-notes.md).
+    var trueToneSetting: Bool? {
+        guard let c = trueToneClient, Self.boolCall(c, "supported") else { return nil }
+        return Self.boolCall(c, "enabled")
     }
 
     func setTrueTone(_ on: Bool) {
         guard let c = trueToneClient else { return }
         Self.setBoolCall(c, "setEnabled:", on)
         trueToneEnabled = on
+        PresetService.shared.noteEffectChange(.trueTone)
     }
 
     /// Toggles True Tone off and on to clear a stale tint an external keeps after a full wake (#131;

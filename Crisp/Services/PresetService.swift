@@ -28,10 +28,10 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         noteManualChange()
     }
 
-    /// Night Shift switched in Crisp outside a preset: only a preset that controls it stops
+    /// Night Shift or True Tone switched in Crisp outside a preset: only a preset that controls it stops
     /// being the active one, so the switch does not uncheck presets it never touched.
-    func noteNightShiftChange() {
-        guard let id = activePresetID, presets.first(where: { $0.id == id })?.nightShift != nil else { return }
+    func noteEffectChange(_ capture: PresetCapture) {
+        guard let id = activePresetID, presets.first(where: { $0.id == id })?.includes(capture) == true else { return }
         noteManualChange()
     }
 
@@ -94,10 +94,12 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             includeHDR: existing.includesHDR,
             includeConnection: existing.includesConnection,
             includeColor: existing.includesColor,
-            includeNightShift: existing.includes(.nightShift)
+            includeNightShift: existing.includes(.nightShift),
+            includeTrueTone: existing.includes(.trueTone)
         )
         presets[index].displays = DisplayPreset.updatedEntries(old: existing.displays, captured: captured.displays)
         presets[index].nightShift = captured.nightShift
+        presets[index].trueTone = captured.trueTone ?? existing.trueTone
         savePresets()
         activePresetID = id
     }
@@ -121,8 +123,13 @@ final class PresetService: ObservableObject, @unchecked Sendable {
     /// an offline display.
     func setCapture(id: UUID, _ capture: PresetCapture, included: Bool) {
         guard let index = presets.firstIndex(where: { $0.id == id }) else { return }
-        if capture == .nightShift {
-            presets[index].nightShift = included ? CoreBrightnessService.shared.nightShiftEnabled : nil
+        if capture == .nightShift || capture == .trueTone {
+            let effects = CoreBrightnessService.shared
+            if capture == .nightShift {
+                presets[index].nightShift = included ? effects.nightShiftEnabled : nil
+            } else {
+                presets[index].trueTone = included ? effects.trueToneSetting : nil
+            }
             savePresets()
             if activePresetID == id { activePresetID = nil }
             return
@@ -180,7 +187,7 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             e.connected = true
         case .color:
             e.color = color(of: live)
-        case .nightShift:
+        case .nightShift, .trueTone:
             break  // setCapture stores it on the preset
         }
     }
@@ -267,6 +274,7 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         await applyVirtualRefreshRates(of: preset, displays: displays)
         await applyMirroring(of: preset, displays: displays)
         applyNightShift(preset.nightShift)
+        applyTrueTone(preset.trueTone)
         // A display that is not connected is skipped and is no failure; a size a display did not take is.
         if refused.isEmpty {
             activePresetID = preset.id
@@ -403,6 +411,14 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// Compared with a live read: macOS does not tell Crisp when True Tone changes elsewhere.
+    private func applyTrueTone(_ trueTone: Bool?) {
+        let effects = CoreBrightnessService.shared
+        if let trueTone, let current = effects.trueToneSetting, current != trueTone {
+            effects.setTrueTone(trueTone)
+        }
+    }
+
     private func applyVirtualRefreshRates(of preset: DisplayPreset, displays: [DisplayInfo]) async {
         for display in displays where display.isOnline {
             guard VirtualDisplayService.shared.isVirtualDisplay(display.displayID),
@@ -465,7 +481,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
                              includeHDR: Bool = false,
                              includeConnection: Bool = false,
                              includeColor: Bool = false,
-                             includeNightShift: Bool = false) -> DisplayPreset {
+                             includeNightShift: Bool = false,
+                             includeTrueTone: Bool = false) -> DisplayPreset {
         let displays = DisplayManagerAccessor.shared.displays
         var entries: [DisplayPresetEntry] = displays.compactMap { display in
             guard display.isOnline else { return nil }
@@ -489,6 +506,7 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         if includeConnection { entries += offEntries(excluding: entries) }
         var preset = DisplayPreset(name: name, icon: icon, displays: entries)
         if includeNightShift { preset.nightShift = CoreBrightnessService.shared.nightShiftEnabled }
+        if includeTrueTone { preset.trueTone = CoreBrightnessService.shared.trueToneSetting }
         return preset
     }
 

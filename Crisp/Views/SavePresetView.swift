@@ -74,6 +74,7 @@ struct SavePresetForm: View {
     @State private var includeConnection: Bool = false
     @State private var includeColor: Bool = false
     @State private var includeNightShift: Bool = false
+    @State private var includeTrueTone: Bool = false
     /// Edit mode only: when on, Save re-captures current values.
     @State private var recaptureValues: Bool = false
     /// Global shortcut (#61), held until Save like name and icon; also works in the New Preset form.
@@ -101,6 +102,7 @@ struct SavePresetForm: View {
         _includeHDR = State(initialValue: editing?.includesHDR ?? false)
         _includeColor = State(initialValue: editing?.includesColor ?? false)
         _includeNightShift = State(initialValue: editing?.includes(.nightShift) ?? false)
+        _includeTrueTone = State(initialValue: editing?.includes(.trueTone) ?? false)
         _includeConnection = State(initialValue: editing?.includesConnection
                                    ?? (!PhysicalDisplayToggleService.shared.disconnected.isEmpty
                                        || VirtualDisplayService.shared.configs.contains {
@@ -111,7 +113,7 @@ struct SavePresetForm: View {
 
     private var nothingSelected: Bool {
         !includeResolution && !includeBrightness && !includeArrangement && !includeImageAdjustment
-            && !includeHDR && !includeConnection && !includeColor && !includeNightShift
+            && !includeHDR && !includeConnection && !includeColor && !includeNightShift && !includeTrueTone
     }
 
     /// Stored resolution shown inline for a single display only; with several, specifics live in the
@@ -279,6 +281,11 @@ struct SavePresetForm: View {
                                      detail: editing?.nightShift.map { $0 ? String(localized: "On") : String(localized: "Off") },
                                      isOn: $includeNightShift)
                 }
+                if editing?.includes(.trueTone) == true || CoreBrightnessService.shared.trueToneSetting != nil {
+                    CaptureToggleRow(icon: "sun.haze.fill", color: .blue, label: "True Tone",
+                                     detail: editing?.trueTone.map { $0 ? String(localized: "On") : String(localized: "Off") },
+                                     isOn: $includeTrueTone)
+                }
             }
 
             ShortcutRecorderRow(label: "Shortcut", shortcut: $recordedShortcut)
@@ -360,7 +367,8 @@ struct SavePresetForm: View {
                                (.hdr, includeHDR),
                                (.connection, includeConnection),
                                (.color, includeColor),
-                               (.nightShift, includeNightShift)].filter(\.1).map(\.0))
+                               (.nightShift, includeNightShift),
+                               (.trueTone, includeTrueTone)].filter(\.1).map(\.0))
             )
             if recaptureValues {
                 PresetService.shared.updatePreset(id: editing.id)
@@ -376,7 +384,8 @@ struct SavePresetForm: View {
                 includeHDR: includeHDR,
                 includeConnection: includeConnection,
                 includeColor: includeColor,
-                includeNightShift: includeNightShift
+                includeNightShift: includeNightShift,
+                includeTrueTone: includeTrueTone
             )
             preset.colorName = selectedColor
             PresetService.shared.addPreset(preset)
