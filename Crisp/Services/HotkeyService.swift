@@ -13,6 +13,7 @@ final class HotkeyService {
 
     private enum Target {
         case preset(UUID)
+        case input(InputShortcut)
         case hidpiToggle
         case builtinDisplayToggle
         case brightness(up: Bool)
@@ -30,6 +31,7 @@ final class HotkeyService {
     private var suspensions = 0
 
     private var builtinToggleRunning = false
+    private var inputSwitchRunning = false
 
     /// Held-down repeat for brightness and volume shortcuts: Carbon hotkeys fire once per press, so the
     /// repeat is ours; kEventHotKeyReleased stops it.
@@ -56,6 +58,9 @@ final class HotkeyService {
         guard suspensions == 0 else {
             Self.log.info("synced: suspended (\(self.suspensions) recorder(s)), nothing registered")
             return
+        }
+        for binding in SettingsService.shared.inputBindings {
+            register(binding.shortcut, for: .input(binding.id))
         }
         for preset in PresetService.shared.presets {
             if let shortcut = preset.shortcut { register(shortcut, for: .preset(preset.id)) }
@@ -134,6 +139,17 @@ final class HotkeyService {
     private func fire(id: UInt32) {
         Self.log.info("hotkey press: id \(id), known=\(self.registrations[id] != nil)")
         switch registrations[id]?.target {
+        case .input(let action):
+            guard !inputSwitchRunning else { return }
+            inputSwitchRunning = true
+            Task { @MainActor in
+                defer { inputSwitchRunning = false }
+                let manager = PhysicalDisplayToggleService.shared.displayManager
+                if !(await InputSwitchService.shared.run(action, displays: manager?.displays ?? [])) {
+                    NSSound.beep()
+                }
+                manager?.refreshDisplays()
+            }
         case .preset(let presetID):
             guard let preset = PresetService.shared.presets.first(where: { $0.id == presetID }),
                   !PresetService.shared.isApplying

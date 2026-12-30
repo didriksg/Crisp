@@ -493,6 +493,22 @@
         }
       }
     },
+    "Choose this Mac’s input in the display menu to enable two-way shortcuts." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在显示器菜单中选定这台 Mac 的输入源，即可设置双向切换快捷键。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在顯示器選單中選取這台 Mac 的輸入來源，即可設定雙向切換快速鍵。"
+          }
+        }
+      }
+    },
     "Click the cup to turn Keep Awake on or off, right-click it for a time limit" : {
       "localizations" : {
         "zh-Hans" : {
@@ -781,6 +797,22 @@
         }
       }
     },
+    "Input Shortcuts" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入源快捷键"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入來源快速鍵"
+          }
+        }
+      }
+    },
     "Keep Awake until %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -921,6 +953,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示器控制"
+          }
+        }
+      }
+    },
+    "Press a ↔ shortcut again to switch back. The keyboard must stay connected to this Mac." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再次按下标有 ↔ 的快捷键即可切回。键盘需保持连接到这台 Mac。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再按一次標有 ↔ 的快速鍵即可切回。鍵盤須保持連接到這台 Mac。"
           }
         }
       }

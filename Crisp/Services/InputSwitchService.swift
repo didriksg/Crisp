@@ -110,6 +110,44 @@ final class InputSwitchService: ObservableObject {
         await refreshInput(display)
     }
 
+    // The last active display stays online when switched away. Keep its return port even
+    // if the monitor stops answering reads on the inactive cable.
+    private var away: [String: (mac: UInt16, other: UInt16)] = [:]
+
+    func run(_ action: InputShortcut, displays: [DisplayInfo]) async -> Bool {
+        let uuid = action.uuid
+        if let held = PhysicalDisplayToggleService.shared.disconnected.first(where: { $0.uuid == uuid }) {
+            guard let port = held.returnInput, action.canReconnect(to: port) else { return false }
+            if case .success = await reconnect(uuid: uuid) { return true }
+            return false
+        }
+        guard let display = displays.first(where: { $0.displayUUID == uuid }), isAvailable(for: display) else {
+            return false
+        }
+        let id = display.displayID
+        let previous = away[uuid]
+        let current = await DDCService.shared.readInput(displayID: id) ?? previous?.other
+        // A cable move can leave a saved pair pointing at the wrong return port.
+        if let port = action.returnInput, let current, current != port && current != action.input {
+            return false
+        }
+        let target = action.destination(current: current)
+        guard let mac = action.returnInput ?? previous?.mac ?? macInput[uuid] ?? current else { return false }
+        if target == mac {
+            if current != mac {
+                guard await DDCService.shared.writeInput(displayID: id, value: mac) else { return false }
+            }
+            away[uuid] = nil
+            return true
+        }
+        if current == target { return true }
+        if case .success(let disconnected) = await switchInput(display, to: target, knownMac: mac) {
+            away[uuid] = disconnected ? nil : (mac, target)
+            return true
+        }
+        return false
+    }
+
     // MARK: - User changes
 
     func mark(_ value: UInt16, for display: DisplayInfo) {
@@ -134,14 +172,14 @@ final class InputSwitchService: ObservableObject {
 
     /// Switches, then disconnects so macOS frees the space. Returns whether it disconnected: not on Intel, and
     /// not for the last display, where it still switches (decided 2026-10-05: the user goes to the other computer).
-    func switchInput(_ display: DisplayInfo, to value: UInt16) async -> Result<Bool, SwitchError> {
+    func switchInput(_ display: DisplayInfo, to value: UInt16, knownMac: UInt16? = nil) async -> Result<Bool, SwitchError> {
         let uuid = display.displayUUID
         let displayID = display.displayID
-        if store.shouldRead(uuid),
+        if knownMac == nil, store.shouldRead(uuid),
            let current = await DDCService.shared.readInput(displayID: displayID) {
             if store.recordRead(current, for: uuid) { saveMacInput() }
         }
-        guard let returnInput = store.inputs[uuid] else { return .failure(.macInputUnknown) }
+        guard let returnInput = knownMac ?? store.inputs[uuid] else { return .failure(.macInputUnknown) }
         guard value != returnInput else { return .success(false) }
         guard await DDCService.shared.writeInput(displayID: displayID, value: value) else {
             return .failure(.writeFailed)

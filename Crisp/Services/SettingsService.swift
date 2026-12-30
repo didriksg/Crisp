@@ -173,6 +173,17 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         shortcutSettings[action]
     }
 
+    var inputBindings: [InputBinding] { shortcutSettings.inputs }
+
+    func assignInputShortcut(_ shortcut: KeyboardShortcut?, to id: InputShortcut, name: String) {
+        let presets = PresetService.shared
+        if shortcutSettings.assign(shortcut, toInput: id, name: name, presets: &presets.presets) {
+            presets.savePresets()
+        } else {
+            HotkeyService.shared.syncRegistrations()
+        }
+    }
+
     func assignStaticShortcut(_ shortcut: KeyboardShortcut?, to action: ShortcutSettings.Action) {
         let presets = PresetService.shared
         if shortcutSettings.assign(shortcut, to: action, presets: &presets.presets) {

@@ -167,6 +167,7 @@ struct AdvancedGeneralTab: View {
 
 /// Curated global-shortcut actions (#61, #160, #23). Per-preset shortcuts live on the presets.
 struct AdvancedKeyboardTab: View {
+    @ObservedObject private var inputService = InputSwitchService.shared
     @ObservedObject private var settings = SettingsService.shared
     @ObservedObject private var displayToggle = PhysicalDisplayToggleService.shared
     @EnvironmentObject var displayManager: DisplayManager
@@ -271,6 +272,20 @@ struct AdvancedKeyboardTab: View {
                         + Text("Toggle Built-in Display turns the built-in display off or back on while another display is active."))
                     : caption(Text("Toggle HiDPI switches the display under the pointer between HiDPI and the same size without it."))
             }
+            ForEach(displayManager.displays.filter { inputService.isAvailable(for: $0) }) { display in
+                InputShortcutSection(display: display)
+            }
+            ForEach(settings.inputBindings.filter { binding in
+                !displayManager.displays.contains {
+                    $0.displayUUID == binding.id.uuid && inputService.isAvailable(for: $0)
+                }
+            }) { binding in
+                Section {
+                    InputRecorder(action: binding.id, name: binding.name)
+                } header: {
+                    Text(verbatim: binding.name)
+                }
+            }
             Section {
                 recorder("Brightness Up", .brightnessUp)
                 recorder("Brightness Down", .brightnessDown)
@@ -329,6 +344,64 @@ struct AdvancedKeyboardTab: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct InputShortcutSection: View {
+    @ObservedObject var display: DisplayInfo
+    @ObservedObject private var service = InputSwitchService.shared
+    @ObservedObject private var settings = SettingsService.shared
+
+    private var actions: [InputShortcut] {
+        let uuid = display.displayUUID
+        let mac = service.macInput[uuid]
+        var ports = service.options(for: display)
+        if let mac, !ports.contains(mac) { ports.append(mac) }
+        var rows = ports.map { InputShortcut(uuid: uuid, input: $0, returnInput: nil) }
+        if let mac {
+            rows += ports.filter { $0 != mac }.map { InputShortcut(uuid: uuid, input: $0, returnInput: mac) }
+        }
+        // Keep saved shortcuts editable even if the monitor reports different capabilities.
+        for binding in settings.inputBindings where binding.id.uuid == uuid && !rows.contains(binding.id) {
+            rows.append(binding.id)
+        }
+        return rows
+    }
+
+    var body: some View {
+        Section {
+            ForEach(actions, id: \.self) { action in
+                InputRecorder(action: action, name: display.name)
+            }
+        } header: {
+            Text("Input Shortcuts") + Text(verbatim: " · " + display.name)
+        } footer: {
+            if service.macInput[display.displayUUID] == nil {
+                Text("Choose this Mac’s input in the display menu to enable two-way shortcuts.")
+            } else {
+                Text("Press a ↔ shortcut again to switch back. The keyboard must stay connected to this Mac.")
+            }
+        }
+        .task(id: display.displayUUID) { await service.readListIfNeeded(display) }
+    }
+}
+
+private struct InputRecorder: View {
+    let action: InputShortcut
+    let name: String
+    @ObservedObject private var settings = SettingsService.shared
+
+    var body: some View {
+        let prefix = action.returnInput.map { inputLabel($0) + " ↔ " } ?? ""
+        ShortcutRecorderRow(
+            label: prefix + inputLabel(action.input),
+            shortcut: Binding(
+                get: { settings.inputBindings.first { $0.id == action }?.shortcut },
+                set: { settings.assignInputShortcut($0, to: action, name: name) }
+            ),
+            horizontalPadding: 0,
+            stopsOnPanelClose: false
+        )
     }
 }
 

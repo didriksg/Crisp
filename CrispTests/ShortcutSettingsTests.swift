@@ -78,4 +78,53 @@ final class ShortcutSettingsTests: XCTestCase {
 
         XCTAssertEqual(settings[.builtinDisplay], keys)
     }
+
+    func testInputBindingsPersistAndShareKeysWithStaticActionsAndPresets() throws {
+        let defaults = try isolatedDefaults()
+        var settings = ShortcutSettings(defaults: defaults)
+        let key = try shortcut()
+        let direct = InputShortcut(uuid: "A", input: 15, returnInput: nil)
+        let toggle = InputShortcut(uuid: "B", input: 15, returnInput: 17)
+        var presets = [DisplayPreset(name: "Work", icon: "display", displays: [])]
+        presets[0].shortcut = key
+        XCTAssertTrue(settings.assign(key, toInput: direct, name: "A", presets: &presets))
+        XCTAssertNil(presets[0].shortcut)
+        _ = settings.assign(key, toInput: toggle, name: "B", presets: &presets)
+        let saved = ShortcutSettings(defaults: defaults)
+        XCTAssertEqual(saved.inputs.map { $0.id }, [toggle])
+        XCTAssertEqual(saved.inputs.first?.shortcut, key)
+        _ = settings.assign(key, to: .mute, presets: &presets)
+        XCTAssertTrue(ShortcutSettings(defaults: defaults).inputs.isEmpty)
+        _ = settings.assign(key, toInput: direct, name: "A", presets: &presets)
+        XCTAssertNil(settings[.mute])
+        let presetID = presets[0].id
+        _ = settings.assign(key, toPresetID: presetID, presets: &presets)
+        XCTAssertTrue(ShortcutSettings(defaults: defaults).inputs.isEmpty)
+    }
+
+    func testDirectAndToggleOnSameDisplayCanBeRemovedIndependently() throws {
+        let defaults = try isolatedDefaults()
+        var settings = ShortcutSettings(defaults: defaults)
+        var presets: [DisplayPreset] = []
+        let direct = InputShortcut(uuid: "A", input: 15, returnInput: nil)
+        let toggle = InputShortcut(uuid: "A", input: 15, returnInput: 17)
+        _ = settings.assign(try shortcut(), toInput: direct, name: "A", presets: &presets)
+        _ = settings.assign(try shortcut(keyCode: 18), toInput: toggle, name: "A", presets: &presets)
+        XCTAssertEqual(settings.inputs.count, 2)
+        _ = settings.assign(nil, toInput: toggle, name: "A", presets: &presets)
+        XCTAssertEqual(ShortcutSettings(defaults: defaults).inputs.map { $0.id }, [direct])
+    }
+
+    func testInputDestinationsAndReconnect() {
+        let toggle = InputShortcut(uuid: "A", input: 15, returnInput: 17)
+        XCTAssertEqual(toggle.destination(current: 17), 15)
+        XCTAssertEqual(toggle.destination(current: 15), 17)
+        XCTAssertEqual(toggle.destination(current: nil), 15)
+        XCTAssertTrue(toggle.canReconnect(to: 17))
+        XCTAssertFalse(toggle.canReconnect(to: 18))
+        let direct = InputShortcut(uuid: "A", input: 15, returnInput: nil)
+        XCTAssertEqual(direct.destination(current: 15), 15)
+        XCTAssertFalse(direct.canReconnect(to: 17))
+        XCTAssertTrue(direct.canReconnect(to: 15))
+    }
 }
