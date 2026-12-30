@@ -53,6 +53,7 @@ final class PhysicalDisplayToggleService: ObservableObject {
         case wouldLeaveNoActiveDisplay
         case configurationFailed(CGError)
         case displayNotFound
+        case inputWriteFailed
         /// The 10s wrapper only stops waiting; it can't cancel CGCompleteDisplayConfiguration,
         /// so this is not proof the change didn't take.
         case timedOut
@@ -65,6 +66,8 @@ final class PhysicalDisplayToggleService: ObservableObject {
                 return String(localized: "Refusing to disconnect: it would leave no active display.")
             case .configurationFailed(let err):
                 return String(localized: "Display configuration failed (CGError \(String(err.rawValue))).")
+            case .inputWriteFailed:
+                return String(localized: "The monitor did not take the input change.")
             case .displayNotFound:
                 return String(localized: "Display not found.")
             case .timedOut:

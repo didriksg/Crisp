@@ -347,6 +347,42 @@ struct AdvancedKeyboardTab: View {
     }
 }
 
+private struct KeepConnectedRow: View {
+    let uuid: String
+    @ObservedObject private var service = InputSwitchService.shared
+    @State private var explaining = false
+
+    var body: some View {
+        HStack {
+            Toggle(isOn: Binding(
+                get: { service.keepsConnected(uuid) },
+                set: { service.setKeepConnected($0, for: uuid) }
+            )) {
+                Text("Keep Connected When Switching Inputs")
+            }
+            Button {
+                explaining.toggle()
+            } label: {
+                Image(systemName: "exclamationmark.circle")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("About keeping the display connected")
+            .popover(isPresented: $explaining) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Keep Connected When Switching Inputs").font(.headline)
+                    Text("By default, Crisp disconnects this display so macOS moves windows to your other screens.")
+                    // swiftlint:disable:next line_length
+                    Text("Keeping it connected can speed up switching back, but windows and the pointer can stay on a screen you can’t see.")
+                    Text("Some monitors require their physical input button to switch back.")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 280, alignment: .leading)
+                .padding()
+            }
+        }
+    }
+}
+
 private struct InputShortcutSection: View {
     @ObservedObject var display: DisplayInfo
     @ObservedObject private var service = InputSwitchService.shared
@@ -370,6 +406,7 @@ private struct InputShortcutSection: View {
 
     var body: some View {
         Section {
+            KeepConnectedRow(uuid: display.displayUUID)
             ForEach(actions, id: \.self) { action in
                 InputRecorder(action: action, name: display.name)
             }
@@ -759,7 +796,7 @@ private struct AdvancedInputPicker: View {
     var body: some View {
         if service.isAvailable(for: display) {
             CenteredRow(title: "Input", detail: detail) {
-                Picker("Input", selection: Binding(get: { service.macInput[uuid] }, set: { if let value = $0 { pick(value) } })) {
+                Picker("Input", selection: Binding(get: { service.selected(uuid) }, set: { if let value = $0 { pick(value) } })) {
                     if service.macInput[uuid] == nil { Text("").tag(UInt16?.none) }
                     ForEach(service.options(for: display), id: \.self) { Text(verbatim: inputLabel($0)).tag(Optional($0)) }
                     if service.offersChoosingAgain(for: display) {
@@ -775,6 +812,7 @@ private struct AdvancedInputPicker: View {
                 await service.refreshInput(display)
                 await service.readListIfNeeded(display)
             }
+            KeepConnectedRow(uuid: uuid)
         }
     }
 
@@ -797,6 +835,9 @@ private struct AdvancedInputPicker: View {
                 ? Text("Choose which input this Mac is on.")
                 : Text("Crisp could not read which input this Mac is on. Choose it once.")
         }
+        if service.keepsConnected(uuid) {
+            return Text("This display stays connected when you switch inputs.")
+        }
         if PhysicalDisplayToggleService.shared.wouldLeaveNoActiveDisplay(display.displayID) {
             return Text("This is the only display, so it stays connected while it shows the other input.")
         }
@@ -804,7 +845,7 @@ private struct AdvancedInputPicker: View {
     }
 
     private func choose(_ value: UInt16) {
-        guard !pending, value != service.macInput[uuid] else { return }
+        guard !pending, value != service.selected(uuid) else { return }
         guard service.macInput[uuid] != nil else {
             service.mark(value, for: display)
             message = nil

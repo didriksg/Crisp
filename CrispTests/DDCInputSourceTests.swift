@@ -143,3 +143,66 @@ final class MacInputStoreTests: XCTestCase {
         XCTAssertEqual(store.inputs[displayB], 0x12)
     }
 }
+
+@MainActor
+final class InputReturnTests: XCTestCase {
+    func testLateEnumerationWritesOnceUsingNewID() async {
+        var polls = 0
+        var writes: [UInt32] = []
+        let result = await InputReturn.send(resolve: {
+            polls += 1
+            return polls == 39 ? 7 : nil
+        }, wait: {}) { id in
+            writes.append(id)
+            return true
+        }
+        XCTAssertEqual(result, .sent)
+        XCTAssertEqual(writes, [7])
+    }
+
+    func testMissingMonitorDoesNotReportSuccessOrWrite() async {
+        var writes = 0
+        let result = await InputReturn.send(resolve: { nil }, wait: {}) { _ in
+            writes += 1
+            return true
+        }
+        XCTAssertEqual(result, .offline)
+        XCTAssertEqual(writes, 0)
+    }
+
+    func testFailedWriteIsReportedImmediately() async {
+        let result = await InputReturn.send(resolve: { 2 }, wait: { throw CancellationError() }) { _ in false }
+        XCTAssertEqual(result, .writeFailed)
+    }
+
+    func testCancelledWaitDoesNotSwitchLater() async {
+        let result = await InputReturn.send(resolve: { nil }, wait: { throw CancellationError() }) { _ in true }
+        XCTAssertEqual(result, .cancelled)
+    }
+
+    func testReadingTheOtherInputPreservesTheMacPort() {
+        var store = MacInputStore()
+        store.recordRead(17, for: "A")
+        store.away["A"] = 15
+        store.recordRead(15, for: "A")
+        XCTAssertEqual(store.selected("A"), 15)
+        XCTAssertEqual(store.inputs["A"], 17)
+        store.recordRead(17, for: "A")
+        XCTAssertNil(store.away["A"])
+        XCTAssertEqual(store.selected("A"), 17)
+    }
+
+    func testKeepConnectedIsOptInAndPersistsPerDisplay() throws {
+        let suite = "com.crisp.tests.input.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var policy = InputConnectionPolicy(defaults: defaults)
+        XCTAssertFalse(policy.keepsConnected("A"))
+        policy.set(true, for: "A")
+        let saved = InputConnectionPolicy(defaults: defaults)
+        XCTAssertTrue(saved.keepsConnected("A"))
+        XCTAssertFalse(saved.keepsConnected("B"))
+        policy.set(false, for: "A")
+        XCTAssertFalse(InputConnectionPolicy(defaults: defaults).keepsConnected("A"))
+    }
+}

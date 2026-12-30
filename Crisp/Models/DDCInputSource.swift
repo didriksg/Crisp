@@ -132,6 +132,10 @@ enum DDCCapabilities {
 struct MacInputStore: Equatable, Sendable {
     var inputs: [String: UInt16] = [:]
     var marked: Set<String> = []
+    // The port being shown can differ from the port wired to this Mac.
+    var away: [String: UInt16] = [:]
+
+    func selected(_ uuid: String) -> UInt16? { away[uuid] ?? inputs[uuid] }
 
     func shouldRead(_ uuid: String) -> Bool { !marked.contains(uuid) }
 
@@ -141,6 +145,10 @@ struct MacInputStore: Equatable, Sendable {
 
     @discardableResult
     mutating func recordRead(_ value: UInt16, for uuid: String) -> Bool {
+        if away[uuid] != nil {
+            away[uuid] = value == inputs[uuid] ? nil : value
+            return false
+        }
         guard !marked.contains(uuid), inputs[uuid] != value else { return false }
         inputs[uuid] = value
         return true
@@ -156,8 +164,48 @@ struct MacInputStore: Equatable, Sendable {
 
     @discardableResult
     mutating func forget(_ uuid: String) -> Bool {
+        away[uuid] = nil
         let removed = inputs.removeValue(forKey: uuid) != nil
         let inserted = marked.insert(uuid).inserted
         return removed || inserted
+    }
+}
+
+/// A successful display configuration can precede enumeration by several seconds.
+/// Resolve the UUID again on every poll, since macOS can reassign the numeric ID.
+enum InputReturn {
+    enum Outcome: Equatable { case sent, offline, writeFailed, cancelled }
+
+    @MainActor
+    static func send(
+        resolve: () -> UInt32?,
+        wait: () async throws -> Void = { try await Task.sleep(for: .milliseconds(250)) },
+        write: (UInt32) async -> Bool
+    ) async -> Outcome {
+        for attempt in 0...60 {
+            guard !Task.isCancelled else { return .cancelled }
+            if let id = resolve() { return await write(id) ? .sent : .writeFailed }
+            guard attempt < 60 else { break }
+            do { try await wait() } catch { return .cancelled }
+        }
+        return .offline
+    }
+}
+
+struct InputConnectionPolicy {
+    private static let key = "crisp.keepConnectedOnInput"
+    private let defaults: UserDefaults
+    private var kept: Set<String>
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        kept = Set(defaults.stringArray(forKey: Self.key) ?? [])
+    }
+
+    func keepsConnected(_ uuid: String) -> Bool { kept.contains(uuid) }
+
+    mutating func set(_ enabled: Bool, for uuid: String) {
+        if enabled { kept.insert(uuid) } else { kept.remove(uuid) }
+        defaults.set(kept.sorted(), forKey: Self.key)
     }
 }

@@ -797,6 +797,102 @@
         }
       }
     },
+    "Keep Connected When Switching Inputs" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换输入源时保持连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換輸入來源時保持連線"
+          }
+        }
+      }
+    },
+    "About keeping the display connected" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "了解保持显示器连接的影响"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "瞭解保持顯示器連線的影響"
+          }
+        }
+      }
+    },
+    "By default, Crisp disconnects this display so macOS moves windows to your other screens." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认情况下，Crisp 会断开这台显示器，让 macOS 将窗口移到其他屏幕上。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依照預設，Crisp 會中斷這台顯示器的連線，讓 macOS 將視窗移到其他螢幕上。"
+          }
+        }
+      }
+    },
+    "Keeping it connected can speed up switching back, but windows and the pointer can stay on a screen you can’t see." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持连接可能会加快切回速度，但窗口和指针可能会停留在你看不到的屏幕上。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持連線可能會加快切回速度，但視窗和指標可能會停留在你看不到的螢幕上。"
+          }
+        }
+      }
+    },
+    "Some monitors require their physical input button to switch back." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分显示器需要使用机身上的输入源按钮才能切回。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分顯示器需要使用機身上的輸入來源按鈕才能切回。"
+          }
+        }
+      }
+    },
+    "This display stays connected when you switch inputs." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换输入源时，这台显示器会保持连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換輸入來源時，這台顯示器會保持連線。"
+          }
+        }
+      }
+    },
     "Input Shortcuts" : {
       "localizations" : {
         "zh-Hans" : {

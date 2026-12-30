@@ -31,7 +31,7 @@ final class HotkeyService {
     private var suspensions = 0
 
     private var builtinToggleRunning = false
-    private var inputSwitchRunning = false
+    private var switchingInputs: Set<String> = []
 
     /// Held-down repeat for brightness and volume shortcuts: Carbon hotkeys fire once per press, so the
     /// repeat is ours; kEventHotKeyReleased stops it.
@@ -140,10 +140,9 @@ final class HotkeyService {
         Self.log.info("hotkey press: id \(id), known=\(self.registrations[id] != nil)")
         switch registrations[id]?.target {
         case .input(let action):
-            guard !inputSwitchRunning else { return }
-            inputSwitchRunning = true
+            guard switchingInputs.insert(action.uuid).inserted else { return }
             Task { @MainActor in
-                defer { inputSwitchRunning = false }
+                defer { switchingInputs.remove(action.uuid) }
                 let manager = PhysicalDisplayToggleService.shared.displayManager
                 if !(await InputSwitchService.shared.run(action, displays: manager?.displays ?? [])) {
                     NSSound.beep()

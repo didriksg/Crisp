@@ -385,7 +385,7 @@ final class CrispControlServer {
         }
         return CrispControlModel.encode(.success(inputs: CrispControlInputs(
             displayID: displayID, uuid: display.displayUUID,
-            current: service.macInput[display.displayUUID].map(Int.init), inputs: inputs
+            current: service.selected(display.displayUUID).map(Int.init), inputs: inputs
         )))
     }
 

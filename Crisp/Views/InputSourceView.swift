@@ -20,7 +20,7 @@ struct InputHeadBlock: View {
                     icon: "cable.connector",
                     iconActive: false,
                     label: "Input",
-                    subtitle: service.macInput[display.displayUUID].map(inputLabel),
+                    subtitle: service.selected(display.displayUUID).map(inputLabel),
                     isExpanded: state.openBinding(\.inputOpenIDs, display.displayID)
                 )
             }
@@ -60,7 +60,7 @@ struct InputBodyBlock: View {
             ForEach(service.options(for: display), id: \.self) { value in
                 CheckmarkRow(
                     label: inputLabel(value),
-                    isSelected: service.macInput[uuid] == value,
+                    isSelected: service.selected(uuid) == value,
                     isPending: pending == value
                 ) { choose(value) }
             }
@@ -71,6 +71,8 @@ struct InputBodyBlock: View {
                 } else {
                     Text("Crisp could not read which input this Mac is on. Choose it once.").caption()
                 }
+            } else if service.keepsConnected(uuid) {
+                Text("This display stays connected when you switch inputs.").caption()
             } else if PhysicalDisplayToggleService.shared.wouldLeaveNoActiveDisplay(display.displayID) {
                 Text("This is the only display, so it stays connected while it shows the other input.").caption()
             } else {
@@ -94,7 +96,7 @@ struct InputBodyBlock: View {
     }
 
     private func choose(_ value: UInt16) {
-        guard pending == nil, value != service.macInput[uuid] else { return }
+        guard pending == nil, value != service.selected(uuid) else { return }
         guard service.macInput[uuid] != nil else {
             service.mark(value, for: display)
             message = nil
