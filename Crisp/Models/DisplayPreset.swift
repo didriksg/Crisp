@@ -50,7 +50,7 @@ struct DisplayPresetEntry: Codable, Identifiable {
         case .hdr: hdr = nil
         case .connection: connected = nil
         case .color: color = nil
-        case .nightShift: break  // stored on the preset, not per display
+        case .nightShift, .trueTone: break  // stored on the preset, not per display
         }
     }
 
@@ -71,6 +71,8 @@ struct DisplayPreset: Codable, Identifiable {
     /// Night Shift on or off (#370). One setting for the whole Mac, so stored once per preset.
     /// nil = not included (every preset saved before #370).
     var nightShift: Bool? = nil
+    /// True Tone on or off (#461), stored like Night Shift.
+    var trueTone: Bool? = nil
 
     var includesResolution: Bool { displays.contains { $0.width != nil } }
     var includesBrightness: Bool { displays.contains { $0.brightness != nil } }
@@ -90,12 +92,13 @@ struct DisplayPreset: Codable, Identifiable {
         case .connection: includesConnection
         case .color: includesColor
         case .nightShift: nightShift != nil
+        case .trueTone: trueTone != nil
         }
     }
 }
 
 enum PresetCapture: String, CaseIterable, Identifiable {
-    case resolution, brightness, arrangement, imageAdjustment, hdr, connection, color, nightShift
+    case resolution, brightness, arrangement, imageAdjustment, hdr, connection, color, nightShift, trueTone
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -107,6 +110,7 @@ enum PresetCapture: String, CaseIterable, Identifiable {
         case .connection: "Connection"
         case .color: "Color Profile"
         case .nightShift: "Night Shift"
+        case .trueTone: "True Tone"
         }
     }
 }

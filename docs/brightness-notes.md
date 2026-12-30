@@ -68,6 +68,8 @@ Published state stays live while the panel is closed, so it opens already correc
 
 `reassertTrueTone` exists for issue #131: after a full wake, macOS computes True Tone against the built-in panel while an external is still training its link, and the external keeps the wrong tint until True Tone is toggled off and back on. The two calls need roughly a 0.3 s beat between them or CoreBrightness folds them into a no-op. State is read live, never from the published value, so a stale read can't switch True Tone on for someone who has it off.
 
+A preset can capture True Tone (#461). Measured on the built-in XDR on macOS 27.3 (2026-12-30): a reference mode (Photography) sets `available` to false within half a second and keeps `enabled`; `setEnabled:` still takes in both directions there, and the value holds when the mode ends. So capture and apply read and set `enabled` with no `available` check, which also covers a preset that switches the reference mode and True Tone together. A preset compares with a live read, because `CBTrueToneClient` on 27.3 has no `setStatusNotificationBlock:` (it has `registerNotificationCallbackBlock:withQueue:`) and the published value is only as fresh as the last `refresh()`. Clamshell is not measured.
+
 ## Auto brightness
 
 `AutoBrightnessService` reads the built-in display's brightness (which macOS auto-adjusts from ambient light) and syncs it to external displays, avoiding the need for Intel-only LMU hardware access.
