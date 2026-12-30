@@ -86,6 +86,8 @@ Thank you to the people chipping in toward keeping Crisp signed and notarized:
 
 ## Permissions
 
+- **Screen Recording** (optional): in an external display’s **OLED Protection** menu, Visual detection compares small grayscale samples locally every five seconds while the pointer is away. Samples stay in memory. Activity is the default and uses pointer and keyboard focus without capture access. Protection is off by default and requires an extended desktop. It dims the screen 30 seconds before blackout. Move the pointer back to restore it.
+
 - **Administrator password** (one time, per monitor): needed only when you turn on smooth scaling, which installs a display override file into `/Library/Displays/Contents/Resources/Overrides` that macOS protects. Regular HiDPI scaling and everything else are password-free.
 - **Accessibility** (System Settings > Privacy & Security > Accessibility): needed only if you turn on Brightness Keys, which routes the keyboard brightness keys to other displays (follow the pointer, all connected, or a chosen subset), or set volume shortcuts, which press the real volume keys. Without it, everything else still works; the keys just control the built-in display as usual.
 

@@ -66,6 +66,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         do {
+            OLEDProtection.restore()
             try controlServer.start()
         } catch {
             Self.log.error("Could not start local control socket: \(error.localizedDescription, privacy: .public)")
@@ -553,6 +554,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }) {
                 ImageBodyBlock(display: display, state: state)
             })
+            if !display.isBuiltin {
+                blocks.append(detail("doled", isOpen: detailOpen, live: true) {
+                    OLEDProtectionRow(service: OLEDProtection.controller(for: uuid))
+                })
+            }
             blocks.append(detail("dmid", isOpen: detailOpen) {
                 DetailMiddleBlock(display: display)
             })
