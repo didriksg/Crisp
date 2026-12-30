@@ -109,6 +109,41 @@ final class CombinedBrightnessMathTests: XCTestCase {
         )
     }
 
+    func testGammaBlendDimsOnlyBelowThreshold() {
+        XCTAssertEqual(CombinedBrightnessMath.gammaBlendPercent(brightness: 7.5, threshold: 15), 50, accuracy: 0.001)
+        XCTAssertEqual(CombinedBrightnessMath.gammaBlendPercent(brightness: 0, threshold: 15), 0, accuracy: 0.001)
+        XCTAssertEqual(CombinedBrightnessMath.gammaBlendPercent(brightness: 15, threshold: 15), 100, accuracy: 0.001)
+        XCTAssertEqual(CombinedBrightnessMath.gammaBlendPercent(brightness: 60, threshold: 15), 100, accuracy: 0.001)
+    }
+
+    func testGammaBlendNeverDimsWhenTurnedOff() {
+        for brightness in [0.0, 1, 7.5, 15, 100] {
+            XCTAssertEqual(CombinedBrightnessMath.gammaBlendPercent(brightness: brightness, threshold: 0), 100, accuracy: 0.001)
+        }
+    }
+
+    func testLuminanceMatchingIsLinearWithoutLowDimming() {
+        XCTAssertEqual(
+            CombinedBrightnessMath.targetBrightness(
+                combined: 5, maxBrightness: 100, displayMaxNits: 400, referenceMaxNits: 400, dimsLowBrightness: false),
+            5,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(
+            CombinedBrightnessMath.controlValue(
+                brightness: 5, maxBrightness: 100, displayMaxNits: 400, referenceMaxNits: 400, dimsLowBrightness: false),
+            5,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(
+            CombinedBrightnessMath.externalBrightnessMatchingBuiltin(
+                builtinLinear: 0.05, builtinMaxNits: 400, externalMaxNits: 400, builtinAdjustment: 1,
+                dimsLowBrightness: false),
+            5,
+            accuracy: 0.001
+        )
+    }
+
     func testMissingMetadataFallsBackToProportionalSDRMapping() {
         XCTAssertEqual(
             CombinedBrightnessMath.targetBrightness(

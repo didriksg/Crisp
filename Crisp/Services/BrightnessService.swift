@@ -74,6 +74,7 @@ final class BrightnessService: @unchecked Sendable {
     static let shared = BrightnessService()
     private init() {
         forcedSoftwareUUIDs = Set(UserDefaults.standard.stringArray(forKey: Self.forcedSoftwareKey) ?? [])
+        lowDimmingOffUUIDs = Set(UserDefaults.standard.stringArray(forKey: Self.lowDimmingOffKey) ?? [])
     }
 
     private let queue = DispatchQueue(label: "com.crisp.brightness", qos: .userInitiated)
@@ -173,6 +174,9 @@ final class BrightnessService: @unchecked Sendable {
     /// Guarded by ddcAvailableLock (the write path reads it off-main).
     private static let forcedSoftwareKey = "crisp.brightnessForcedSoftware"
     private var forcedSoftwareUUIDs: Set<String> = []
+    /// Displays (by UUID) whose low end stays on the backlight alone, without the gamma dim (#455). Same lock.
+    private static let lowDimmingOffKey = "crisp.brightnessLowDimmingOff"
+    private var lowDimmingOffUUIDs: Set<String> = []
     /// A successful brightness write since the display came online: tells a monitor that lost DDC from one
     /// that never had it (BrightnessControlRoute). Same lock.
     private var ddcAnswered: Set<CGDirectDisplayID> = []
@@ -455,9 +459,6 @@ final class BrightnessService: @unchecked Sendable {
     /// Minimum spacing between DDC writes to one display (docs/ddc-notes.md): about 20 per second.
     private let minDDCWriteInterval: TimeInterval = 0.05
 
-    /// Below this percent gamma dimming layers on top of the DDC write (docs/brightness-notes.md).
-    private let gammaBlendThreshold = CombinedBrightnessMath.externalGammaBlendThreshold
-
     /// Externals in HDR: the whole 0-100 range dims in software (docs/brightness-notes.md). Set by
     /// BrightnessBoostService. Guarded by ddcAvailableLock.
     private var hdrDimmedDisplays: Set<CGDirectDisplayID> = []
@@ -510,11 +511,10 @@ final class BrightnessService: @unchecked Sendable {
             if ddcStatus == nil {
                 self.setSoftwareBrightness(percent, for: displayID)
             } else if ddcStatus == true {
-                if percent < self.gammaBlendThreshold {
-                    self.setSoftwareBrightness(
-                        percent / self.gammaBlendThreshold * 100.0,
-                        for: displayID
-                    )
+                let dim = CombinedBrightnessMath.gammaBlendPercent(
+                    brightness: percent, threshold: self.gammaBlendThreshold(for: displayID))
+                if dim < 100.0 {
+                    self.setSoftwareBrightness(dim, for: displayID)
                 } else if let factor = self.currentSoftwareBrightness(for: displayID), factor < 1.0 {
                     self.setSoftwareBrightness(100.0, for: displayID)
                 }
@@ -629,9 +629,8 @@ final class BrightnessService: @unchecked Sendable {
                     && self.pendingDDCTarget[displayID] == nil
             }
             if settle {
-                let softwarePercent = target.percent < self.gammaBlendThreshold
-                    ? target.percent / self.gammaBlendThreshold * 100.0
-                    : 100.0
+                let softwarePercent = CombinedBrightnessMath.gammaBlendPercent(
+                    brightness: target.percent, threshold: self.gammaBlendThreshold(for: displayID))
                 self.setSoftwareBrightness(softwarePercent, for: displayID)
             }
             self.pumpDDCWrite(for: displayID, topology: target.token)
@@ -1006,6 +1005,40 @@ extension BrightnessService {
         Self.brightnessRouteChanged()
     }
 
+    // MARK: - Low brightness dimming (user-set, uuid-persisted)
+
+    /// Below this percent gamma dimming layers on top of the DDC write (docs/brightness-notes.md). 0, so never,
+    /// where the user turned that off.
+    private func gammaBlendThreshold(for displayID: CGDirectDisplayID) -> Double {
+        guard let uuid = CGHelpers.uuidString(for: displayID) else {
+            return CombinedBrightnessMath.externalGammaBlendThreshold
+        }
+        return dimsLowBrightness(uuid: uuid) ? CombinedBrightnessMath.externalGammaBlendThreshold : 0
+    }
+
+    func dimsLowBrightness(uuid: String) -> Bool {
+        ddcAvailableLock.withLock { !lowDimmingOffUUIDs.contains(uuid) }
+    }
+
+    @MainActor
+    func setDimsLowBrightness(_ on: Bool, for display: DisplayInfo) {
+        let uuids = ddcAvailableLock.withLock {
+            if on {
+                lowDimmingOffUUIDs.remove(display.displayUUID)
+            } else {
+                lowDimmingOffUUIDs.insert(display.displayUUID)
+            }
+            return lowDimmingOffUUIDs
+        }
+        UserDefaults.standard.set(Array(uuids), forKey: Self.lowDimmingOffKey)
+        // Write the level again so the dim comes or goes at once. Above 100 the boost owns the table.
+        if display.brightness <= 100 {
+            writeDDCBrightnessCoalesced(percent: display.brightness, for: display.displayID)
+        }
+        display.objectWillChange.send()
+        Self.brightnessRouteChanged()
+    }
+
     // MARK: - Brightness Control row
 
     /// Posted on main when HDR, a fallback or a first good write changes what the Brightness Control row shows.
@@ -1143,7 +1176,7 @@ extension BrightnessService {
         let onDDC = ddcAvailableLock.withLock {
             ddcAvailable[displayID] == true && !hdrDimmedDisplays.contains(displayID)
         } && !isSoftwareForced(displayID: displayID)
-        guard !onDDC || display.brightness < gammaBlendThreshold else { return }
+        guard !onDDC || display.brightness < gammaBlendThreshold(for: displayID) else { return }
         if inMemory == nil {
             softwareBrightnessLock.withLock { softwareBrightnessFactors[displayID] = f }
         }
@@ -1161,7 +1194,7 @@ extension BrightnessService {
         let state = ddcAvailableLock.withLock { (hdr: hdrDimmedDisplays.contains(id), available: ddcAvailable[id]) }
         guard BrightnessControlRoute.shouldRetryDDC(
             brightness: display.brightness,
-            gammaBlendThreshold: gammaBlendThreshold,
+            gammaBlendThreshold: gammaBlendThreshold(for: id),
             forcedSoftware: isSoftwareForced(displayID: id),
             hdr: state.hdr,
             ddcAvailable: state.available,

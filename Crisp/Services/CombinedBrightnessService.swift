@@ -15,7 +15,8 @@ extension BrightnessService {
             brightness: brightness ?? display.brightness,
             maxBrightness: display.maxBrightness,
             nominalMaxNits: display.nominalMaxNits,
-            usesGammaCurve: usesGamma
+            usesGammaCurve: usesGamma,
+            dimsLowBrightness: dimsLowBrightness(uuid: display.displayUUID)
         )
     }
 
