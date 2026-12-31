@@ -1,6 +1,24 @@
 import XCTest
 
 final class OLEDPolicyTests: XCTestCase {
+    func testVisualPointerMovementAndReentry() {
+        var pointer = OLEDPolicy.Pointer()
+        let point = CGPoint(x: 10, y: 20)
+        XCTAssertTrue(pointer.isActive(at: point, visual: true))
+        XCTAssertFalse(pointer.isActive(at: point, visual: true))
+        XCTAssertTrue(pointer.isActive(at: CGPoint(x: 11, y: 20), visual: true))
+        XCTAssertTrue(pointer.isActive(at: nil, visual: true))
+        XCTAssertFalse(pointer.isActive(at: nil, visual: true))
+        XCTAssertTrue(pointer.isActive(at: CGPoint(x: 11, y: 20), visual: true))
+    }
+
+    func testActivityKeepsStationaryPointerActive() {
+        var pointer = OLEDPolicy.Pointer()
+        XCTAssertTrue(pointer.isActive(at: .zero, visual: false))
+        XCTAssertTrue(pointer.isActive(at: .zero, visual: false))
+        XCTAssertFalse(pointer.isActive(at: nil, visual: false))
+    }
+
     func testWarningWindow() {
         for minutes in [1, 2, 5, 10, 15, 30] {
             let end = Double(minutes * 60)

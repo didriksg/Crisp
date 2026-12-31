@@ -1,18 +1,18 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Visual also checks for picture changes every 5 seconds. It requires Screen Recording access." : {
+    "Visual ignores a still pointer. It checks the image every 5 seconds. Screen Recording required." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "画面变化模式还会每 5 秒检查一次画面是否变化，需要屏幕录制权限。"
+            "value" : "画面变化模式会忽略静止的指针，并每 5 秒检查一次画面是否变化，需要屏幕录制权限。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "畫面變化模式還會每 5 秒檢查一次畫面是否變化，需要螢幕錄製權限。"
+            "value" : "畫面變化模式會忽略靜止的指標，並每 5 秒檢查一次畫面是否變化，需要螢幕錄製權限。"
           }
         }
       }

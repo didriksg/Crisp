@@ -7,7 +7,7 @@ struct OLEDProtectionRow: View {
 
     private var modeHelp: String {
         let activity = String(localized: "Activity uses pointer and keyboard focus without screen capture. Videos may dim.")
-        let visual = String(localized: "Visual also checks for picture changes every 5 seconds. It requires Screen Recording access.")
+        let visual = String(localized: "Visual ignores a still pointer. It checks the image every 5 seconds. Screen Recording required.")
         return activity + "\n\n" + visual
     }
 

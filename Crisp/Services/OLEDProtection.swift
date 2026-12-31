@@ -108,6 +108,7 @@ final class OLEDProtection: NSObject, ObservableObject {
         reset()
         display = nil
         target = nil
+        pointerState = OLEDPolicy.Pointer()
         focus = ""
         guard enabled else {
             paused = false
@@ -180,6 +181,11 @@ final class OLEDProtection: NSObject, ObservableObject {
     private var generation = 0
     private var focus = ""
     private var ticks = 0
+    private var pointerState = OLEDPolicy.Pointer()
+
+    private func pointerActive(_ point: CGPoint, on screen: NSScreen) -> Bool {
+        pointerState.isActive(at: screen.frame.contains(point) ? point : nil, visual: visual)
+    }
 
     private func reset() {
         generation += 1
@@ -223,7 +229,7 @@ final class OLEDProtection: NSObject, ObservableObject {
             reset()
             return
         }
-        if manualPointer == nil && s.frame.contains(pointer) {
+        if manualPointer == nil && pointerActive(pointer, on: s) {
             if overlay != nil || !baseline.isEmpty || busy { reset() }
             last = t
             return
@@ -291,7 +297,7 @@ final class OLEDProtection: NSObject, ObservableObject {
     }
 
     private func process(_ pixels: [UInt8], on s: NSScreen) {
-        if s.frame.contains(NSEvent.mouseLocation) {
+        if pointerActive(NSEvent.mouseLocation, on: s) {
             reset()
             return
         }

@@ -1,4 +1,16 @@
+import CoreGraphics
+
 enum OLEDPolicy {
+    struct Pointer {
+        private var previous: CGPoint?
+
+        // nil means the pointer is on another display.
+        mutating func isActive(at location: CGPoint?, visual: Bool) -> Bool {
+            defer { previous = location }
+            return visual ? location != previous : location != nil
+        }
+    }
+
     enum Stage { case visible, dimmed, black }
 
     static func stage(idle: Double, minutes: Int) -> Stage {
