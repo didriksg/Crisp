@@ -62,19 +62,20 @@ final class InputSwitchService: ObservableObject {
 
     // MARK: - Reads
 
+    private var switching: Set<String> = []
     private var refreshTasks: [String: Task<Void, Never>] = [:]
 
     func refreshInput(_ display: DisplayInfo) async {
         guard !display.isBuiltin, !display.hasNativeBrightness, !display.ddcOff else { return }
         let uuid = display.displayUUID
         let displayID = display.displayID
-        guard store.shouldRead(uuid) else { return }
+        guard !switching.contains(uuid), store.shouldRead(uuid) else { return }
         // A new display's row and the panel can both ask in the same moment: one read on the wire, and
         // the second caller waits for it.
         if let task = refreshTasks[uuid] { return await task.value }
         let task = Task {
             defer { refreshTasks[uuid] = nil }
-            if let current = await DDCService.shared.readInput(displayID: displayID) {
+            if let current = await DDCService.shared.readInput(displayID: displayID), !switching.contains(uuid) {
                 if store.recordRead(current, for: uuid) { saveMacInput() }
             }
         }
@@ -136,14 +137,23 @@ final class InputSwitchService: ObservableObject {
     /// not for the last display, where it still switches (decided 2026-10-05: the user goes to the other computer).
     func switchInput(_ display: DisplayInfo, to value: UInt16) async -> Result<Bool, SwitchError> {
         let uuid = display.displayUUID
-        let displayID = display.displayID
-        if store.shouldRead(uuid),
-           let current = await DDCService.shared.readInput(displayID: displayID) {
-            if store.recordRead(current, for: uuid) { saveMacInput() }
+        guard switching.insert(uuid).inserted else { return .failure(.writeFailed) }
+        defer { switching.remove(uuid) }
+        var confirmed = true
+        if store.shouldRead(uuid) {
+            if let current = await InputReturn.read(resolve: { Self.onlineDisplayID(uuid: uuid) }, query: { id in
+                await DDCService.shared.readInput(displayID: id)
+            }) {
+                if store.recordRead(current, for: uuid) { saveMacInput() }
+            } else {
+                confirmed = false
+            }
         }
         guard let returnInput = store.inputs[uuid] else { return .failure(.macInputUnknown) }
-        guard value != returnInput else { return .success(false) }
-        guard await DDCService.shared.writeInput(displayID: displayID, value: value) else {
+        // An old saved input that no read confirms is no reason to report the switch as done.
+        guard value != returnInput else { return confirmed ? .success(false) : .failure(.macInputUnknown) }
+        guard !Task.isCancelled, let displayID = Self.onlineDisplayID(uuid: uuid),
+              await DDCService.shared.writeInput(displayID: displayID, value: value) else {
             return .failure(.writeFailed)
         }
         let toggle = PhysicalDisplayToggleService.shared
@@ -164,13 +174,27 @@ final class InputSwitchService: ObservableObject {
     func reconnect(uuid: String) async -> Result<Void, PhysicalDisplayToggleService.ToggleError> {
         let toggle = PhysicalDisplayToggleService.shared
         let returnInput = toggle.disconnected.first { $0.uuid == uuid }?.returnInput
+        guard let returnInput else { return await toggle.reconnect(uuid: uuid) }
+        guard switching.insert(uuid).inserted else { return .failure(.timedOut) }
+        defer { switching.remove(uuid) }
         let result = await toggle.reconnect(uuid: uuid)
-        guard case .success = result, let returnInput else { return result }
-        // One write: the monitor re-links to this Mac (a 1.5 s hot plug drop).
-        guard let displayID = Self.onlineDisplayID(uuid: uuid) else { return result }
-        let written = await DDCService.shared.writeInputAfterReconnect(displayID: displayID, value: returnInput)
-        Self.log.notice("display \(uuid, privacy: .public) reconnected, input \(returnInput, privacy: .public) written: \(written, privacy: .public)")
-        return result
+        switch result {
+        case .success, .failure(.timedOut): break // A timed-out transaction can still land.
+        case .failure: return result
+        }
+        let outcome = await InputReturn.send(
+            resolve: { Self.onlineDisplayID(uuid: uuid) },
+            hasChannel: { await DDCService.shared.hasChannelAfterReconnect(displayID: $0) },
+            write: { await DDCService.shared.writeInput(displayID: $0, value: returnInput) }
+        )
+        Self.log.notice("input return \(returnInput, privacy: .public): \(String(describing: outcome), privacy: .public)")
+        switch outcome {
+        case .sent:
+            let online = await InputReturn.settled(resolve: { Self.onlineDisplayID(uuid: uuid) })
+            return online ? .success(()) : .failure(.timedOut)
+        case .writeFailed: return .failure(.inputWriteFailed)
+        case .offline, .cancelled: return .failure(.timedOut)
+        }
     }
 
     // MARK: - Private
