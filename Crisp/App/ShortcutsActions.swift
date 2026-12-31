@@ -81,13 +81,14 @@ struct DisplayQuery: EntityQuery {
 /// The Image Adjustment sliders, named as in the menu. Invert stays in crispctl: a switch
 /// doesn't fit the action's number.
 enum ImageSettingEntity: String, AppEnum {
-    case contrast, gamma, gain, temperature
+    case saturation, contrast, gamma, gain, temperature
     case redGamma = "red-gamma", greenGamma = "green-gamma", blueGamma = "blue-gamma"
     case redGain = "red-gain", greenGain = "green-gain", blueGain = "blue-gain"
     case quantization
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Image Adjustment Setting"
     static let caseDisplayRepresentations: [ImageSettingEntity: DisplayRepresentation] = [
+        .saturation: "Saturation",
         .contrast: "Contrast",
         .gamma: "Gamma",
         .gain: "Gain",

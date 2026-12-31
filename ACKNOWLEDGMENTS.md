@@ -72,6 +72,7 @@ The MIT license terms above also apply to those portions.
 - [@lay-g](https://github.com/lay-g) ([#341](https://github.com/didriksg/Crisp/pull/341))
 - [@TommrraraSnow](https://github.com/TommrraraSnow) ([#416](https://github.com/didriksg/Crisp/pull/416))
 - [@1lIiiIl1](https://github.com/1lIiiIl1) ([#463](https://github.com/didriksg/Crisp/pull/463))
+- [@3choff](https://github.com/3choff) ([#451](https://github.com/didriksg/Crisp/pull/451))
 
 ## Translations
 

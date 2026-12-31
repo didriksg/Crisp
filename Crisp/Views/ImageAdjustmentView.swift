@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Expandable section, 11 software gamma/image sliders, mirroring BetterDisplay's Image Adjustment panel.
+/// Expandable section, 12 software image sliders, mirroring BetterDisplay's Image Adjustment panel.
 struct ImageAdjustmentView: View {
     @ObservedObject var display: DisplayInfo
     /// Whether the parent section is expanded. The view stays instantiated when collapsed (a curtain), so the
@@ -8,6 +8,7 @@ struct ImageAdjustmentView: View {
     let isExpanded: Bool
 
     // MARK: - Local adjustment state (mirrors GammaAdjustment)
+    @State private var saturation: Double
     @State private var contrast: Double           // -100 … +100
     @State private var gammaVal: Double           // -100 … +100
     @State private var gain: Double               // -100 … +100
@@ -27,6 +28,7 @@ struct ImageAdjustmentView: View {
         _display = ObservedObject(wrappedValue: display)
         self.isExpanded = isExpanded
         let saved = GammaService.shared.loadSavedState(for: display)
+        _saturation = State(initialValue: saved?.saturation ?? 0)
         _contrast = State(initialValue: saved?.contrast ?? 0)
         _gammaVal = State(initialValue: saved?.gammaVal ?? 0)
         _gain = State(initialValue: saved?.gain ?? 0)
@@ -46,6 +48,7 @@ struct ImageAdjustmentView: View {
         VStack(alignment: .leading, spacing: 0) {
 
             // MARK: Global adjustments
+            adjustRow(icon: "drop.halffull", label: "Saturation", value: $saturation)
             adjustRow(icon: "circle.righthalf.filled", label: "Contrast", value: $contrast)
             adjustRow(icon: "sparkle", label: "Gamma", value: $gammaVal)
             adjustRow(icon: "bolt.fill", label: "Gain", value: $gain)
@@ -198,7 +201,7 @@ struct ImageAdjustmentView: View {
 
     private var current: GammaAdjustment {
         GammaAdjustment(
-            contrast: contrast, gammaVal: gammaVal, gain: gain,
+            saturation: saturation, contrast: contrast, gammaVal: gammaVal, gain: gain,
             colorTemperature: colorTemperature,
             rGamma: rGamma, gGamma: gGamma, bGamma: bGamma,
             rGain: rGain, gGain: gGain, bGain: bGain,
@@ -208,6 +211,7 @@ struct ImageAdjustmentView: View {
     }
 
     private func show(_ adj: GammaAdjustment) {
+        saturation = adj.saturation
         contrast = adj.contrast; gammaVal = adj.gammaVal; gain = adj.gain
         colorTemperature = adj.colorTemperature
         rGamma = adj.rGamma; gGamma = adj.gGamma; bGamma = adj.bGamma

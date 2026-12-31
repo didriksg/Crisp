@@ -22,6 +22,16 @@ Gamma adjustments and the software brightness factor are both persisted under th
 
 `GammaService` also reapplies every active adjustment in direct response to ColorSync's distributed profile-change notifications, because the post-wake ICC restore is the prime suspect for the gamma table getting clobbered (issue #25); this is the event-driven complement to periodic wake passes elsewhere. Measured on macOS 27.3 (2026-12-21, display 2, a profile set through `ColorSyncDeviceSetCustomProfiles`): the profile change resets the table within 20 ms and posts neither ColorSync notification, only `NSScreen.colorSpaceDidChangeNotification` (twice) and the screen-parameters change, both after the reset. So `GammaService` listens for the color space change too, and that pass also puts back the software dim, which is in the same table. A table write does not post it, so there is no loop.
 
+## Saturation
+
+Saturation mixes the color channels, so the per-channel transfer table cannot do it. `SaturationOverlayService` puts one click-through window per display at `CGShieldingWindowLevel`, with a private `CABackdropLayer` (`windowServerAware`) that carries the private `colorSaturate` filter at `1 + slider/100` (-100 is grayscale, +100 doubles). When the class or the filter is missing, the display stays unfiltered. The layer and the filter are replaced on every change: a new `inputAmount` on the layer in place did not repaint the screen in the prototype for PR #451 (not measured again). The window is closed for sleep and built again after a wake and after a screen parameter change.
+
+`sharingType = .none` keeps the window out of screenshots and screen sharing while the screen shows the effect, so a capture looks the same as with the gamma-table sliders (2026-12-27: `screencapture` and ScreenCaptureKit on macOS 27.3 with the screen seen grey at -100, `screencapture` on 14.8, 15.7 and 26.6 with the window present).
+
+A display in a mirror set gets no overlay, because the overlay would tint the copies too. So the slider has no effect while a display is mirrored (run with two virtual displays, as master and as copy; the Smooth Scaling mirror follows from the same check and was not run).
+
+The Extra Brightness window (`EDROverlayManager`) is at the same level, and the one ordered last is in front. At 150% on the built-in, with the overlay on half the screen, neither order looked dimmer than the uncovered half. Cost on an M4 Max built-in at 120 Hz: no added WindowServer CPU, about 4 points more GPU use under animation, nothing on a still screen. Not checked: HDR on an external display (Extra Brightness there is a transfer-table factor, not a window), two real displays at once, protected video.
+
 ## Extra Brightness (EDR boost)
 
 Brightness above 100% maps to an EDR overlay factor on the built-in (`EDROverlayManager`) or a display-transfer-table factor on externals (`BrightnessBoostMath.externalBoostCeiling`; externals don't get an EDR overlay), switching an external into HDR mode first if it isn't already.

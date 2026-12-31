@@ -17,7 +17,7 @@ final class CrispControlTextTests: XCTestCase {
 
     func testEachCommandPrintsItsText() {
         let image = CrispControlImageAdjustment(
-            displayID: 2, uuid: "U", name: "Q27G3XMN", contrast: 10, gamma: 0, gain: 0, temperature: -12.5,
+            displayID: 2, uuid: "U", name: "Q27G3XMN", saturation: -30, contrast: 10, gamma: 0, gain: 0, temperature: -12.5,
             redGamma: 0, greenGamma: 0, blueGamma: 0, redGain: 0, greenGain: 0, blueGain: 0,
             quantization: 256, invert: true, paused: false
         )
@@ -41,6 +41,7 @@ final class CrispControlTextTests: XCTestCase {
                 """),
             (.getImage, .success(image: image), """
                 Q27G3XMN (2)
+                saturation    -30
                 contrast      10
                 gamma         0
                 gain          0
