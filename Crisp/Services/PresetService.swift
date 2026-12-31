@@ -213,7 +213,7 @@ final class PresetService: ObservableObject, @unchecked Sendable {
 
         await unmirrorBeforeReconfigure(of: preset)
 
-        guard let displays = await applyConnection(of: preset) else {
+        guard let displays = await applyConnection(of: preset, refused: &refused) else {
             activePresetID = nil
             applyFailure = .init(presetID: preset.id, refusals: [])
             return
@@ -235,7 +235,7 @@ final class PresetService: ObservableObject, @unchecked Sendable {
             // (mirroring adopts the master's).
             if !mirrorsAnother, let w = entry.width, let h = entry.height,
                await !applyResolution(of: entry, width: w, height: h, to: display) {
-                refused.append(.init(display: display.name, width: w, height: h))
+                refused.append(.size(display: display.name, width: w, height: h))
             }
 
             // Before brightness: a reference preset fixes the panel's brightness.
@@ -275,7 +275,8 @@ final class PresetService: ObservableObject, @unchecked Sendable {
         await applyMirroring(of: preset, displays: displays)
         applyNightShift(preset.nightShift)
         applyTrueTone(preset.trueTone)
-        // A display that is not connected is skipped and is no failure; a size a display did not take is.
+        // A display that is not connected is skipped and is no failure; a size a display did not take is,
+        // and so is a display that stayed on.
         if refused.isEmpty {
             activePresetID = preset.id
         } else {
@@ -432,7 +433,9 @@ final class PresetService: ObservableObject, @unchecked Sendable {
 
     /// Turns displays on and off first (#211), so the other settings land on the saved display set; returns
     /// the display list after.
-    private func applyConnection(of preset: DisplayPreset) async -> [DisplayInfo]? {
+    private func applyConnection(
+        of preset: DisplayPreset, refused: inout [PresetApplyFailure.Refusal]
+    ) async -> [DisplayInfo]? {
         let toggle = PhysicalDisplayToggleService.shared
         let virtual = VirtualDisplayService.shared
         let virtualConfigs = Dictionary(uniqueKeysWithValues: virtual.configs.map { ($0.displayUUID, $0) })
@@ -456,7 +459,12 @@ final class PresetService: ObservableObject, @unchecked Sendable {
                 continue
             }
             guard let display = displays.first(where: { $0.displayUUID == uuid }) else { continue }
-            _ = await toggle.disconnect(display, fromPreset: true)
+            // The other settings still apply.
+            if case .failure(let error) = await toggle.disconnect(display, fromPreset: true) {
+                var lastScreen = false
+                if case .wouldLeaveNoActiveDisplay = error { lastScreen = true }
+                refused.append(.stayedOn(display: display.name, lastScreen: lastScreen))
+            }
         }
         toggle.displayManager?.refreshDisplays()
         let refreshed = DisplayManagerAccessor.shared.displays
@@ -584,24 +592,42 @@ final class PresetService: ObservableObject, @unchecked Sendable {
 /// A preset apply that was not complete. No `refusals` means the display connections failed, and nothing
 /// after them was applied.
 struct PresetApplyFailure: Equatable {
-    struct Refusal: Equatable {
-        let display: String
-        let width: Int, height: Int
+    enum Refusal: Equatable {
+        case size(display: String, width: Int, height: Int)
+        case stayedOn(display: String, lastScreen: Bool)
+
+        var panelText: String {
+            switch self {
+            case .size(let display, let width, let height):
+                // The size as text: a number in a localized string gets a thousands separator.
+                return String(localized: "\(display) did not take \("\(width) × \(height)").")
+            // Not "the only active display": one of Crisp's virtual displays can be on beside it.
+            case .stayedOn(let display, true):
+                return String(localized: "\(display) stays on, because no other screen is on.")
+            case .stayedOn(let display, false):
+                return String(localized: "\(display) could not be turned off.")
+            }
+        }
+
+        var controlText: String {
+            switch self {
+            case .size(let display, let width, let height): return "\(display) did not take \(width)x\(height)"
+            case .stayedOn(let display, true): return "\(display) stays on, because no other screen is on"
+            case .stayedOn(let display, false): return "\(display) could not be turned off"
+            }
+        }
     }
     let presetID: UUID
     let refusals: [Refusal]
 
     var panelText: String {
         guard !refusals.isEmpty else { return String(localized: "A display could not be turned on or off. The preset is not applied.") }
-        // The size as text: a number in a localized string gets a thousands separator.
-        return (refusals.map { String(localized: "\($0.display) did not take \("\($0.width) × \($0.height)").") }
-            + [String(localized: "The rest is applied.")]).joined(separator: " ")
+        return (refusals.map(\.panelText) + [String(localized: "The rest is applied.")]).joined(separator: " ")
     }
 
     /// crispctl's errors are English.
     var controlText: String {
         guard !refusals.isEmpty else { return "could not apply the preset's display connections" }
-        return refusals.map { "\($0.display) did not take \($0.width)x\($0.height)" }.joined(separator: "; ")
-            + "; the rest of the preset is applied"
+        return refusals.map(\.controlText).joined(separator: "; ") + "; the rest of the preset is applied"
     }
 }

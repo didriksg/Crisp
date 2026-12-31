@@ -151,6 +151,22 @@
         }
       }
     },
+    "%@ could not be turned off." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法关闭 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法關閉 %@。"
+          }
+        }
+      }
+    },
     "%@ did not take %@." : {
       "localizations" : {
         "zh-Hans" : {
@@ -179,6 +195,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 已關閉"
+          }
+        }
+      }
+    },
+    "%@ stays on, because no other screen is on." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 保持开启，因为没有其他屏幕处于开启状态。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 會保持開啟，因為沒有其他螢幕是開啟的。"
           }
         }
       }
