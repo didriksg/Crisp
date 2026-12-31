@@ -75,6 +75,7 @@ targets:
       - path: Crisp/Models/DDCOperationQueuePool.swift
       - path: Crisp/Models/DisplayConnectionQueue.swift
       - path: Crisp/Models/DDCOperationGeneration.swift
+      - path: Crisp/Models/DDCSettleLatch.swift
       - path: Crisp/Models/DDCTopologyChange.swift
       - path: Crisp/Models/RefreshRateFormat.swift
       - path: Crisp/Models/GammaPersistenceKey.swift
@@ -93,6 +94,7 @@ targets:
       - path: Crisp/Models/ScreenCount.swift
       - path: Crisp/Models/ReconnectableDisplays.swift
       - path: Crisp/Models/DDCVolumeMax.swift
+      - path: Crisp/Models/CECVolume.swift
       - path: Crisp/Models/VolumeKeyRouting.swift
       - path: Crisp/Models/EdgeCrossing.swift
       - path: Crisp/Models/StatusItemMirror.swift

@@ -8,6 +8,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run for the push before it, so that
+# run stops holding macOS runners. A push to main is its own group and is never
+# cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   # Everything a pull request is held to. The job name is the status check
   # main's branch rule requires, so it stays "build".
@@ -88,32 +95,55 @@ jobs:
             python3 scripts/check-translations.py Crisp/Resources/Localizable.xcstrings || true
           fi
 
-  # Reuses the release script's dry run: compiles the universal binary,
-  # builds the icon, compiles the String Catalog, and packages the DMG,
-  # so a green run means the real release path builds. Publishes nothing.
-  #
-  # Four minutes of the six a run used to take, so it runs beside the job
-  # above rather than after it, and a pull request only pays for it when it
-  # touches the release path itself (the script, the project, the Makefile,
-  # this workflow). Every push to main still runs it in full.
-  release-build:
-    runs-on: xcode-27
+  # Decides whether the change touches the release path (the script, the
+  # project, the Makefile, this workflow): a pull request against its base, a
+  # push to main against the commit before it. It runs on Linux because macOS
+  # runners are the scarce ones: GitHub cancels a job it cannot give one within
+  # 15 minutes ("The job was not acquired by Runner of type hosted"), so a
+  # change asks for no more of them than it needs.
+  release-path:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.affected.outputs.run }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Decide whether the release path is affected
         id: affected
+        env:
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "${{ github.event.pull_request.base.sha }}" HEAD \
-               | grep -qE '^(project\.yml|Makefile|scripts/|\.github/workflows/)'; then
+          # A pull request is checked out as its merge into main, so its first
+          # parent is main as it is now. `pull_request.base.sha` is not: it stays
+          # at main as it was when the pull request was opened, and main's later
+          # changes would then count as the pull request's own. A push is compared
+          # with the commit before it; one that is not in the history (a forced
+          # push) counts as touched.
+          BASE=${BEFORE:-HEAD^1}
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null \
+             || git diff --name-only "$BASE" HEAD \
+                | grep -qE '^(project\.yml|Makefile|scripts/|\.github/workflows/)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "Release path untouched; skipping the dry run."
           fi
+
+  # Reuses the release script's dry run: compiles the universal binary,
+  # builds the icon, compiles the String Catalog, and packages the DMG,
+  # so a green run means the real release path builds. Publishes nothing.
+  #
+  # Four minutes of the six a run used to take, so it runs beside the build
+  # job rather than after it, and only when the job above says the release
+  # path is touched.
+  release-build:
+    needs: release-path
+    if: needs.release-path.outputs.run == 'true'
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Build (release dry run)
-        if: steps.affected.outputs.run == 'true'
         run: ./scripts/release.sh v0.0.0-ci

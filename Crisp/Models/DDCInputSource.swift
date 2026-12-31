@@ -161,3 +161,60 @@ struct MacInputStore: Equatable, Sendable {
         return removed || inserted
     }
 }
+
+/// WindowServer can acknowledge an enable many seconds before the monitor reappears.
+@MainActor
+enum InputReturn {
+    enum Outcome: Equatable { case sent, offline, writeFailed, cancelled }
+
+    // A chained Set Display Input can arrive while the monitor is still re-linking.
+    // Resolve the UUID again on every attempt because the framebuffer can change.
+    // Space out three probes to stay below the six-failure DDC quarantine threshold.
+    static func read(
+        resolve: () -> UInt32?,
+        wait: () async throws -> Void = { try await Task.sleep(for: .seconds(2)) },
+        query: (UInt32) async -> UInt16?
+    ) async -> UInt16? {
+        for attempt in 0...2 {
+            guard !Task.isCancelled else { return nil }
+            if let id = resolve(), let value = await query(id) { return value }
+            guard attempt < 2 else { break }
+            do { try await wait() } catch { return nil }
+        }
+        return nil
+    }
+
+    // Switching back can cause a second hot plug. Let the link settle before Shortcuts
+    // resolves the display for the next action, even when the first poll still sees it.
+    static func settled(
+        resolve: () -> UInt32?,
+        wait: () async throws -> Void = { try await Task.sleep(for: .milliseconds(250)) }
+    ) async -> Bool {
+        var stable = 0
+        var previous: UInt32?
+        for _ in 0..<24 {
+            do { try await wait() } catch { return false }
+            let id = resolve()
+            stable = id == nil ? 0 : (id == previous ? stable + 1 : 1)
+            previous = id
+            if stable == 6 { return true }
+        }
+        return false
+    }
+
+    /// The display can be listed before its DDC channel is back, so the one write waits for both.
+    static func send(
+        resolve: () -> UInt32?,
+        hasChannel: (UInt32) async -> Bool,
+        wait: () async throws -> Void = { try await Task.sleep(for: .milliseconds(250)) },
+        write: (UInt32) async -> Bool
+    ) async -> Outcome {
+        for attempt in 0...60 {
+            guard !Task.isCancelled else { return .cancelled }
+            if let id = resolve(), await hasChannel(id) { return await write(id) ? .sent : .writeFailed }
+            guard attempt < 60 else { break }
+            do { try await wait() } catch { return .cancelled }
+        }
+        return .offline
+    }
+}

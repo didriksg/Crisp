@@ -469,6 +469,10 @@ final class DDCService: @unchecked Sendable {
         readStateLock.withLock { _ = deafWrites.remove(displayID) }
     }
 
+    func isDeafToWrites(_ displayID: CGDirectDisplayID) -> Bool {
+        readStateLock.withLock { deafWrites.contains(displayID) }
+    }
+
     private func readsQuarantined(_ displayID: CGDirectDisplayID) -> Bool {
         readStateLock.withLock { readQuarantineUntil[displayID].map { Date() < $0 } ?? false }
     }
@@ -772,13 +776,17 @@ final class DDCService: @unchecked Sendable {
 #endif
     }
 
-    /// Its channel is back when the reconnect returns (docs/ddc-notes.md), so this only clears an old
-    /// no-channel miss and writes once.
-    func writeInputAfterReconnect(displayID: CGDirectDisplayID, value: UInt16) async -> Bool {
+    /// Looks past an old no-channel miss. Reads the registry only, so the monitor gets no traffic; on the
+    /// display's queue, so it waits out a hold.
+    func hasChannelAfterReconnect(displayID: CGDirectDisplayID) async -> Bool {
+        await withCheckedContinuation { continuation in
+            operationQueues.queue(for: displayID).async {
 #if arch(arm64)
-        avServiceLock.withLock { _ = noChannelSince.removeValue(forKey: displayID) }
+                self.avServiceLock.withLock { _ = self.noChannelSince.removeValue(forKey: displayID) }
 #endif
-        return await writeInput(displayID: displayID, value: value)
+                continuation.resume(returning: self.hasChannel(displayID))
+            }
+        }
     }
 }
 
@@ -800,7 +808,7 @@ extension DDCService {
             return
         }
         operationQueues.queue(for: displayID).async {
-            if self.readStateLock.withLock({ self.deafWrites.contains(displayID) }) {
+            if self.isDeafToWrites(displayID) {
                 completion?(false)
                 return
             }
@@ -895,7 +903,8 @@ extension DDCService {
         clearCache(for: display.displayID)
         BrightnessService.shared.ddcOffChanged(off, for: display)
         if off {
-            display.volumeSupported = false
+            VolumeService.shared.invalidate(for: display.displayID)
+            display.volumeBackend = nil
         } else {
             VolumeService.shared.refreshVolume(for: display)
             Task { await InputSwitchService.shared.refreshInput(display) }

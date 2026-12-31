@@ -598,7 +598,7 @@ struct SettingsView: View {
             // Only where the combined volume slider can appear (volume sliders shown, two or more externals
             // with DDC volume).
             if settings.showVolumeSliders,
-               physicalDisplays.filter({ !$0.isBuiltin && $0.volumeSupported }).count > 1 {
+               physicalDisplays.filter({ !$0.isBuiltin && $0.hasVolumeSlider }).count > 1 {
                 Toggle(isOn: Binding(
                     get: { settings.showCombinedVolume },
                     set: { newValue in withAnimation(.panelResize) { settings.showCombinedVolume = newValue } }
