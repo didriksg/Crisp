@@ -50,14 +50,29 @@ final class CoreBrightnessService: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
-        // Each client calls this on any status change. responds(to:) guards a client without the selector.
-        let onChange: @convention(block) () -> Void = { [weak self] in
-            Task { @MainActor in self?.refresh() }
-        }
-        let sel = NSSelectorFromString("setStatusNotificationBlock:")
-        for client in [blueLightClient, trueToneClient].compactMap({ $0 }) where client.responds(to: sel) {
+        // responds(to:) guards a client without the selector.
+        let nightShiftSel = NSSelectorFromString("setStatusNotificationBlock:")
+        if let c = blueLightClient, c.responds(to: nightShiftSel) {
+            let onChange: @convention(block) () -> Void = { [weak self] in
+                Task { @MainActor in self?.refresh() }
+            }
             typealias Fn = @convention(c) (NSObject, Selector, @convention(block) () -> Void) -> Void
-            unsafeBitCast(client.method(for: sel), to: Fn.self)(client, sel, onChange)
+            unsafeBitCast(c.method(for: nightShiftSel), to: Fn.self)(c, nightShiftSel, onChange)
+        }
+        // CBTrueToneClient has its own pair: the block stays silent until a type is registered too.
+        let blockSel = NSSelectorFromString("registerNotificationCallbackBlock:withQueue:")
+        let typeSel = NSSelectorFromString("registerNotificationForType:")
+        if let c = trueToneClient, c.responds(to: blockSel), c.responds(to: typeSel) {
+            let onChange: @convention(block) (UInt, AnyObject?) -> Void = { [weak self] _, _ in
+                Task { @MainActor in self?.refresh() }
+            }
+            typealias BlockFn = @convention(c) (NSObject, Selector, @convention(block) (UInt, AnyObject?) -> Void,
+                                                DispatchQueue) -> Bool
+            typealias TypeFn = @convention(c) (NSObject, Selector, UInt) -> Bool
+            _ = unsafeBitCast(c.method(for: blockSel), to: BlockFn.self)(c, blockSel, onChange, .main)
+            for type: UInt in [1, 2] { // available, enabled
+                _ = unsafeBitCast(c.method(for: typeSel), to: TypeFn.self)(c, typeSel, type)
+            }
         }
     }
 
