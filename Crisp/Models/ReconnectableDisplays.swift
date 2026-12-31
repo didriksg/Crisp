@@ -11,13 +11,13 @@ enum ReconnectableDisplays {
 
     /// Attached external product names from `IOMobileFramebuffer` entries. nil when no framebuffer
     /// nodes exist at all (signal unavailable, not zero externals); `[]` when nodes exist but no
-    /// external `ProductName`.
-    static func attachedProductNames(from nodes: [FramebufferNode]) -> Set<String>? {
+    /// external `ProductName`. USB product names count too: a Studio Display turned off by Crisp
+    /// loses its framebuffer attributes but stays a USB device until the cable is pulled (#445).
+    static func attachedProductNames(
+        from nodes: [FramebufferNode], usbProductNames: [String] = []
+    ) -> Set<String>? {
         guard !nodes.isEmpty else { return nil }
-        return Set(nodes.compactMap { node in
-            guard let name = node.productName, !name.isEmpty else { return nil }
-            return name
-        })
+        return Set((nodes.compactMap(\.productName) + usbProductNames).filter { !$0.isEmpty })
     }
 
     /// Whether a disconnected record is offered for reconnect. The built-in always is.
