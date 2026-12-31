@@ -66,6 +66,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         do {
+            OLEDProtection.restore()
             try controlServer.start()
         } catch {
             Self.log.error("Could not start local control socket: \(error.localizedDescription, privacy: .public)")
@@ -553,6 +554,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }) {
                 ImageBodyBlock(display: display, state: state)
             })
+            blocks += oledProtectionBlocks(display, detailOpen: detailOpen)
             blocks.append(detail("dmid", isOpen: detailOpen) {
                 DetailMiddleBlock(display: display)
             })
@@ -904,6 +906,16 @@ extension AppDelegate {
             KeepAwakeTimesBlock(state: state).padding(.leading, 8)
         }, isOpen: { state.showTools && state.showKeepAwakeTimes })
         return [row, list]
+    }
+
+    private func oledProtectionBlocks(_ display: DisplayInfo, detailOpen: @escaping () -> Bool) -> [PanelBlock] {
+        guard !display.isBuiltin else { return [] }
+        let uuid = display.displayUUID
+        return [
+            detailBlock("doled-\(uuid)", isOpen: detailOpen, live: true) {
+                OLEDProtectionRow(service: OLEDProtection.controller(for: uuid))
+            }
+        ]
     }
 
     /// Rotation row head and list (#258). Built here: rebuildBlocksIfNeeded is at its length cap.
