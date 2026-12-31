@@ -28,6 +28,29 @@ final class ReconnectableDisplaysTests: XCTestCase {
         XCTAssertEqual(names, ["LG HDR 4K"])
     }
 
+    /// #445: a Studio Display turned off by Crisp loses its framebuffer attributes while still
+    /// plugged in, but stays a USB device with its product name until the cable is pulled.
+    func testDisplayOffOnThunderboltIsFoundByItsUSBName() {
+        let plugged = ReconnectableDisplays.attachedProductNames(
+            from: [emptyPipe, emptyPipe], usbProductNames: ["", "USB Receiver", "Studio Display"]
+        )
+        XCTAssertTrue(ReconnectableDisplays.isReconnectable(
+            name: "Studio Display", isBuiltin: false, attachedProductNames: plugged))
+        XCTAssertFalse(ReconnectableDisplays.isReconnectable(
+            name: "LG ULTRAGEAR", isBuiltin: false, attachedProductNames: plugged))
+
+        let pulled = ReconnectableDisplays.attachedProductNames(
+            from: [emptyPipe, emptyPipe], usbProductNames: ["USB Receiver"]
+        )
+        XCTAssertFalse(ReconnectableDisplays.isReconnectable(
+            name: "Studio Display", isBuiltin: false, attachedProductNames: pulled))
+    }
+
+    /// USB names alone don't make the framebuffer signal available (#339).
+    func testUSBNamesWithNoFramebufferNodesStillFailOpen() {
+        XCTAssertNil(ReconnectableDisplays.attachedProductNames(from: [], usbProductNames: ["USB Receiver"]))
+    }
+
     // MARK: - isReconnectable
 
     /// #339: when no framebuffer services exist at all (attached == nil), fail open so
